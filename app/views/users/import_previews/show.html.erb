@@ -38,7 +38,7 @@
             <td><%= row.memo %></td>
             <td class="money"><%= milliunits_text(row.amount) %></td>
             <td><%= { new: "New", matched: "Matched", skipped: "Skipped" }.fetch(row.status) %><%= " (before account start)" if row.before_start %></td>
-            <td><%= row.reason %></td>
+            <td><%= row.reason %><% if row.guarded %>. A leading apostrophe was added to the payee or memo because it starts with a character that spreadsheets run as a formula.<% end %></td>
           </tr>
         <% end %>
       </tbody>
