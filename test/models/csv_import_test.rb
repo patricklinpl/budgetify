@@ -225,6 +225,36 @@ class CsvImportTest < ActiveSupport::TestCase
     assert rows.all? { |r| r.reason.present? }
   end
 
+  test "[engineering] a single signed Amount column reads positive as inflow and negative as outflow" do
+    result = plan("Date,Payee,Memo,Amount\n2026-10-15,Cafe,Latte,-4.50\n2026-10-16,Employer,Pay,100.00\n2026-10-17,Shop,,+2.00\n")
+    assert_equal [ -4_500, 100_000, 2_000 ], result.rows.map(&:amount)
+    assert_empty result.problems
+    assert_equal 3, result.mapping[:amount]
+  end
+
+  test "[engineering] the swap option flips a signed Amount column" do
+    result = plan("Date,Payee,Amount\n2026-10-15,Cafe,-4.50\n", swap: true)
+    assert_equal [ 4_500 ], result.rows.map(&:amount)
+  end
+
+  test "[engineering] an Amount column is ignored when Outflow or Inflow columns exist" do
+    result = plan("Date,Payee,Amount,Outflow,Inflow\n2026-10-15,Cafe,99.00,4.50,\n")
+    assert_equal [ -4_500 ], result.rows.map(&:amount)
+    assert_not result.mapping.key?(:amount)
+  end
+
+  test "[engineering] signed Amount problems: empty, parentheses, text and three decimal digits" do
+    result = plan("Date,Payee,Amount\n2026-10-15,A,\n2026-10-16,B,(4.50)\n2026-10-17,C,abc\n2026-10-18,D,-1.234\n2026-10-19,E,--5\n")
+    assert_empty result.rows
+    assert_equal [ "No amount in the Amount cell", "Amount is in parentheses, which is not read", "Amount is not a plain number",
+      "Amount has three digits after the decimal mark, which may be a thousands separator. Check the amount format", "Amount is negative, which is not read" ], result.problems.map(&:message)
+  end
+
+  test "[engineering] a file with no amount column of any kind is refused" do
+    result = plan("Date,Payee\n2026-10-15,Cafe\n")
+    assert_equal [ "No column found for amount" ], result.problems.map(&:message)
+  end
+
   test "[engineering] quotes: a doubled quote, a comma and a line break inside quotes, and a quote at the end of the file" do
     text = "Date,Payee,Memo,Outflow,Inflow\r\n2026-10-15,\"The \"\"Big\"\" Cafe, Main\",\"line one\nline two\",4.50,\r\n2026-10-16,\"End\",,1.00,"
     rows = plan(text).rows
