@@ -328,9 +328,10 @@ class CsvImport
     rows = rows.select { |row| row.payee.present? }
     return if rows.empty?
     budget = @account.budget
-    originals = rows.map { |row| row.payee.downcase }.uniq
+    first_by_key = rows.group_by { |row| row.payee.downcase }.transform_values(&:first)
+    originals = first_by_key.keys
     remembered = remembered_payees(budget, originals)
-    names = originals.to_h { |key| [ key, remembered[key] || clean_payee(rows.find { |r| r.payee.downcase == key }.payee) ] }
+    names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
     payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
     categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact)
     rows.each do |row|
