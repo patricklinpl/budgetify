@@ -8,9 +8,10 @@
 #   and is approved automatically. The amounts are equal by the matching rule.
 # - Categories and splits are not imported.
 # [engineering] My choices, not observed or documented:
-# - A new row is uncleared, unapproved and has no category. (YNAB's help page now
-#   says imports auto-categorize by the payee's usual category and clean up
-#   payees. That is not built; it is open for the owner to decide.)
+# - A new row is uncleared and unapproved. [reference] YNAB's File-Based Import help
+#   says imports clean up payees and auto-categorize by the payee's usual category;
+#   the owner asked for that (CsvImport#enrich). A new row gets the cleaned payee and,
+#   when the payee has a usual category, that category; otherwise none.
 # - A match keeps the bank row as a hidden counterpart: a deleted transaction
 #   that carries the import id and the link, so balances are unchanged and a
 #   second import of the file skips the row. The manual transaction links to it
@@ -25,7 +26,7 @@ class CsvImportCommit
   Outcome = Struct.new(:created, :matched, :skipped, keyword_init: true)
 
   def self.digest(plan)
-    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id ] }.to_json)
+    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.category&.id ] }.to_json)
   end
 
   def initialize(budget:, account:, draft:, user:, history:, digest:)
@@ -77,7 +78,8 @@ class CsvImportCommit
     def add!(writer, row, outcome)
       attributes = { "account_id" => @account.public_id, "date" => row.date.iso8601, "amount" => row.amount, "memo" => row.memo,
         "cleared" => "uncleared", "approved" => false, "import_id" => row.import_id,
-        "import_payee_name" => row.payee, "import_payee_name_original" => row.payee, "payee_name" => row.payee }.compact
+        "import_payee_name" => row.payee, "import_payee_name_original" => row.payee_original || row.payee, "payee_name" => row.payee,
+        "category_id" => row.category&.public_id }.compact
       transaction = writer.persist_new!(writer.build(attributes))
       outcome.created += 1
       transaction.id
