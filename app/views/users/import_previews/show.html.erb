@@ -18,7 +18,7 @@
   <% if @result.rows.any? || @result.mapping.any? %>
     <h2>Columns</h2>
     <dl class="import-preview__mapping">
-      <% CsvImport::FIELDS.each do |field| %>
+      <% (@result.mapping.key?(:amount) ? %i[date payee memo amount] : CsvImport::FIELDS).each do |field| %>
         <dt><%= field.to_s.capitalize %></dt>
         <dd><% index = @result.mapping[field] %><%= index ? "Column #{index + 1}#{" (#{@header[index]})" if @header && @header[index].present?}" : "Not found" %></dd>
       <% end %>
