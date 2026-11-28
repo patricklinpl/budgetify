@@ -36,6 +36,32 @@ class ImportPreviewTest < ActionDispatch::IntegrationTest
     assert_select ".import-preview__mapping dd", text: "Column 1 (Date)"
   end
 
+  test "a column choice is applied, shown in the columns list, and kept in the settings form" do
+    before = counts
+    upload("Date,Who,What,Out,In\n2026-10-17,Cafe,Latte,4.00,\n", column_payee: "2", column_memo: "3", column_outflow: "4", column_inflow: "none")
+    assert_response :success
+    assert_equal before, counts
+    assert_select "tr[data-status=new]", text: /Cafe/
+    assert_select ".import-preview__mapping dd", text: "Column 2 (Who)"
+    assert_select "#import_column_payee option[selected]", text: "Column 2"
+    assert_select "#import_column_inflow option[selected]", text: "Not used"
+    assert_select "#import_column_date option[selected]", false
+  end
+
+  test "a column choice that is not a column number is ignored" do
+    upload("Date,Payee,Memo,Outflow,Inflow\n2026-10-17,Cafe,,4.00,\n", column_payee: "abc", column_memo: "-1", column_date: "none", column_outflow: "99999")
+    assert_response :success
+    assert_select "tr[data-status=new]", text: /Cafe/
+    assert_select ".plan-settings__errors", false
+  end
+
+  test "a column the file does not have is reported" do
+    upload("Date,Payee,Memo,Outflow,Inflow\n2026-10-17,Cafe,,4.00,\n", column_payee: "9")
+    assert_response :success
+    assert_select ".plan-settings__errors", text: /Column 9 does not exist: the file has 5 columns/
+    assert_select "form.import-confirm", false
+  end
+
   test "problems are listed with their line and the good rows still show" do
     upload("Date,Payee,Memo,Outflow,Inflow\n2026-10-17,Ok,,1.00,\n2026-10-18,Bad,,\"12,34\",\n")
     assert_response :success

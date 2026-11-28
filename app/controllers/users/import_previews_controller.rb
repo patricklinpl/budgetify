@@ -16,7 +16,8 @@ module Users
         amount_format: params[:amount_format].to_s == "comma" ? :comma : :point,
         no_header: params[:no_header] == "1",
         swap: params[:swap] == "1",
-        include_before_start: params[:include_before_start] != "0"
+        include_before_start: params[:include_before_start] != "0",
+        overrides: column_overrides
       }
       file = params[:file]
       if !file.is_a?(ActionDispatch::Http::UploadedFile) || file.size.zero?
@@ -40,6 +41,19 @@ module Users
     end
 
     private
+      # Column choices: blank is automatic, "none" leaves an optional field out, a
+      # number is a 1-based column. Anything else is ignored. [engineering]
+      def column_overrides
+        CsvImport::OVERRIDE_FIELDS.each_with_object({}) do |field, chosen|
+          value = params["column_#{field}"].to_s
+          if value == "none" && field != :date
+            chosen[field] = :none
+          elsif value.match?(/\A[1-9]\d{0,2}\z/)
+            chosen[field] = value.to_i - 1
+          end
+        end
+      end
+
       def set_budget
         @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])
       end

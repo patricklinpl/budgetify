@@ -71,6 +71,15 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     assert_equal 1, live.where(amount: -4_500).count, "the match must not add a second -4.50"
   end
 
+  test "confirm writes the rows with the column choices the preview used" do
+    preview("When,Who,What,Out,In\n2026-10-16,Pay,Salary,,100.00\n", column_date: "1", column_payee: "3", column_memo: "2", column_outflow: "4", column_inflow: "5")
+    assert_difference -> { live.count }, 1 do
+      confirm
+    end
+    new_tx = live.find_by(import_id: "CSV:100000:2026-10-16:1")
+    assert_equal [ "Salary", "Pay" ], [ new_tx.payee.name, new_tx.memo ]
+  end
+
   test "the whole import is one Undo step, and Redo restores it" do
     preview(CSV + "2026-10-17,Third,,1.00,\n")
     original = state

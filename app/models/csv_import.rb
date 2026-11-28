@@ -24,8 +24,12 @@
 # [engineering] A single signed Amount column (positive inflow, negative outflow) is also read.
 # Files without a header row still read their columns by position (Date, Payee, Memo,
 # Outflow, Inflow); a signed Amount column is found by its header name only.
+# [engineering] The user can choose the column for each field (or leave an optional
+# field out), which replaces the detected one.
 class CsvImport
   FIELDS = %i[date payee memo outflow inflow].freeze
+  # Fields the user may choose a column for. Amount is the single signed column.
+  OVERRIDE_FIELDS = (FIELDS + [ :amount ]).freeze
   HEADER_NAMES = {
     date: %w[date transactiondate postingdate posteddate],
     payee: %w[payee description name merchant],
@@ -51,11 +55,11 @@ class CsvImport
     def counts = rows.group_by(&:status).transform_values(&:size)
   end
 
-  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true)
-    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format).plan
+  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true, overrides: {})
+    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format, overrides).plan
   end
 
-  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point)
+  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point, overrides = {})
     raise ArgumentError, "amount_format must be :point or :comma" unless %i[point comma].include?(amount_format)
     @amount_format = amount_format
     raise ArgumentError, "date_format must be one of #{DATE_FORMATS.keys.inspect}" unless DATE_FORMATS.key?(date_format)
@@ -67,6 +71,7 @@ class CsvImport
     @no_header = no_header
     @swap = swap
     @include_before_start = include_before_start
+    @overrides = overrides || {}
   end
 
   def plan
@@ -81,6 +86,9 @@ class CsvImport
     end
     header = @no_header ? nil : records.shift
     mapping = @mapping || detect(header, records.first)
+    width = ([ header ] + records).compact.map(&:size).max.to_i
+    mapping, refusal = apply_overrides(mapping, width)
+    return Result.new(rows: [], problems: [ Problem.new(nil, refusal) ], mapping: mapping) if refusal
     problems = []
     missing = FIELDS.first(1) - mapping.keys
     missing << :amount if !(mapping.key?(:outflow) || mapping.key?(:inflow) || mapping.key?(:amount))
@@ -168,6 +176,36 @@ class CsvImport
       FIELDS.each_with_index { |field, index| mapping[field] = index if first_record && index < first_record.size }
     end
     mapping
+  end
+
+  # [engineering] Column choices made by the user replace what was detected: a column
+  # number (0-based here) maps the field to it, :none leaves an optional field out.
+  # Date cannot be left out. A column the file does not have, or one column chosen for
+  # two fields, is reported and nothing is previewed.
+  def apply_overrides(mapping, width)
+    return [ mapping, nil ] if @overrides.empty?
+    chosen = @overrides.select { |field, _| OVERRIDE_FIELDS.include?(field) }
+    mapping = mapping.dup
+    # Choosing a signed Amount column drops detected Outflow and Inflow, and the reverse.
+    if chosen[:amount].is_a?(Integer) && !chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) }
+      mapping.delete(:outflow)
+      mapping.delete(:inflow)
+    elsif chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) } && !chosen[:amount].is_a?(Integer)
+      mapping.delete(:amount)
+    end
+    chosen.each do |field, value|
+      if value == :none
+        mapping.delete(field) unless field == :date
+      else
+        return [ mapping, "Column #{value + 1} does not exist: the file has #{width} columns" ] if value >= width
+        mapping[field] = value
+      end
+    end
+    columns = chosen.values.reject { |v| v == :none }
+    if columns.uniq.size < columns.size
+      return [ mapping, "One column is chosen for more than one field" ]
+    end
+    [ mapping, nil ]
   end
 
   def build_row(cells, line, mapping, problems)
