@@ -21,6 +21,9 @@
 # manual transaction matching one row at most, the import id format, and
 # counting rows as duplicates of each other only when the file repeats them,
 # and reporting an amount with exactly three decimal digits as ambiguous.
+# [engineering] A single signed Amount column (positive inflow, negative outflow) is also read.
+# Files without a header row still read their columns by position (Date, Payee, Memo,
+# Outflow, Inflow); a signed Amount column is found by its header name only.
 class CsvImport
   FIELDS = %i[date payee memo outflow inflow].freeze
   HEADER_NAMES = {
@@ -28,7 +31,8 @@ class CsvImport
     payee: %w[payee description name merchant],
     memo: %w[memo notes note reference],
     outflow: %w[outflow debit withdrawal withdrawals paidout],
-    inflow: %w[inflow credit deposit deposits paidin]
+    inflow: %w[inflow credit deposit deposits paidin],
+    amount: %w[amount amt transactionamount]
   }.freeze
   DATE_FORMATS = { iso: "%Y-%m-%d", us: "%m/%d/%Y", eu: "%d/%m/%Y" }.freeze
   DATE_PATTERNS = { iso: %r{\A\d{4}-\d{1,2}-\d{1,2}\z}, us: %r{\A\d{1,2}/\d{1,2}/\d{4}\z}, eu: %r{\A\d{1,2}/\d{1,2}/\d{4}\z} }.freeze
@@ -79,7 +83,7 @@ class CsvImport
     mapping = @mapping || detect(header, records.first)
     problems = []
     missing = FIELDS.first(1) - mapping.keys
-    missing << :amount if !(mapping.key?(:outflow) || mapping.key?(:inflow))
+    missing << :amount if !(mapping.key?(:outflow) || mapping.key?(:inflow) || mapping.key?(:amount))
     return Result.new(rows: [], problems: [ Problem.new(nil, "No column found for #{missing.join(', ')}") ], mapping: mapping) if missing.any?
 
     rows = records.each_with_index.filter_map do |cells, index|
@@ -157,6 +161,9 @@ class CsvImport
         field = HEADER_NAMES.find { |_, names| names.include?(key) }&.first
         mapping[field] = index if field && !mapping.key?(field)
       end
+      # [engineering] A single signed Amount column is used only when the file has no
+      # Outflow or Inflow column, so a file with both never has its amounts read twice.
+      mapping.delete(:amount) if mapping.key?(:outflow) || mapping.key?(:inflow)
     else
       FIELDS.each_with_index { |field, index| mapping[field] = index if first_record && index < first_record.size }
     end
@@ -169,6 +176,7 @@ class CsvImport
       problems << Problem.new(line, "Date is missing or not in the chosen format")
       return nil
     end
+    return build_signed_row(cells, line, mapping, problems, date) if mapping[:amount] && !mapping[:outflow] && !mapping[:inflow]
     outflow = amount_cell(cells, mapping[:outflow], "Outflow", line, problems)
     inflow = amount_cell(cells, mapping[:inflow], "Inflow", line, problems)
     return nil if outflow == :bad || inflow == :bad
@@ -181,6 +189,23 @@ class CsvImport
       return nil
     end
     amount = inflow.to_i - outflow.to_i
+    amount = -amount if @swap
+    Row.new(line: line, date: date, payee: cell(cells, mapping[:payee]), memo: cell(cells, mapping[:memo]), amount: amount,
+      before_start: start_date && date < start_date)
+  end
+
+  # [engineering] One Amount column: positive is an inflow, negative is an outflow, and
+  # the swap option flips it. A number in parentheses is reported, as for Outflow.
+  def build_signed_row(cells, line, mapping, problems, date)
+    text = cells[mapping[:amount]].to_s.strip
+    if text.empty?
+      problems << Problem.new(line, "No amount in the Amount cell")
+      return nil
+    end
+    sign = text.start_with?("-") ? -1 : 1
+    value = amount_cell([ text.sub(/\A[-+]\s*/, "") ], 0, "Amount", line, problems)
+    return nil if value == :bad
+    amount = sign * value
     amount = -amount if @swap
     Row.new(line: line, date: date, payee: cell(cells, mapping[:payee]), memo: cell(cells, mapping[:memo]), amount: amount,
       before_start: start_date && date < start_date)
