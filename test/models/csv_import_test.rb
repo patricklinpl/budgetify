@@ -336,17 +336,23 @@ class CsvImportTest < ActiveSupport::TestCase
   end
 
   test "[reference] bank payee text is cleaned up; [engineering] the cleanup rules are this app's own" do
-    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUC #3562 2024,,4.50,\n2026-10-16,  corner   cafe  ,,2.00,\n")
-    assert_equal [ "Starbuc", "corner cafe" ], result.rows.map(&:payee)
-    assert_equal "STARBUC #3562 2024", result.rows.first.payee_original
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUCKS COFFEE #3562 9876543210,,4.50,\n2026-10-16,  corner   cafe  ,,2.00,\n")
+    assert_equal [ "Starbucks Coffee", "corner cafe" ], result.rows.map(&:payee)
+    assert_equal "STARBUCKS COFFEE #3562 9876543210", result.rows.first.payee_original
+  end
+
+  test "[engineering] short all-capital names, names with an ampersand and short number groups are left as written" do
+    names = [ "IKEA", "H&M", "AT&T", "CVS PHARMACY", "Studio 360", "AREA 51", "SHELL 4412" ]
+    csv = "Date,Payee,Memo,Outflow,Inflow\n" + names.each_with_index.map { |n, i| "2026-10-#{10 + i},#{n},,#{i + 1}.00," }.join("\n") + "\n"
+    assert_equal names, plan(csv).rows.map(&:payee)
   end
 
   test "[reference] a payee the user renamed on an earlier import is remembered for the same bank text" do
     one, = two_categories
     renamed = @plan.payees.create!(name: "Starbucks")
     @plan.transactions.create!(account: @account, date: @day - 20, amount: -3_000, cleared: "uncleared", payee: renamed, category: one,
-      import_payee_name: "STARBUC", import_payee_name_original: "STARBUC #3562 2024")
-    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUC #3562 2024,,4.50,\n")
+      import_payee_name: "STARBUC", import_payee_name_original: "STARBUCKS #3562")
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUCKS #3562,,4.50,\n")
     assert_equal [ "Starbucks", one.id ], [ result.rows.first.payee, result.rows.first.category.id ]
   end
 
@@ -358,6 +364,44 @@ class CsvImportTest < ActiveSupport::TestCase
     row = result.rows.first
     assert_equal :matched, row.status
     assert_equal [ "CAFE #12", nil, nil ], [ row.payee, row.category, row.payee_original ]
+  end
+
+  test "[engineering] on a tie the category used latest wins" do
+    one, two = two_categories
+    categorized!("Corner Cafe", two, count: 2, date: @day - 90)
+    categorized!("Corner Cafe", one, count: 2, date: @day - 30)
+    assert_equal one.id, plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Corner Cafe,,4.50,\n").rows.first.category.id
+  end
+
+  test "[engineering] a hidden, deleted or hidden-group category is passed over for the next candidate" do
+    two, = two_categories
+    one = @plan.categories.not_deleted.where(internal: false, payment_account_id: nil).where.not(category_group_id: two.category_group_id).first
+    categorized!("Corner Cafe", one, count: 1, date: @day - 90)
+    categorized!("Corner Cafe", two, count: 3, date: @day - 60)
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Corner Cafe,,4.50,\n"
+    assert_equal two.id, plan(csv).rows.first.category.id
+    two.update!(hidden: true)
+    assert_equal one.id, plan(csv).rows.first.category.id
+    two.update!(hidden: false, deleted: true)
+    assert_equal one.id, plan(csv).rows.first.category.id
+    two.update!(deleted: false)
+    two.category_group.update!(hidden: true)
+    assert_equal one.id, plan(csv).rows.first.category.id
+    one.update!(hidden: true)
+    assert_nil plan(csv).rows.first.category
+  end
+
+  test "[engineering] planning a large file with many distinct payees uses a bounded number of queries" do
+    one, = two_categories
+    30.times { |i| categorized!("Shop #{i}", one) }
+    lines = (1..5_000).map { |i| "2026-10-15,STORE NUMBER #{i} PAYEE,,#{(i % 90) + 1}.#{format('%02d', i % 100)}," }
+    count = 0
+    counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      result = plan("Date,Payee,Memo,Outflow,Inflow\n" + lines.join("\n") + "\n")
+      assert_equal 5_000, result.rows.size
+    end
+    assert_operator count, :<, 60, "planning used #{count} queries"
   end
 
   test "[engineering] quotes: a doubled quote, a comma and a line break inside quotes, and a quote at the end of the file" do
