@@ -313,6 +313,53 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal [ "Cafe", "Latte", -4_500 ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.amount ]
   end
 
+  def categorized!(payee_name, category, count: 1, date: @day - 30)
+    payee = @plan.payees.find_or_create_by!(name: payee_name)
+    count.times { |i| @plan.transactions.create!(account: @account, date: date + i, amount: -1_000 - i, cleared: "uncleared", payee: payee, category: category) }
+    payee
+  end
+
+  def two_categories = @plan.categories.not_deleted.where(internal: false).where(payment_account_id: nil).limit(2).to_a
+
+  test "[engineering] a new row gets the payee's usual category: the one used most often" do
+    one, two = two_categories
+    categorized!("Corner Cafe", one, count: 1)
+    categorized!("Corner Cafe", two, count: 2, date: @day - 60)
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,corner cafe,,4.50,\n")
+    assert_equal two.id, result.rows.first.category.id
+    assert_equal "Corner Cafe", result.rows.first.payee
+  end
+
+  test "[engineering] a payee with no categorized history gets no category" do
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Brand New Shop,,4.50,\n")
+    assert_nil result.rows.first.category
+  end
+
+  test "[reference] bank payee text is cleaned up; [engineering] the cleanup rules are this app's own" do
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUC #3562 2024,,4.50,\n2026-10-16,  corner   cafe  ,,2.00,\n")
+    assert_equal [ "Starbuc", "corner cafe" ], result.rows.map(&:payee)
+    assert_equal "STARBUC #3562 2024", result.rows.first.payee_original
+  end
+
+  test "[reference] a payee the user renamed on an earlier import is remembered for the same bank text" do
+    one, = two_categories
+    renamed = @plan.payees.create!(name: "Starbucks")
+    @plan.transactions.create!(account: @account, date: @day - 20, amount: -3_000, cleared: "uncleared", payee: renamed, category: one,
+      import_payee_name: "STARBUC", import_payee_name_original: "STARBUC #3562 2024")
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUC #3562 2024,,4.50,\n")
+    assert_equal [ "Starbucks", one.id ], [ result.rows.first.payee, result.rows.first.category.id ]
+  end
+
+  test "[reference] a row matched to a transaction the user entered is not changed" do
+    one, = two_categories
+    categorized!("Cafe", one)
+    enter!(-4_500, @day, memo: "mine")
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,CAFE #12,card,4.50,\n")
+    row = result.rows.first
+    assert_equal :matched, row.status
+    assert_equal [ "CAFE #12", nil, nil ], [ row.payee, row.category, row.payee_original ]
+  end
+
   test "[engineering] quotes: a doubled quote, a comma and a line break inside quotes, and a quote at the end of the file" do
     text = "Date,Payee,Memo,Outflow,Inflow\r\n2026-10-15,\"The \"\"Big\"\" Cafe, Main\",\"line one\nline two\",4.50,\r\n2026-10-16,\"End\",,1.00,"
     rows = plan(text).rows
