@@ -49,7 +49,7 @@ class CsvImport
   # this is reported and not read. The cap is my choice, not a YNAB limit.
   MAX_ROWS = 5_000
 
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, keyword_init: true)
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, keyword_init: true)
   Problem = Struct.new(:line, :message)
   Result = Struct.new(:rows, :problems, :mapping, keyword_init: true) do
     def counts = rows.group_by(&:status).transform_values(&:size)
@@ -312,6 +312,89 @@ class CsvImport
     @start_date = @account.budget.transactions.where(account_id: @account.id, opening_balance: true, deleted: false).minimum(:date)
   end
 
+  # [reference] YNAB's File-Based Import help page (Why do my transactions have
+  # unexpected payees or categories?): "File-Based Import will clean up imported
+  # payees"; it "auto-categorizes transactions based on the payee's usual category,
+  # but you can change the category"; "edit the transaction's payee to the name you
+  # want, and YNAB will automatically remember it and apply it to future imports";
+  # clean up and auto-categorization "can't be turned off". It gives no cleanup
+  # algorithm and no definition of "usual category". [engineering] Those two are
+  # this app's own: see clean_payee and pick_category. Only new rows are changed;
+  # a matched row keeps what the user entered. Everything is looked up in a fixed
+  # number of queries per 500 distinct texts, not per row.
+  LOOKUP_BATCH = 500
+
+  def enrich(rows)
+    rows = rows.select { |row| row.payee.present? }
+    return if rows.empty?
+    budget = @account.budget
+    originals = rows.map { |row| row.payee.downcase }.uniq
+    remembered = remembered_payees(budget, originals)
+    names = originals.to_h { |key| [ key, remembered[key] || clean_payee(rows.find { |r| r.payee.downcase == key }.payee) ] }
+    payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
+    categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact)
+    rows.each do |row|
+      row.payee_original = row.payee
+      name = names.fetch(row.payee.downcase)
+      payee = payees[name.downcase]
+      row.payee = payee ? payee.name : name
+      row.category = payee && categories[payee.id]
+    end
+  end
+
+  # [engineering] The payee the user ended up with for the same bank text before
+  # (the latest such transaction), when that payee still exists.
+  def remembered_payees(budget, originals)
+    found = {}
+    originals.each_slice(LOOKUP_BATCH) do |slice|
+      budget.transactions.where(deleted: false).where.not(payee_id: nil).where("LOWER(import_payee_name_original) IN (?)", slice)
+        .order(id: :desc).includes(:payee).each do |t|
+          key = t.import_payee_name_original.downcase
+          found[key] ||= (t.payee.deleted || t.payee.transfer_account_id ? nil : t.payee.name)
+        end
+    end
+    found.compact
+  end
+
+  # [engineering] Cleanup rules, in this order:
+  # 1. Squeeze runs of spaces.
+  # 2. Drop a store number written with a hash, such as "#3562".
+  # 3. Drop trailing digit groups of 5 or more digits (long numeric ids). Shorter
+  #    groups stay, so "Studio 360" and "Area 51" are kept.
+  # 4. Capitalize the name only when it is all capitals, has no "&", and every word has
+  #    5 or more letters ("STARBUCKS COFFEE" becomes "Starbucks Coffee"). Names with a
+  #    short word or an "&" ("IKEA", "H&M", "AT&T", "CVS PHARMACY") are left as written.
+  # The bank text stays on the transaction as its original import payee.
+  def clean_payee(original)
+    text = original.squish.gsub(/\s*#\s*\d+\b/, "").sub(/(\s+\d{5,})+\z/, "").squish
+    return original.squish if text.empty?
+    words = text.split
+    if text == text.upcase && text.match?(/[A-Z]/) && !text.include?("&") && words.all? { |w| w.gsub(/[^A-Za-z]/, "").size >= 5 }
+      text = words.map(&:capitalize).join(" ")
+    end
+    text
+  end
+
+  # [engineering] A payee's usual category is the one used most often on its other live
+  # transactions, the latest use winning a tie. A category that is deleted, hidden,
+  # in a deleted or hidden group, or a Credit Card Payment category is passed over for
+  # the next candidate. Nothing when none qualifies.
+  def usual_categories(budget, payees)
+    result = {}
+    usable = budget.categories.not_deleted.where(hidden: false, payment_account_id: nil)
+      .joins(:category_group).where(category_groups: { deleted: false, hidden: false }).index_by(&:id)
+    payees.map(&:id).each_slice(LOOKUP_BATCH) do |slice|
+      budget.transactions.where(deleted: false, payee_id: slice).where.not(category_id: nil)
+        .group(:payee_id, :category_id).pluck(:payee_id, :category_id, Arel.sql("COUNT(*)"), Arel.sql("MAX(date)"))
+        .group_by(&:first).each do |payee_id, rows|
+          best = rows.sort_by { |_, category_id, count, latest| [ -count, -latest.to_s.delete("-").to_i, category_id ] }
+            .find { |_, category_id, _, _| usable.key?(category_id) }
+          result[payee_id] = usable[best[1]] if best
+        end
+    end
+    result
+  end
+
   def classify(rows)
     existing = @account.budget.transactions.where(account_id: @account.id, transfer_account_id: nil).to_a.group_by(&:amount)
     taken = Set.new
@@ -339,5 +422,6 @@ class CsvImport
         row.reason = "No matching transaction"
       end
     end
+    enrich(rows.select { |r| r.status == :new })
   end
 end
