@@ -19,7 +19,8 @@
 # opening balance transaction, matching an exact date and amount on a manual
 # transaction as a match (not a skip), the nearest date winning a match and each
 # manual transaction matching one row at most, the import id format, and
-# counting rows as duplicates of each other only when the file repeats them.
+# counting rows as duplicates of each other only when the file repeats them,
+# and reporting an amount with exactly three decimal digits as ambiguous.
 class CsvImport
   FIELDS = %i[date payee memo outflow inflow].freeze
   HEADER_NAMES = {
@@ -191,7 +192,12 @@ class CsvImport
     return nil unless index
     text = cells[index].to_s.strip
     return nil if text.empty?
-    value = self.class.milliunits(@amount_format == :comma ? text.tr(".,", ",.") : text)
+    normalized = @amount_format == :comma ? text.tr(".,", ",.") : text
+    value = self.class.milliunits(normalized)
+    if value && ambiguous_decimals?(normalized)
+      problems << Problem.new(line, "#{name} has three digits after the decimal mark, which may be a thousands separator. Check the amount format")
+      return :bad
+    end
     if value.nil?
       problems << Problem.new(line, text.match?(/\A\(.*\)\z/) ? "#{name} is in parentheses, which is not read" : "#{name} is not a plain number")
       :bad
@@ -201,6 +207,15 @@ class CsvImport
     else
       value
     end
+  end
+
+  # [engineering] "1.234" is $1.234 with a point decimal and $1,234 with a point
+  # thousands separator, and bank files do not carry three decimals, so exactly
+  # three digits after the decimal mark are reported and not guessed at. The
+  # amount format option settles which reading is meant. The text is already in
+  # point form here (a comma format was swapped).
+  def ambiguous_decimals?(point_text)
+    point_text.match?(/\.\d{3}\z/)
   end
 
   # The year must have four digits: a two-digit year would parse as year 26.
