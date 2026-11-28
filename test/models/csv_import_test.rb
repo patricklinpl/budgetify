@@ -143,6 +143,19 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal [ [ 1_234_500 ], [] ], amounts("", "\"$1,234.50\"")
   end
 
+  test "[engineering] exactly three digits after the decimal mark are ambiguous and reported in both formats" do
+    ambiguous = "Outflow has three digits after the decimal mark, which may be a thousands separator. Check the amount format"
+    assert_equal [ [], [ ambiguous ] ], amounts("1.234")
+    assert_equal [ [], [ ambiguous ] ], amounts("\"$12,345.678\"")
+    assert_equal [ [ -1_234_000 ], [] ], amounts("\"1,234\""), "a comma group of three is a thousands separator in the point format"
+    assert_equal [ [ -1_230 ], [] ], amounts("1.23")
+    assert_equal [ [ -1_200 ], [] ], amounts("1.2")
+    comma = ->(text) { r = CsvImport.plan("Date,Payee,Outflow,Inflow\n2026-10-15,Cafe,#{text},\n", account: @account, date_format: :iso, amount_format: :comma); [ r.rows.map(&:amount), r.problems.map(&:message) ] }
+    assert_equal [ [], [ ambiguous ] ], comma.call("\"1,234\"")
+    assert_equal [ [ -1_234_000 ], [] ], comma.call("1.234"), "a point group of three is a thousands separator in the comma format"
+    assert_equal [ [ -1_234_500 ], [] ], comma.call("\"1.234,50\"")
+  end
+
   test "[engineering] a negative or parenthesised amount is reported, never turned into the opposite sign" do
     assert_equal [ [], [ "Outflow is negative, which is not read" ] ], amounts("-4.50")
     assert_equal [ [], [ "Inflow is negative, which is not read" ] ], amounts("", "-4.50")
@@ -190,8 +203,9 @@ class CsvImportTest < ActiveSupport::TestCase
   test "[engineering] the comma amount format reads a decimal comma and a point thousands separator" do
     text = "Date,Payee,Outflow,Inflow\n2026-10-15,A,\"12,34\",\n2026-10-15,B,\"1.234,50\",\n2026-10-15,C,\"1,234\",\n"
     result = CsvImport.plan(text, account: @account, date_format: :iso, amount_format: :comma)
-    assert_equal [ -12_340, -1_234_500, -1_234 ], result.rows.map(&:amount)
-    assert_empty result.problems
+    assert_equal [ -12_340, -1_234_500 ], result.rows.map(&:amount)
+    assert_equal [ "Outflow has three digits after the decimal mark, which may be a thousands separator. Check the amount format" ], result.problems.map(&:message)
+    assert_equal [ 4 ], result.problems.map(&:line)
     assert_raises(ArgumentError) { CsvImport.plan(text, account: @account, date_format: :iso, amount_format: :other) }
   end
 
