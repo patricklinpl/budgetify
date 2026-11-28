@@ -49,7 +49,7 @@ class CsvImport
   # this is reported and not read. The cap is my choice, not a YNAB limit.
   MAX_ROWS = 5_000
 
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, keyword_init: true)
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, keyword_init: true)
   Problem = Struct.new(:line, :message)
   Result = Struct.new(:rows, :problems, :mapping, keyword_init: true) do
     def counts = rows.group_by(&:status).transform_values(&:size)
@@ -312,7 +312,59 @@ class CsvImport
     @start_date = @account.budget.transactions.where(account_id: @account.id, opening_balance: true, deleted: false).minimum(:date)
   end
 
+  # [reference] YNAB's File-Based Import help page (Why do my transactions have
+  # unexpected payees or categories?): "File-Based Import will clean up imported
+  # payees"; it "auto-categorizes transactions based on the payee's usual category,
+  # but you can change the category"; "edit the transaction's payee to the name you
+  # want, and YNAB will automatically remember it and apply it to future imports";
+  # clean up and auto-categorization "can't be turned off". It gives no cleanup
+  # algorithm and no definition of "usual category". [engineering] Those two are
+  # this app's own: see clean_payee and usual_category. Only new rows are changed;
+  # a matched row keeps what the user entered.
+  def enrich(row)
+    return if row.payee.blank?
+    row.payee_original = row.payee
+    row.payee = @payee_cache[row.payee_original.downcase] ||= remembered_payee(row.payee_original) || clean_payee(row.payee_original)
+    existing = existing_payee(row.payee)
+    row.payee = existing.name if existing && row.payee.casecmp?(existing.name)
+    row.category = usual_category(row.payee)
+  end
+
+  # [engineering] The payee the user ended up with for the same bank text before.
+  def remembered_payee(original)
+    @account.budget.transactions.where(deleted: false).where.not(payee_id: nil)
+      .where("LOWER(import_payee_name_original) = ?", original.downcase).order(id: :desc).first&.payee&.then { |p| p.deleted ? nil : p.name }
+  end
+
+  # [engineering] Squeeze spaces, drop "#123" store numbers and trailing digit groups,
+  # and capitalize a name the bank wrote in capitals. The bank text stays on the
+  # transaction as its original import payee.
+  def clean_payee(original)
+    text = original.squish.gsub(/\s*#\s*\d+\b/, "").sub(/(\s+\d{3,})+\z/, "").squish
+    return original.squish if text.empty?
+    text = text.split.map(&:capitalize).join(" ") if text == text.upcase && text.match?(/[A-Z]/)
+    text
+  end
+
+  def existing_payee(name)
+    @account.budget.payees.not_deleted.where(transfer_account_id: nil).where("LOWER(name) = ?", name.downcase).first
+  end
+
+  # [engineering] The category used most often on this payee's other transactions,
+  # the latest one winning a tie. Nothing when the payee is new or never categorized.
+  def usual_category(name)
+    @category_cache ||= {}
+    return @category_cache[name.downcase] if @category_cache.key?(name.downcase)
+    budget = @account.budget
+    payee = existing_payee(name)
+    id = payee && budget.transactions.where(deleted: false, payee_id: payee.id).where.not(category_id: nil)
+      .group(:category_id).order(Arel.sql("COUNT(*) DESC, MAX(date) DESC")).limit(1).pick(:category_id)
+    category = id && budget.categories.not_deleted.find_by(id: id)
+    @category_cache[name.downcase] = category && !category.payment? ? category : nil
+  end
+
   def classify(rows)
+    @payee_cache = {}
     existing = @account.budget.transactions.where(account_id: @account.id, transfer_account_id: nil).to_a.group_by(&:amount)
     taken = Set.new
     seen = Hash.new(0)
@@ -337,6 +389,7 @@ class CsvImport
       else
         row.status = :new
         row.reason = "No matching transaction"
+        enrich(row)
       end
     end
   end
