@@ -41,7 +41,7 @@ class CsvImport
   # this is reported and not read. The cap is my choice, not a YNAB limit.
   MAX_ROWS = 5_000
 
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, keyword_init: true)
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :guarded, keyword_init: true)
   Problem = Struct.new(:line, :message)
   Result = Struct.new(:rows, :problems, :mapping, keyword_init: true) do
     def counts = rows.group_by(&:status).transform_values(&:size)
@@ -182,8 +182,8 @@ class CsvImport
     end
     amount = inflow.to_i - outflow.to_i
     amount = -amount if @swap
-    Row.new(line: line, date: date, payee: cell(cells, mapping[:payee]), memo: cell(cells, mapping[:memo]), amount: amount,
-      before_start: start_date && date < start_date)
+    Row.new(line: line, date: date, payee: guard(cell(cells, mapping[:payee])), memo: guard(cell(cells, mapping[:memo])), amount: amount,
+      before_start: start_date && date < start_date, guarded: [ cell(cells, mapping[:payee]), cell(cells, mapping[:memo]) ].any? { |t| formula?(t) })
   end
 
   # Outflow and Inflow hold positive amounts. A negative one, or one in
@@ -234,6 +234,16 @@ class CsvImport
     @text = text
     nil
   end
+
+  # A payee or memo that starts with = + - @ (or a tab or carriage return) is run as a
+  # formula by spreadsheet programs. It is stored with a leading apostrophe, the OWASP
+  # CSV-injection guidance. [engineering] There is no CSV export today; this keeps the
+  # stored text safe if one is added or the data is copied into a spreadsheet.
+  FORMULA_START = /\A[=+\-@\t\r]/
+
+  def formula?(text) = text.present? && text.match?(FORMULA_START)
+
+  def guard(text) = formula?(text) ? "'#{text}" : text
 
   def cell(cells, index)
     index ? cells[index].to_s.strip.presence : nil
