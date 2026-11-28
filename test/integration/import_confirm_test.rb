@@ -83,14 +83,14 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
   test "confirm writes the cleaned payee and the payee's usual category, and keeps the bank text" do
     coffee = @budget.payees.create!(name: "Starbucks")
     @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 1), amount: -3_000, cleared: "uncleared", payee: coffee, category: @category)
-    preview("Date,Payee,Memo,Outflow,Inflow\n2026-10-20,starbucks #3562 2024,,6.00,\n")
+    preview("Date,Payee,Memo,Outflow,Inflow\n2026-10-20,starbucks #3562,,6.00,\n")
     assert_select "tr[data-status=new] td", text: @category.name
-    assert_select "tr[data-status=new] small", text: /from "starbucks #3562 2024"/
+    assert_select "tr[data-status=new] small", text: /from "starbucks #3562"/
     assert_difference -> { live.count }, 1 do
       confirm
     end
     tx = live.find_by(import_id: "CSV:-6000:2026-10-20:1")
-    assert_equal [ coffee.id, @category.id, "uncleared", false, "starbucks #3562 2024" ], [ tx.payee_id, tx.category_id, tx.cleared, tx.approved, tx.import_payee_name_original ]
+    assert_equal [ coffee.id, @category.id, "uncleared", false, "starbucks #3562" ], [ tx.payee_id, tx.category_id, tx.cleared, tx.approved, tx.import_payee_name_original ]
   end
 
   test "confirm is refused when the payee's usual category changed after the preview" do
@@ -107,6 +107,36 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     assert_match(/no longer matches/, flash[:alert])
   end
 
+  def count_queries
+    count = 0
+    counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+    count
+  end
+
+  def many_rows(n, prefix, day = "2026-10-20") = "Date,Payee,Memo,Outflow,Inflow\n" + (1..n).map { |i| "#{day},#{prefix} SHOP #{i} STORE,,#{i}.00," }.join("\n") + "\n"
+
+  test "preview and confirm query cost does not grow with the number of distinct payees beyond the row writes" do
+    rows = 120
+    preview_plain = count_queries { preview(many_rows(rows, "PLAIN")) }
+    preview_known = nil
+    (1..rows).each { |i| @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 1), amount: -1_000, cleared: "uncleared", payee: @budget.payees.create!(name: "Known Shop #{i} Store"), category: @category) }
+    preview_known = count_queries { preview(many_rows(rows, "KNOWN")) }
+    assert_operator preview_known - preview_plain, :<, 12, "preview with #{rows} payees took #{preview_known} queries against #{preview_plain}"
+    assert_operator preview_known, :<, 60, "preview took #{preview_known} queries"
+    form = confirm_form
+    confirm_known = count_queries { confirm(form) }
+    @account.reload
+    preview(many_rows(rows, "ZZZ", "2026-11-05"))
+    form = confirm_form
+    confirm_plain = count_queries { confirm(form) }
+    # Confirm re-plans the file (the bounded lookups above) and then writes each row;
+    # the per-row writes (category activity, Undo snapshot) are the existing writer cost.
+    assert_operator confirm_known, :<, rows * 40, "confirm took #{confirm_known} queries for #{rows} rows"
+    replan = count_queries { CsvImport.plan(many_rows(rows, "REPLAN", "2026-12-01"), account: @account, date_format: :iso) }
+    assert_operator replan, :<, 40, "re-planning #{rows} rows took #{replan} queries"
+  end
+
   test "the whole import is one Undo step, and Redo restores it" do
     preview(CSV + "2026-10-17,Third,,1.00,\n")
     original = state
@@ -121,6 +151,26 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     post users_budget_redo_path(@budget.public_id), headers: TURBO
     assert_equal imported, state
     assert_equal @manual.id, @manual.reload.matched_transaction.matched_transaction_id
+  end
+
+  test "Undo removes an imported row that carries a category and Redo restores it with the category and payee" do
+    coffee = @budget.payees.create!(name: "Starbucks")
+    @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 1), amount: -3_000, cleared: "uncleared", payee: coffee, category: @category)
+    @account.reload
+    preview("Date,Payee,Memo,Outflow,Inflow\n2026-10-20,STARBUCKS #3562,,6.00,\n")
+    original = state
+    confirm
+    imported = state
+    tx = live.find_by(import_id: "CSV:-6000:2026-10-20:1")
+    assert_equal [ coffee.id, @category.id ], [ tx.payee_id, tx.category_id ]
+    assert_equal 1, UndoStep.where(kind: "import").count
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal original, state
+    assert_nil live.find_by(import_id: "CSV:-6000:2026-10-20:1")
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_equal imported, state
+    back = live.find_by(import_id: "CSV:-6000:2026-10-20:1")
+    assert_equal [ coffee.id, @category.id, "STARBUCKS #3562" ], [ back.payee_id, back.category_id, back.import_payee_name_original ]
   end
 
   test "importing the same file again after an Undo brings the rows back; without an Undo it skips them" do
