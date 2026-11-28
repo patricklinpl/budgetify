@@ -255,6 +255,50 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal [ "No column found for amount" ], result.problems.map(&:message)
   end
 
+  test "[engineering] column choices replace the detected columns" do
+    csv = "Date,Name,Notes,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { payee: 2, memo: 1 })
+    assert_equal [ "Latte", "Cafe" ], [ result.rows.first.payee, result.rows.first.memo ]
+    assert_equal 2, result.mapping[:payee]
+  end
+
+  test "[engineering] a column choice can name a column the header does not" do
+    result = plan("When,Who,What,Out,In\n2026-10-15,Cafe,Latte,4.50,\n", overrides: { date: 0, payee: 1, memo: 2, outflow: 3, inflow: 4 })
+    assert_empty result.problems
+    assert_equal [ @day, "Cafe", "Latte", -4_500 ], result.rows.map { |r| [ r.date, r.payee, r.memo, r.amount ] }.first
+  end
+
+  test "[engineering] Not used leaves an optional field out, and date cannot be left out" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { memo: :none, date: :none })
+    assert_nil result.rows.first.memo
+    assert_equal @day, result.rows.first.date
+  end
+
+  test "[engineering] a column that does not exist, or one column for two fields, is reported and nothing is previewed" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    missing = plan(csv, overrides: { payee: 7 })
+    assert_empty missing.rows
+    assert_equal [ "Column 8 does not exist: the file has 5 columns" ], missing.problems.map(&:message)
+    twice = plan(csv, overrides: { payee: 1, memo: 1 })
+    assert_empty twice.rows
+    assert_equal [ "One column is chosen for more than one field" ], twice.problems.map(&:message)
+  end
+
+  test "[engineering] choosing the Amount column replaces detected Outflow and Inflow columns, and the reverse" do
+    csv = "Date,Payee,Outflow,Inflow,Total\n2026-10-15,Cafe,9.00,,-4.50\n"
+    signed = plan(csv, overrides: { amount: 4 })
+    assert_equal [ -4_500 ], signed.rows.map(&:amount)
+    split = plan("Date,Payee,Amount,Out,In\n2026-10-15,Cafe,99.00,4.00,\n", overrides: { outflow: 3, inflow: 4 })
+    assert_equal [ -4_000 ], split.rows.map(&:amount)
+    assert_not split.mapping.key?(:amount)
+  end
+
+  test "[engineering] column choices make a file without a header row readable by position" do
+    result = plan("2026-10-15,x,Latte,Cafe,4.50,\n", no_header: true, overrides: { payee: 3, memo: 2, outflow: 4, inflow: 5 })
+    assert_equal [ "Cafe", "Latte", -4_500 ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.amount ]
+  end
+
   test "[engineering] quotes: a doubled quote, a comma and a line break inside quotes, and a quote at the end of the file" do
     text = "Date,Payee,Memo,Outflow,Inflow\r\n2026-10-15,\"The \"\"Big\"\" Cafe, Main\",\"line one\nline two\",4.50,\r\n2026-10-16,\"End\",,1.00,"
     rows = plan(text).rows
