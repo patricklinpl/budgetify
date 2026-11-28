@@ -80,6 +80,33 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     assert_equal [ "Salary", "Pay" ], [ new_tx.payee.name, new_tx.memo ]
   end
 
+  test "confirm writes the cleaned payee and the payee's usual category, and keeps the bank text" do
+    coffee = @budget.payees.create!(name: "Starbucks")
+    @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 1), amount: -3_000, cleared: "uncleared", payee: coffee, category: @category)
+    preview("Date,Payee,Memo,Outflow,Inflow\n2026-10-20,starbucks #3562 2024,,6.00,\n")
+    assert_select "tr[data-status=new] td", text: @category.name
+    assert_select "tr[data-status=new] small", text: /from "starbucks #3562 2024"/
+    assert_difference -> { live.count }, 1 do
+      confirm
+    end
+    tx = live.find_by(import_id: "CSV:-6000:2026-10-20:1")
+    assert_equal [ coffee.id, @category.id, "uncleared", false, "starbucks #3562 2024" ], [ tx.payee_id, tx.category_id, tx.cleared, tx.approved, tx.import_payee_name_original ]
+  end
+
+  test "confirm is refused when the payee's usual category changed after the preview" do
+    coffee = @budget.payees.create!(name: "Starbucks")
+    @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 1), amount: -3_000, cleared: "uncleared", payee: coffee, category: @category)
+    preview("Date,Payee,Memo,Outflow,Inflow\n2026-10-20,Starbucks,,6.00,\n")
+    form = confirm_form
+    other = @budget.categories.not_deleted.where(internal: false).where.not(id: @category.id).first
+    @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 2), amount: -1_000, cleared: "uncleared", payee: coffee, category: other)
+    @budget.transactions.create!(account: @account, date: Date.new(2026, 9, 3), amount: -1_100, cleared: "uncleared", payee: coffee, category: other)
+    assert_no_difference -> { live.count } do
+      confirm(form)
+    end
+    assert_match(/no longer matches/, flash[:alert])
+  end
+
   test "the whole import is one Undo step, and Redo restores it" do
     preview(CSV + "2026-10-17,Third,,1.00,\n")
     original = state
