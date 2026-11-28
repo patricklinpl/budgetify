@@ -294,6 +294,20 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_not split.mapping.key?(:amount)
   end
 
+  test "[engineering] a choice that lands on a column another field was detected at is reported" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { payee: 3 })
+    assert_empty result.rows
+    assert_equal [ "One column is chosen for more than one field" ], result.problems.map(&:message)
+  end
+
+  test "[engineering] choosing Amount together with Outflow or Inflow is reported" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { amount: 3, outflow: 4 })
+    assert_empty result.rows
+    assert_equal [ "Amount cannot be chosen together with Outflow or Inflow. Choose one way to read amounts" ], result.problems.map(&:message)
+  end
+
   test "[engineering] column choices make a file without a header row readable by position" do
     result = plan("2026-10-15,x,Latte,Cafe,4.50,\n", no_header: true, overrides: { payee: 3, memo: 2, outflow: 4, inflow: 5 })
     assert_equal [ "Cafe", "Latte", -4_500 ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.amount ]

@@ -186,6 +186,10 @@ class CsvImport
     return [ mapping, nil ] if @overrides.empty?
     chosen = @overrides.select { |field, _| OVERRIDE_FIELDS.include?(field) }
     mapping = mapping.dup
+    split_chosen = chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) }
+    if chosen[:amount].is_a?(Integer) && split_chosen
+      return [ mapping, "Amount cannot be chosen together with Outflow or Inflow. Choose one way to read amounts" ]
+    end
     # Choosing a signed Amount column drops detected Outflow and Inflow, and the reverse.
     if chosen[:amount].is_a?(Integer) && !chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) }
       mapping.delete(:outflow)
@@ -201,8 +205,9 @@ class CsvImport
         mapping[field] = value
       end
     end
-    columns = chosen.values.reject { |v| v == :none }
-    if columns.uniq.size < columns.size
+    # Checked on the final mapping, so a choice that lands on a column another field
+    # was detected at is caught too.
+    if mapping.values.uniq.size < mapping.size
       return [ mapping, "One column is chosen for more than one field" ]
     end
     [ mapping, nil ]
