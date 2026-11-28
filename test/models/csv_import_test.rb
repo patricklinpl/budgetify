@@ -225,6 +225,16 @@ class CsvImportTest < ActiveSupport::TestCase
     assert rows.all? { |r| r.reason.present? }
   end
 
+  test "[engineering] a payee or memo that starts with a formula character gets a leading apostrophe" do
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,=SUM(A1),+1 note,4.50,\n2026-10-16,@cmd,fine - ok,2.00,\n2026-10-17,-Refund,,,3.00\n")
+    assert_equal [ [ "'=SUM(A1)", "'+1 note", true ], [ "'@cmd", "fine - ok", true ], [ "'-Refund", nil, true ] ], result.rows.map { |r| [ r.payee, r.memo, r.guarded ] }
+  end
+
+  test "[engineering] ordinary payee and memo text is left alone" do
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte 2=1,4.50,\n")
+    assert_equal [ "Cafe", "Latte 2=1", false ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.guarded ]
+  end
+
   test "[engineering] quotes: a doubled quote, a comma and a line break inside quotes, and a quote at the end of the file" do
     text = "Date,Payee,Memo,Outflow,Inflow\r\n2026-10-15,\"The \"\"Big\"\" Cafe, Main\",\"line one\nline two\",4.50,\r\n2026-10-16,\"End\",,1.00,"
     rows = plan(text).rows
