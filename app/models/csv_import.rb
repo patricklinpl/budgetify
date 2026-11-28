@@ -22,6 +22,8 @@
 # counting rows as duplicates of each other only when the file repeats them,
 # and reporting an amount with exactly three decimal digits as ambiguous.
 # [engineering] A single signed Amount column (positive inflow, negative outflow) is also read.
+# Files without a header row still read their columns by position (Date, Payee, Memo,
+# Outflow, Inflow); a signed Amount column is found by its header name only.
 class CsvImport
   FIELDS = %i[date payee memo outflow inflow].freeze
   HEADER_NAMES = {
