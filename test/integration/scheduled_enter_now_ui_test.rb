@@ -161,6 +161,21 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     assert_equal [ 0, 0, 0 ], balances
   end
 
+  test "the Enter Now button shows only for rows the engine can enter" do
+    enterable = create_schedule!
+    create_schedule!(frequency: "monthly")
+    create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
+    transfer_account = @budget.accounts.create!(name: "Savings", type: "savings")
+    create_schedule!(transfer_account: transfer_account, category: nil)
+    split = create_schedule!
+    split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
+
+    get register_path
+    assert_select "tr.data-table__row--scheduled", count: 5
+    assert_select "form[action=?]", enter_path(enterable), count: 1
+    assert_select "tr.data-table__row--scheduled form", count: 1
+  end
+
   test "Enter Now on another plan's or account's schedule is a 404" do
     scheduled = create_schedule!
     other_user = User.create!(email_address: "other-enter@example.com", password: "password123")
