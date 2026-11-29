@@ -115,6 +115,37 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal 0, activity
   end
 
+  # Reviewer caveat on slice 3: create/update wrap assign_and_save in an
+  # outer transaction, so its inner transaction needs requires_new for the
+  # Rollback to undo the payee creation instead of committing it.
+  test "a failed save after payee creation leaves no payee, no schedule and no undo step" do
+    original = ScheduledTransaction.instance_method(:save)
+    ScheduledTransaction.define_method(:save) { |*| errors.add(:base, "forced failure"); false }
+    begin
+      assert_no_difference [ -> { @budget.payees.count }, -> { ScheduledTransaction.count }, -> { UndoStep.count } ] do
+        post collection_path, params: valid_params(payee: "Brand New Payee"), headers: TURBO
+      end
+      assert_response :unprocessable_entity
+    ensure
+      ScheduledTransaction.define_method(:save, original)
+    end
+  end
+
+  # The step's after-image guards the row: a later outside change makes Undo
+  # of the edit refuse and change nothing (field-level stale check).
+  test "Undo of an edit is refused after a later change to the same schedule" do
+    scheduled = create_schedule!
+    patch sched_path(scheduled), params: valid_params(memo: "updated"), headers: TURBO
+    assert_equal "updated", scheduled.reload.memo
+
+    scheduled.update!(memo: "changed elsewhere")
+    steps = UndoStep.count
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal "changed elsewhere", scheduled.reload.memo
+    assert_equal steps, UndoStep.count
+    assert_match(/Nothing was changed/, flash[:undo_status])
+  end
+
   test "Undo of create soft-deletes the new schedule; Redo restores it" do
     post collection_path, params: valid_params, headers: TURBO
     scheduled = @budget.scheduled_transactions.last
