@@ -56,6 +56,9 @@ class SettledClickTest < ApplicationSystemTestCase
     fake = Object.new
     define_singleton_method(:find) { |*| fake }
     define_singleton_method(:wait_for_stable_rect) { |*| true }
+    define_singleton_method(:mark_document_for_click_effect) { true }
+    define_singleton_method(:assert_navigation_link!) { |*| true }
+    define_singleton_method(:click_took_effect?) { true }
     define_singleton_method(:diag_click) do |node, name|
       clicks << name
       raise Selenium::WebDriver::Error::StaleElementReferenceError, "stale element reference" if clicks.one?
@@ -67,5 +70,63 @@ class SettledClickTest < ApplicationSystemTestCase
     define_singleton_method(:diag_click) { |*| raise Selenium::WebDriver::Error::UnknownError, "some other inspector error" }
     error = assert_raises(Selenium::WebDriver::Error::UnknownError) { settled_click_button "Save" }
     assert_match(/some other inspector error/, error.message)
+  end
+
+  test "settled_click_link retries once when the first click has no effect and not when it does" do
+    visit users_sign_in_path
+    page.execute_script(<<~JS)
+      document.body.insertAdjacentHTML("beforeend", '<a id="probe-link" href="#probe">Probe link</a>');
+      window.__probeClicks = 0;
+      let swallow = true;
+      document.getElementById("probe-link").addEventListener("click", (e) => {
+        e.preventDefault();
+        window.__probeClicks++;
+        if (!swallow) location.hash = "done"; // a visible effect: the URL changes
+        swallow = false; // the first click is lost, the retry takes effect
+      });
+    JS
+
+    settled_click_link "Probe link"
+
+    assert_equal 2, page.evaluate_script("window.__probeClicks")
+    assert_match(/#done\z/, page.evaluate_script("location.href"))
+
+    # A click that works the first time is not repeated.
+    page.execute_script(<<~JS)
+      window.__probeClicks = 0;
+      document.getElementById("probe-link").addEventListener("click", () => { location.hash = "again"; });
+    JS
+    settled_click_link "Probe link"
+    assert_equal 1, page.evaluate_script("window.__probeClicks")
+  end
+
+  test "settled_click_link raises at the click when the retry also has no effect" do
+    visit users_sign_in_path
+    page.execute_script(<<~JS)
+      document.body.insertAdjacentHTML("beforeend", '<a id="dead-link" href="#probe">Dead link</a>');
+      window.__deadClicks = 0;
+      document.getElementById("dead-link").addEventListener("click", (e) => { e.preventDefault(); window.__deadClicks++; });
+    JS
+
+    error = assert_raises(RuntimeError) { settled_click_link "Dead link" }
+
+    assert_match(/link click had no effect after retry: Dead link/, error.message)
+    assert_equal 2, page.evaluate_script("window.__deadClicks")
+  end
+
+  test "settled_click_link rejects links with no navigation to observe" do
+    visit users_sign_in_path
+    page.execute_script(<<~JS)
+      document.body.insertAdjacentHTML("beforeend", '<a id="hash-link" href="#">Hash link</a>');
+    JS
+
+    assert_raises(ArgumentError) { settled_click_link "Hash link" }
+  end
+
+  test "click_took_effect? treats a driver error as no effect" do
+    stub_page = Object.new
+    stub_page.define_singleton_method(:evaluate_script) { |*| raise Selenium::WebDriver::Error::UnknownError, "boom" }
+    define_singleton_method(:page) { stub_page }
+    assert_equal false, click_took_effect?
   end
 end

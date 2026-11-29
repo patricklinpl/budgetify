@@ -558,7 +558,55 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # live node once. Any other error raises unchanged: a control that never
   # settles or a real regression still fails the test.
   def settled_click_button(locator, name: locator, **options) = settled_click(:button, locator, name: name, **options)
-  def settled_click_link(locator, name: locator, **options) = settled_click(:link, locator, name: name, **options)
+  # Navigation links only. A link click has an observable outcome: the page
+  # body is replaced (Turbo) or a full load happens, or the URL changes. When
+  # neither happens within CLICK_EFFECT_WAIT the click was lost and is retried
+  # once on a re-found node; if the retry also has no effect the click itself
+  # raises, so a link that never navigates fails here and not at a later
+  # assertion. A link with no href or href="#" is rejected: it has no
+  # navigation to observe, so use settled_click_button or a plain click.
+  # Tradeoff: a link slower than the wait would be clicked twice, which for a
+  # navigation link lands on the same page. Buttons are not verified this way
+  # because a second click could resubmit a form.
+  CLICK_EFFECT_WAIT = 2.0
+
+  def settled_click_link(locator, name: locator, **options)
+    assert_navigation_link!(locator, **options)
+    mark_document_for_click_effect
+    settled_click(:link, locator, name: name, **options)
+    return if click_took_effect?
+
+    settled_click(:link, locator, name: "#{name} (retry: first click had no effect)", **options)
+    raise "link click had no effect after retry: #{name}" unless click_took_effect?
+  end
+
+  def assert_navigation_link!(locator, **options)
+    href = find(:link, locator, **options).evaluate_script("this.getAttribute('href')")
+    raise ArgumentError, "settled_click_link is for navigation links; #{locator.inspect} has href #{href.inspect}" if href.blank? || href == "#"
+  end
+
+  # A marker on <body> goes away with a Turbo body swap and with a full load,
+  # so its absence (or a changed URL) is the observable effect of a link click.
+  # The marker is set again before the retry so the second check is fresh.
+  def mark_document_for_click_effect
+    page.execute_script("document.body.setAttribute('data-click-mark', location.href)")
+  end
+
+  # A driver error while checking counts as no effect, so the retry or the
+  # raise runs; the poll keeps trying until the deadline.
+  def click_took_effect?
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CLICK_EFFECT_WAIT
+    loop do
+      begin
+        return true if page.evaluate_script("document.body.getAttribute('data-click-mark') !== location.href")
+      rescue Selenium::WebDriver::Error::WebDriverError
+        nil
+      end
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
+  end
 
   def settled_click(kind, locator, name: locator, **options)
     node = find(kind, locator, **options)

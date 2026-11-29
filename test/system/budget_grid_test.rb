@@ -178,7 +178,7 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     # Native click, but with the link centred so it is not at the window edge.
     page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", link)
     install_input_log
-    diag_click(link, "Cover overspending link")
+    settled_click_link "Cover", name: "Cover overspending link"
     with_input_diagnostics("Cover overspending for Overspent fund") { assert_text "overspent by $43.21" }
     assert_equal false, page.evaluate_script("document.documentElement.scrollWidth > document.documentElement.clientWidth")
     [ "select#cover_source", "button", "a.btn" ].each do |selector|
