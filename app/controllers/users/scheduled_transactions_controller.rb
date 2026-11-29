@@ -38,8 +38,12 @@ module Users
       return render_form(:new) if @errors.any? || @field_errors.any?
 
       @scheduled = @budget.scheduled_transactions.new(account: @account)
-      return render_form(:new) unless assign_and_save(@scheduled)
+      ScheduledTransaction.transaction do
+        return render_form(:new) unless assign_and_save(@scheduled)
 
+        record_step(:create_scheduled, absent_image(@scheduled), sched_image(@scheduled))
+      end
+      announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction saved."
     end
 
@@ -54,8 +58,13 @@ module Users
       @errors = validate(@form)
       return render_form(:edit) if @errors.any? || @field_errors.any?
 
-      return render_form(:edit) unless assign_and_save(@scheduled)
+      before = sched_image(@scheduled)
+      ScheduledTransaction.transaction do
+        return render_form(:edit) unless assign_and_save(@scheduled)
 
+        record_step(:edit_scheduled, before, sched_image(@scheduled.reload))
+      end
+      announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction saved."
     end
 
@@ -66,7 +75,7 @@ module Users
       ScheduledTransaction.transaction do
         before = sched_image(@scheduled)
         @scheduled.update!(deleted: true)
-        record_delete(before, sched_image(@scheduled.reload))
+        record_step(:delete_scheduled, before, sched_image(@scheduled.reload))
       end
       announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction deleted."
@@ -171,8 +180,12 @@ module Users
 
       # Mirrors the JSON API's save semantics. A failed save rolls the payee
       # creation back with it, so no orphan payee survives a validation error.
+      # requires_new is load-bearing: create and update wrap this in an outer
+      # transaction (write + Undo step in one commit), and a plain joined
+      # transaction would let the Rollback bubble to the outer block, which
+      # commits, orphaning the payee and reporting "saved".
       def assign_and_save(scheduled)
-        ScheduledTransaction.transaction do
+        ScheduledTransaction.transaction(requires_new: true) do
           scheduled.date_first = @date
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
@@ -193,9 +206,16 @@ module Users
         { scheduled.id.to_s => scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json }
       end
 
-      def record_delete(before, after)
+      # Undo of create: the "before" is the same image marked deleted, since
+      # scheduled rows are only ever soft-deleted (UndoSnapshot's rule for
+      # rows that did not exist when the step began).
+      def absent_image(scheduled)
+        { scheduled.id.to_s => sched_image(scheduled).fetch(scheduled.id.to_s).merge("deleted" => true) }
+      end
+
+      def record_step(kind, before, after)
         undo_history&.record!(
-          kind: :delete_scheduled,
+          kind: kind,
           before: { "tx" => {}, "sub" => {}, "sched" => before },
           after: { "tx" => {}, "sub" => {}, "sched" => after }
         )

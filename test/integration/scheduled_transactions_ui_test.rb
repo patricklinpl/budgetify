@@ -6,9 +6,11 @@ require "test_helper"
 #   balance and posts no activity; the row lists on the register.
 # - SCHED-02 (T): deleting removes the row, the working balance is unchanged,
 #   and Undo restores the schedule exactly.
-# The audit dates ran on 2026-11-23; these tests use dates relative to
-# Date.current so the same checks hold on any day. Enter Now, create/edit
-# Undo, transfers and splits are later slices and not asserted here.
+# Slice 3 adds Undo of create and edit, completing the SCHED-BOUNDARY-01/02
+# undo chains (Undo Enter Now, then Undo the duplicate/date edit restores the
+# original schedule and balances). The audit dates ran on 2026-11-23; these
+# tests use dates relative to Date.current so the same checks hold on any
+# day. Transfers and splits are later slices and not asserted here.
 class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
   TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
 
@@ -111,6 +113,127 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal [ new_date, new_date, "monthly", -25_000, "updated" ], [ scheduled.date_first, scheduled.date_next, scheduled.frequency, scheduled.amount, scheduled.memo ]
     assert_equal 0, @account.reload.balance
     assert_equal 0, activity
+  end
+
+  # Reviewer caveat on slice 3: create/update wrap assign_and_save in an
+  # outer transaction, so its inner transaction needs requires_new for the
+  # Rollback to undo the payee creation instead of committing it.
+  test "a failed save after payee creation leaves no payee, no schedule and no undo step" do
+    original = ScheduledTransaction.instance_method(:save)
+    ScheduledTransaction.define_method(:save) { |*| errors.add(:base, "forced failure"); false }
+    begin
+      assert_no_difference [ -> { @budget.payees.count }, -> { ScheduledTransaction.count }, -> { UndoStep.count } ] do
+        post collection_path, params: valid_params(payee: "Brand New Payee"), headers: TURBO
+      end
+      assert_response :unprocessable_entity
+    ensure
+      ScheduledTransaction.define_method(:save, original)
+    end
+  end
+
+  # The step's after-image guards the row: a later outside change makes Undo
+  # of the edit refuse and change nothing (field-level stale check).
+  test "Undo of an edit is refused after a later change to the same schedule" do
+    scheduled = create_schedule!
+    patch sched_path(scheduled), params: valid_params(memo: "updated"), headers: TURBO
+    assert_equal "updated", scheduled.reload.memo
+
+    scheduled.update!(memo: "changed elsewhere")
+    steps = UndoStep.count
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal "changed elsewhere", scheduled.reload.memo
+    assert_equal steps, UndoStep.count
+    assert_match(/Nothing was changed/, flash[:undo_status])
+  end
+
+  test "Undo of create soft-deletes the new schedule; Redo restores it" do
+    post collection_path, params: valid_params, headers: TURBO
+    scheduled = @budget.scheduled_transactions.last
+    image = scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+    get register_path, headers: TURBO
+    assert_select "tr.data-table__row--scheduled", count: 1
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert scheduled.reload.deleted
+    get register_path, headers: TURBO
+    assert_select "tr.data-table__row--scheduled", count: 0
+    assert_select "p.shell-undo-status", text: /Undid adding the scheduled transaction/
+    assert_equal 0, @account.reload.balance
+
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_not scheduled.reload.deleted
+    assert_equal image, scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+  end
+
+  test "Undo of edit restores the previous values; Redo reapplies them" do
+    scheduled = create_schedule!
+    before = scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+    new_date = Date.current.advance(months: 2, days: 3)
+    patch sched_path(scheduled), params: valid_params(date: new_date.iso8601, memo: "updated", outflow: "25"), headers: TURBO
+    assert_equal [ new_date, -25_000, "updated" ], [ scheduled.reload.date_next, scheduled.amount, scheduled.memo ]
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal before, scheduled.reload.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+    get register_path, headers: TURBO
+    assert_select "p.shell-undo-status", text: /Undid the scheduled transaction edit/
+
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_equal [ new_date, -25_000, "updated" ], [ scheduled.reload.date_next, scheduled.amount, scheduled.memo ]
+  end
+
+  test "SCHED-BOUNDARY-01 chain: duplicate, Enter Now, Undo the entry, Undo the duplicate" do
+    writer = TransactionWriter.new(@budget)
+    Transaction.transaction { writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601, "amount" => -278_210, "cleared" => "cleared", "category_id" => @groceries.public_id)) }
+    Transaction.transaction { writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601, "amount" => -25_000, "cleared" => "uncleared", "category_id" => @groceries.public_id)) }
+    dec20 = Date.current.advance(days: 21)
+    original = create_schedule!(date_first: dec20, date_next: dec20)
+    base = [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
+
+    post collection_path, params: valid_params(date: dec20.iso8601), headers: TURBO
+    duplicate = @budget.scheduled_transactions.order(:created_at).last
+    assert_not_equal original.id, duplicate.id
+    assert_equal base, [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
+
+    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, duplicate.public_id), headers: TURBO
+    assert_equal ScheduledTransaction.next_twice_a_month(dec20), duplicate.reload.date_next
+    assert_equal dec20, original.reload.date_next
+    assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal dec20, duplicate.reload.date_next
+    assert_equal base, [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert duplicate.reload.deleted
+    assert_not original.reload.deleted
+    assert_equal dec20, original.date_next
+    assert_equal base, [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
+    assert_equal 1, @budget.scheduled_transactions.not_deleted.count
+  end
+
+  test "SCHED-BOUNDARY-02 chain: date edit, Enter Now, Undo the occurrence, Undo the date edit" do
+    year = Date.current.year + 2
+    year += 1 while Date.leap?(year)
+    feb15 = Date.new(year, 2, 15)
+    scheduled = create_schedule!
+    original_image = scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+
+    patch sched_path(scheduled), params: valid_params(date: feb15.iso8601), headers: TURBO
+    assert_equal feb15, scheduled.reload.date_next
+    assert_equal 0, @account.reload.balance
+
+    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id), headers: TURBO
+    assert_equal Date.new(year, 2, 28), scheduled.reload.date_next
+    assert_equal(-10_000, @account.reload.balance)
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal feb15, scheduled.reload.date_next
+    assert_equal 0, @account.reload.balance
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal original_image, scheduled.reload.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+    assert_equal 0, @budget.transactions.not_deleted.count
+    assert_equal 0, @account.reload.balance
   end
 
   test "an inflow saves as a positive amount" do
