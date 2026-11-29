@@ -206,6 +206,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_170000) do
     t.string "name", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index "budget_id, lower(name)", name: "index_saved_views_on_budget_id_and_lower_name", unique: true
     t.index ["budget_id"], name: "index_saved_views_on_budget_id"
     t.index ["public_id"], name: "index_saved_views_on_public_id", unique: true
   end
