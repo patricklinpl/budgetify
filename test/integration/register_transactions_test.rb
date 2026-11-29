@@ -33,6 +33,22 @@ class RegisterTransactionsTest < ActionDispatch::IntegrationTest
     { transaction: { date: @today.iso8601, payee: "Corner Shop", category_id: @groceries.public_id, memo: "weekly", outflow: "12.50", inflow: "" }.merge(extra) }
   end
 
+  # The reference greys out adding on a closed account's register; the
+  # toolbar hides Add Transaction and Add Scheduled there, as it already did
+  # Reconcile. [reference: YNAB closed-account register, verified 2026-11-29]
+  test "a closed account's register offers no Add Transaction or Add Scheduled" do
+    get list_path
+    assert_select "a", text: "Add Transaction"
+    assert_select "a", text: "Add Scheduled"
+
+    @account.update!(closed: true)
+    get list_path
+    assert_response :success
+    assert_select "a", text: "Add Transaction", count: 0
+    assert_select "a", text: "Add Scheduled", count: 0
+    assert_select "a", text: "Reconcile", count: 0
+  end
+
   test "an outflow with a category saves once and moves the account and category" do
     assert_difference -> { @account.transactions.count }, 1 do
       post list_path, params: valid_params
