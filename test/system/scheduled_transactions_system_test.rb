@@ -66,4 +66,26 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     assert_not scheduled.reload.deleted
     assert_equal 0, @account.reload.balance
   end
+
+  test "enter now posts the occurrence and advances the schedule" do
+    visit register_path
+    click_link "Add Scheduled"
+    fill_in "Payee", with: "Landlord"
+    select "Rent", from: "Category"
+    select "Twice a month", from: "Repeats"
+    find_field("Outflow").send_keys("10")
+    click_button "Save", exact: true
+    assert_text "Scheduled transaction saved."
+
+    within("tr.data-table__row--scheduled") { click_button "Enter Now" }
+    with_input_diagnostics("Enter Now") do
+      assert_text "Entered the scheduled transaction."
+      assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Date]", text: Date.current.iso8601
+      assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Outflow]", text: "$10.00"
+    end
+    assert_equal 1, @account.transactions.count
+    assert_equal(-10_000, @account.reload.balance)
+    scheduled = @plan.scheduled_transactions.last
+    assert_equal ScheduledTransaction.next_twice_a_month(Date.current.tomorrow), scheduled.reload.date_next
+  end
 end
