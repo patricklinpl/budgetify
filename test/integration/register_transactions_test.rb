@@ -49,6 +49,26 @@ class RegisterTransactionsTest < ActionDispatch::IntegrationTest
     assert_select "a", text: "Reconcile", count: 0
   end
 
+  # Server-side half of the closed-register rule (the view hides the button;
+  # a direct visit or POST is refused too). Editing or deleting an existing row
+  # on the closed account stays open. [engineering]
+  test "a closed account refuses a new transaction on a direct visit or post" do
+    existing = @account.transactions.create!(budget: @budget, date: @today, amount: -1_000, cleared: "uncleared")
+    @account.update!(closed: true)
+
+    get new_path
+    assert_redirected_to list_path
+    assert_equal "A closed account can't take new transactions.", flash[:alert]
+
+    assert_no_difference -> { @account.transactions.count } do
+      post list_path, params: valid_params
+    end
+    assert_redirected_to list_path
+
+    get tx_path(existing, "edit")
+    assert_response :success
+  end
+
   test "an outflow with a category saves once and moves the account and category" do
     assert_difference -> { @account.transactions.count }, 1 do
       post list_path, params: valid_params
