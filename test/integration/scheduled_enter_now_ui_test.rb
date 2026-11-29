@@ -76,6 +76,16 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
       post enter_path(scheduled), headers: TURBO
     end
     assert_redirected_to register_path
+
+    # The posting lands on the closed account with the schedule's values, and the
+    # schedule advances exactly as it does on an open account.
+    transaction = @budget.transactions.not_deleted.last
+    assert_equal [ Date.current, -10_000, "uncleared", @account.id, @payee.id, @groceries.id, "rent" ],
+      [ transaction.date, transaction.amount, transaction.cleared, transaction.account_id, transaction.payee_id, transaction.category_id, transaction.memo ]
+    assert_equal ScheduledTransaction.next_twice_a_month(@date), scheduled.reload.date_next
+    assert_operator scheduled.date_next, :>, @date
+    assert_equal [ 0, -10_000, -10_000 ], balances
+    assert @account.reload.closed
   end
 
   test "SCHED-01 enter half: Enter Now posts one uncleared transaction dated today and advances the schedule" do
