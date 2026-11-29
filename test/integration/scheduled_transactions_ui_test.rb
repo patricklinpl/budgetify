@@ -199,6 +199,21 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # Only adding is refused on a closed account; an existing schedule can still be
+  # updated and deleted. [engineering]
+  test "an existing schedule on a closed account can still be updated and deleted" do
+    scheduled = create_schedule!
+    @account.update!(closed: true)
+
+    patch sched_path(scheduled), params: valid_params(memo: "changed"), headers: TURBO
+    assert_redirected_to register_path
+    assert_equal "changed", scheduled.reload.memo
+
+    delete sched_path(scheduled), headers: TURBO
+    assert_redirected_to register_path
+    assert scheduled.reload.deleted
+  end
+
   test "SCHED-02: delete removes the row with no balance change and Undo restores it; Redo deletes again" do
     get register_path
     scheduled = create_schedule!
