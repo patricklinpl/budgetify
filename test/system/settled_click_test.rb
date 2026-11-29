@@ -1,21 +1,21 @@
 require "application_system_test_case"
 
 # Proof that settled_click addresses the find-then-click race behind the
-# lost-input flakes (a re-render detaches the node between Capybara's find and
-# Chrome's dispatch). The page replaces the button node inside the helper's
-# animation-frame wait, so the first click hits a detached node; the retry
-# must re-find the live replacement and click it. The assertions are on the
-# replacement's own click handler AND on the retry's click-trace entry, so a
-# pass proves the retry ran instead of the race simply not occurring.
+# lost-input flakes (a re-render detaches or replaces the node between
+# Capybara's find and Chrome's dispatch, or an open animation moves the
+# coordinates). The end-to-end test replaces the button node inside the
+# helper's own animation-frame wait and asserts the live replacement receives
+# the click. The no-browser tests pin the retry's exact trigger: only a
+# stale-node error is retried, once, with the same locator; anything else
+# raises unchanged, so a real regression still fails.
 class SettledClickTest < ApplicationSystemTestCase
-  test "settled_click re-finds and clicks the live node when the found node is replaced mid-dispatch" do
+  test "settled_click clicks the live node when the found node is replaced mid-dispatch" do
     visit users_sign_in_path
     assert_selector "button", text: "Log in"
 
     page.execute_script(<<~JS)
       window.__clickedBy = null;
-      const probe = document.querySelector("button[data-settled-probe]") ||
-        [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Log in");
+      const probe = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Log in");
       probe.setAttribute("data-settled-probe", "1");
       const armed = { once: true };
       const orig = window.requestAnimationFrame.bind(window);
@@ -34,6 +34,38 @@ class SettledClickTest < ApplicationSystemTestCase
     settled_click_button "Log in"
 
     assert_equal "replacement", page.evaluate_script("window.__clickedBy")
-    assert @click_trace.any? { |entry| entry[:name].to_s.include?("retry after stale node") }, (@click_trace || []).inspect
+  end
+
+  test "settled_click retries a stale-node error once with the same locator" do
+    clicks = []
+    fake = Object.new
+    define_singleton_method(:find) { |*| fake }
+    define_singleton_method(:wait_for_stable_rect) { |*| true }
+    define_singleton_method(:diag_click) do |node, name|
+      clicks << name
+      raise Selenium::WebDriver::Error::UnknownError, "unknown error: unhandled inspector error: {\"code\":-32000,\"message\":\"Node with given id does not belong to the document\"}" if clicks.one?
+    end
+
+    settled_click_button "Save"
+
+    assert_equal [ "Save", "Save (retry after stale node)" ], clicks
+  end
+
+  test "settled_click retries a StaleElementReferenceError and re-raises any other error" do
+    clicks = []
+    fake = Object.new
+    define_singleton_method(:find) { |*| fake }
+    define_singleton_method(:wait_for_stable_rect) { |*| true }
+    define_singleton_method(:diag_click) do |node, name|
+      clicks << name
+      raise Selenium::WebDriver::Error::StaleElementReferenceError, "stale element reference" if clicks.one?
+    end
+
+    settled_click_link "Cancel"
+    assert_equal [ "Cancel", "Cancel (retry after stale node)" ], clicks
+
+    define_singleton_method(:diag_click) { |*| raise Selenium::WebDriver::Error::UnknownError, "some other inspector error" }
+    error = assert_raises(Selenium::WebDriver::Error::UnknownError) { settled_click_button "Save" }
+    assert_match(/some other inspector error/, error.message)
   end
 end
