@@ -8,6 +8,7 @@
   </div>
   <div class="shell-toolbar">
     <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" %>
+    <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" %>
     <%= link_to "Reconcile", users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button") %>
     <%= render "layouts/app_shell/undo_controls" %>
@@ -37,7 +38,7 @@
   <% if @hidden_by_filters.to_i.positive? %><p class="register-page__hidden" role="status"><%= @hidden_by_filters %> <%= "transaction".pluralize(@hidden_by_filters) %> hidden by filters. Clear the search or choose All dates to see <%= @hidden_by_filters == 1 ? "it" : "them" %>.</p><% end %>
   <% if @hidden_reconciled.to_i.positive? %><p class="register-page__hidden" role="status"><%= @hidden_reconciled %> reconciled <%= "transaction".pluralize(@hidden_reconciled) %> hidden. Use Show Reconciled to see them.</p><% end %>
   <% if @needs_category_count.to_i.positive? %><p class="register-page__hidden" role="status"><%= @needs_category_count %> <%= "transaction".pluralize(@needs_category_count) %> <%= @needs_category_count == 1 ? "needs" : "need" %> a category.</p><% end %>
-  <% if @transactions.empty? %>
+  <% if @transactions.empty? && @scheduled.empty? %>
     <p><%= @filtered && @hidden_by_filters.to_i.positive? ? "No transactions match the current filters." : (@hidden_reconciled.to_i.positive? ? "No other transactions to show." : "No transactions in this account yet.") %></p>
   <% else %>
     <div class="data-table-wrap">
@@ -49,6 +50,25 @@
           </tr>
         </thead>
         <tbody>
+          <%# #61 UI slice 1: scheduled rows sit above the posted rows, styled
+              with the #69 scheduled-row primitive. They carry no balance or
+              activity effect. Frequency wording is [engineering]. %>
+          <% @scheduled.each do |sched| %>
+            <% sched_amount = sched.amount.to_i %>
+            <% sched_frequency = sched.frequency == "never" ? "scheduled" : "scheduled, #{Users::ScheduledTransactionsController::FREQUENCY_LABELS.fetch(sched.frequency)}" %>
+            <tr class="data-table__row data-table__row--scheduled">
+              <td data-label="Flag" class="register-flag-cell"><% if sched.flag_color.present? %><span class="register-flag register-flag--<%= sched.flag_color %>" role="img" aria-label="<%= sched.flag_name.presence || "#{sched.flag_color.capitalize} flag" %>"></span><% end %></td>
+              <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
+              <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
+              <td data-label="Approval" class="register-approval"></td>
+              <td data-label="Payee"><%= sched.payee&.name %></td>
+              <td data-label="Category"><%= sched.scheduled_sub_transactions.not_deleted.any? ? "Split" : sched.category&.name %></td>
+              <td data-label="Memo"><%= sched.memo %></td>
+              <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -sched_amount) if sched_amount.negative? %></td>
+              <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, sched_amount) if sched_amount.positive? %></td>
+              <td><%= link_to "Edit", edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "budget-back-link", "aria-label": "Edit scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name}" %></td>
+            </tr>
+          <% end %>
           <% @transactions.each do |transaction| %>
             <% amount = transaction.amount.to_i %>
             <tr class="data-table__row">
