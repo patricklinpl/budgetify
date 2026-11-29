@@ -275,7 +275,8 @@ module Users
       helper_method :transfer_category_label
 
       def transfer_accounts
-        @transfer_accounts ||= @budget.accounts.not_deleted.where.not(id: @account.id).order(:name).to_a
+        # Only open accounts can receive a transfer; closed ones are not offered.
+        @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
       end
       helper_method :transfer_accounts
 
