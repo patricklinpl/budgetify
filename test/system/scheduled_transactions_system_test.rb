@@ -40,7 +40,7 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     scheduled = @plan.scheduled_transactions.last
     assert_equal Date.current.tomorrow, scheduled.date_next
 
-    click_link "Edit scheduled transaction #{scheduled.date_next.iso8601} Landlord"
+    within("tr.data-table__row--scheduled") { click_link "Edit" }
     assert_text "Edit scheduled transaction"
     assert_equal "10.00", find_field("Outflow").value
     find_field("Outflow").send_keys([ :control, "a" ], "12")
@@ -51,7 +51,7 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     end
     assert_equal 0, @account.reload.balance
 
-    click_link "Edit scheduled transaction #{scheduled.reload.date_next.iso8601} Landlord"
+    within("tr.data-table__row--scheduled") { click_link "Edit" }
     click_button "Delete scheduled transaction"
     assert_text "Scheduled transaction deleted."
     assert_no_selector "tr.data-table__row--scheduled"
