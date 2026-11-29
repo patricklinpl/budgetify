@@ -39,16 +39,23 @@ class ResetAvailableTest < ActiveSupport::TestCase
     assert_equal [ -10_000, 10_000, 0 ], figures
   end
 
-  test "[engineering] zero or negative available is refused and nothing changes" do
+  test "[engineering] zero available is refused and nothing changes" do
     reset(10_000)
     before = [ figures, @budget.money_movements.count ]
     assert_raises(ResetAvailable::Refused) { reset(0) }
-    @budget.transactions.create!(account: @account, date: @month, amount: -4_000, category: @dining).apply_amounts!(1)
-    negative = ResetAvailable.available(@dining, @month)
-    assert_operator negative, :<, 0
-    assert_raises(ResetAvailable::Refused) { reset(negative) }
     assert_equal before[1], @budget.money_movements.count
     assert_equal before[0].first, MonthCategory.find_by(category: @dining, month: @month).budgeted
+  end
+
+  test "[reference] an overspent category resets up: available -4 gives assigned +4 and available 0" do
+    reset(10_000)
+    @budget.transactions.create!(account: @account, date: @month, amount: -4_000, category: @dining).apply_amounts!(1)
+    negative = ResetAvailable.available(@dining, @month)
+    assert_equal(-4_000, negative)
+    rta = MonthSerializer.new(@budget, @month).as_json.fetch(:to_be_budgeted)
+    reset(negative)
+    assert_equal 0, ResetAvailable.available(@dining, @month)
+    assert_equal rta - 4_000, MonthSerializer.new(@budget, @month).as_json.fetch(:to_be_budgeted)
   end
 
   test "[engineering] a stale expected amount is refused and nothing changes" do
