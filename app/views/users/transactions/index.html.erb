@@ -7,8 +7,8 @@
     <h1 class="app-shell-page-title"><%= @account.name %></h1>
   </div>
   <div class="shell-toolbar">
-    <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" %>
-    <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" %>
+    <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" unless @account.closed? %>
+    <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= link_to "Reconcile", users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button") %>
     <%= render "layouts/app_shell/undo_controls" %>
