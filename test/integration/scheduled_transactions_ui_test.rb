@@ -8,9 +8,11 @@ require "test_helper"
 #   and Undo restores the schedule exactly.
 # Slice 3 adds Undo of create and edit, completing the SCHED-BOUNDARY-01/02
 # undo chains (Undo Enter Now, then Undo the duplicate/date edit restores the
-# original schedule and balances). The audit dates ran on 2026-11-23; these
-# tests use dates relative to Date.current so the same checks hold on any
-# day. Transfers and splits are later slices and not asserted here.
+# original schedule and balances). Slice 4 adds transfer schedules ("To/From
+# <account>", the API's transfer_account semantics); splits stay out of the
+# editor, mirroring the API's refusal. The audit dates ran on 2026-11-23;
+# these tests use dates relative to Date.current so the same checks hold on
+# any day.
 class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
   TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
 
@@ -42,6 +44,94 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
 
   def activity
     @groceries.month_categories.find_by(month: Date.current.beginning_of_month)&.activity.to_i
+  end
+
+  test "a To/From payee saves a transfer schedule with no balance or activity effect" do
+    savings = @budget.accounts.create!(name: "Savings", type: "checking")
+
+    get new_path
+    assert_response :success
+    assert_select "datalist#scheduled_transaction_payee_options option[value='To/From Savings']"
+
+    assert_no_difference -> { Transaction.count } do
+      post collection_path, params: valid_params(payee: "To/From Savings", category_id: ""), headers: TURBO
+    end
+    assert_redirected_to register_path
+    scheduled = @budget.scheduled_transactions.last
+    assert_equal savings, scheduled.transfer_account
+    assert_equal savings.transfer_payee, scheduled.payee
+    assert_nil scheduled.category
+    assert_equal 0, @account.reload.balance
+    assert_equal 0, activity
+
+    get register_path, headers: TURBO
+    assert_select "tr.data-table__row--scheduled td", text: /Transfer : Savings/
+  end
+
+  test "a To/From payee naming no account, or two accounts, is refused with nothing saved" do
+    @budget.accounts.create!(name: "Savings", type: "checking")
+    @budget.accounts.create!(name: "savings", type: "checking")
+
+    assert_no_difference -> { ScheduledTransaction.count } do
+      post collection_path, params: valid_params(payee: "To/From Nope"), headers: TURBO
+    end
+    assert_response :unprocessable_entity
+    assert_select "div[role=alert] p", text: /no other open account with that name/
+
+    assert_no_difference -> { ScheduledTransaction.count } do
+      post collection_path, params: valid_params(payee: "To/From Savings"), headers: TURBO
+    end
+    assert_response :unprocessable_entity
+    assert_select "div[role=alert] p", text: /would be ambiguous/
+  end
+
+  test "editing a schedule into a transfer and undoing restores payee, category and no transfer" do
+    savings = @budget.accounts.create!(name: "Savings", type: "checking")
+    scheduled = create_schedule!
+
+    patch sched_path(scheduled), params: valid_params(payee: "To/From Savings", category_id: ""), headers: TURBO
+    assert_equal [ savings.id, savings.transfer_payee.id, nil ], [ scheduled.reload.transfer_account_id, scheduled.payee_id, scheduled.category_id ]
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal [ nil, @groceries.id ], [ scheduled.reload.transfer_account_id, scheduled.category_id ]
+    assert_equal "Landlord", scheduled.payee.name
+
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_equal savings.id, scheduled.reload.transfer_account_id
+
+    patch sched_path(scheduled), params: valid_params, headers: TURBO
+    assert_nil scheduled.reload.transfer_account_id
+    assert_equal "Landlord", scheduled.payee.name
+  end
+
+  test "a failed save on update leaves no payee, keeps the schedule and records no undo step" do
+    scheduled = create_schedule!
+    before = scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+    original = ScheduledTransaction.instance_method(:save)
+    ScheduledTransaction.define_method(:save) { |*| errors.add(:base, "forced failure"); false }
+    begin
+      assert_no_difference [ -> { @budget.payees.count }, -> { UndoStep.count } ] do
+        patch sched_path(scheduled), params: valid_params(payee: "Brand New Payee", memo: "updated"), headers: TURBO
+      end
+      assert_response :unprocessable_entity
+      assert_equal before, scheduled.reload.attributes.slice(*UndoSnapshot::SCHED_FIELDS)
+    ensure
+      ScheduledTransaction.define_method(:save, original)
+    end
+  end
+
+  test "editing a split schedule is refused, not clobbered" do
+    scheduled = create_schedule!(memo: "rent")
+    scheduled.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
+
+    get sched_path(scheduled, :edit), headers: TURBO
+    assert_redirected_to register_path
+
+    patch sched_path(scheduled), params: valid_params(memo: "updated"), headers: TURBO
+    assert_redirected_to register_path
+    assert_equal "rent", scheduled.reload.memo
+    follow_redirect!
+    assert_select "p", text: /Split scheduled transactions can't be edited here/
   end
 
   test "SCHED-01: saving a future twiceAMonth schedule lists it and changes no balance or activity" do

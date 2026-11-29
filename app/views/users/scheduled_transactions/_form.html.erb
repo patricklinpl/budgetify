@@ -1,8 +1,8 @@
-<%# Scheduled transaction editor (#61, UI slice 1): date (the next occurrence,
-    must be future), frequency, payee, category, memo, one of outflow or
-    inflow. Money fields use the shared field controller (#70), as the
-    ordinary transaction editor does. No transfer or split fields in this
-    slice. %>
+<%# Scheduled transaction editor (#61): date (the next occurrence, must be
+    future), frequency, payee, category, memo, one of outflow or inflow.
+    Money fields use the shared field controller (#70) and the payee field the
+    shared transfer-payee convention ("To/From <account>"), as the ordinary
+    transaction editor does. No split fields in this slice. %>
 <% url = scheduled ? users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id) : users_budget_account_scheduled_transactions_path(@budget.public_id, @account.public_id) %>
 <% if @errors.any? || @field_errors.any? %>
   <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
@@ -25,18 +25,28 @@
       <% end %>
     </select>
   </div>
-  <div class="field">
-    <label class="field__label" for="scheduled_transaction_payee">Payee</label>
-    <input class="field__input" id="scheduled_transaction_payee" name="scheduled_transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off">
-  </div>
-  <div class="field">
-    <label class="field__label" for="scheduled_transaction_category_id">Category</label>
-    <select class="field__input" id="scheduled_transaction_category_id" name="scheduled_transaction[category_id]">
-      <option value="">No category</option>
-      <% category_options.each do |category| %>
-        <option value="<%= category.public_id %>"<%= " selected" if category.public_id == @form[:category_id] %>><%= category.name %></option>
-      <% end %>
-    </select>
+  <% transfer_labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten.to_h { |account| [ "#{Users::ScheduledTransactionsController::TRANSFER_PREFIX}#{account.name}", transfer_category_label(account) ] } %>
+  <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
+  <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= transfer_labels.to_json %>">
+    <div class="field">
+      <label class="field__label" for="scheduled_transaction_payee">Payee</label>
+      <input class="field__input" id="scheduled_transaction_payee" name="scheduled_transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off" list="scheduled_transaction_payee_options" aria-describedby="scheduled_transaction_payee_hint" data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
+      <datalist id="scheduled_transaction_payee_options">
+        <% transfer_labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
+      </datalist>
+      <span class="field__hint" id="scheduled_transaction_payee_hint">Choose "To/From" and an account to schedule a transfer. It replaces the category.</span>
+    </div>
+    <div class="field">
+      <label class="field__label" for="scheduled_transaction_category_id">Category</label>
+      <select class="field__input" id="scheduled_transaction_category_id" name="scheduled_transaction[category_id]" data-transfer-payee-target="category"<%= " disabled" if current_transfer %>>
+        <option value="">No category</option>
+        <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
+        <% category_options.each do |category| %>
+          <option value="<%= category.public_id %>"<%= " selected" if category.public_id == @form[:category_id] && !current_transfer %>><%= category.name %></option>
+        <% end %>
+      </select>
+      <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
+    </div>
   </div>
   <div class="field">
     <label class="field__label" for="scheduled_transaction_memo">Memo</label>
