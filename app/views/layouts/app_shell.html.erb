@@ -15,6 +15,8 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icon.png">
 
+    <%# DISPLAY-BARS-01: apply a remembered Progress Bars Off before first paint, so a reload does not flash the bars. [engineering] %>
+    <script>try { var tb = window.localStorage.getItem("budgetify.tableBars"); if (tb) document.documentElement.setAttribute("data-table-bars", tb); } catch (e) {}</script>
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>

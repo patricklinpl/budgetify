@@ -41,6 +41,12 @@
 .budget-grid__meter::-webkit-meter-bar { height: 0.25rem; border: 0; border-radius: var(--radius-pill); background: var(--color-pill-zero-bg); }
 .budget-grid__meter::-webkit-meter-optimum-value, .budget-grid__meter::-webkit-meter-suboptimum-value, .budget-grid__meter::-webkit-meter-even-less-good-value { background: var(--color-accent-hover); border-radius: var(--radius-pill); }
 .budget-grid__meter::-moz-meter-bar { background: var(--color-accent-hover); }
+/* DISPLAY-BARS-01: Progress Bars Off removes the inline target meter, its status
+   text and the Overspent chip beside the name, so rows compact. Amounts, the
+   Available pills and their accessible names are untouched. [engineering] */
+.budget-grid__bars-toggle { display: inline-flex; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; font-size: var(--font-size-sm); color: var(--color-text-muted); }
+html[data-table-bars="off"] .budget-grid__need { display: none; }
+html[data-table-bars="off"] .budget-grid__label--overspent::after { content: none; }
 .budget-grid__actions { display: inline-flex; flex: 0 0 auto; gap: 0.5rem; margin-left: auto; font-size: var(--font-size-sm); }
 .budget-grid__actions .budget-back-link { color: var(--color-text-subtle); font-weight: var(--font-weight-regular, 400); }
 .budget-grid .data-table__row:hover .budget-grid__actions .budget-back-link,
