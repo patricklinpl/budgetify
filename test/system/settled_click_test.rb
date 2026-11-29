@@ -56,6 +56,8 @@ class SettledClickTest < ApplicationSystemTestCase
     fake = Object.new
     define_singleton_method(:find) { |*| fake }
     define_singleton_method(:wait_for_stable_rect) { |*| true }
+    define_singleton_method(:mark_document_for_click_effect) { true }
+    define_singleton_method(:click_took_effect?) { true }
     define_singleton_method(:diag_click) do |node, name|
       clicks << name
       raise Selenium::WebDriver::Error::StaleElementReferenceError, "stale element reference" if clicks.one?
@@ -67,5 +69,33 @@ class SettledClickTest < ApplicationSystemTestCase
     define_singleton_method(:diag_click) { |*| raise Selenium::WebDriver::Error::UnknownError, "some other inspector error" }
     error = assert_raises(Selenium::WebDriver::Error::UnknownError) { settled_click_button "Save" }
     assert_match(/some other inspector error/, error.message)
+  end
+
+  test "settled_click_link retries once when the first click has no effect and not when it does" do
+    visit users_sign_in_path
+    page.execute_script(<<~JS)
+      document.body.insertAdjacentHTML("beforeend", '<a id="probe-link" href="#">Probe link</a>');
+      window.__probeClicks = 0;
+      let swallow = true;
+      document.getElementById("probe-link").addEventListener("click", (e) => {
+        e.preventDefault();
+        window.__probeClicks++;
+        if (!swallow) location.hash = "done"; // a visible effect: the URL changes
+        swallow = false; // the first click is lost, the retry takes effect
+      });
+    JS
+
+    settled_click_link "Probe link"
+
+    assert_equal 2, page.evaluate_script("window.__probeClicks")
+    assert_match(/#done\z/, page.evaluate_script("location.href"))
+
+    # A click that works the first time is not repeated.
+    page.execute_script(<<~JS)
+      window.__probeClicks = 0;
+      document.getElementById("probe-link").addEventListener("click", () => { location.hash = "again"; });
+    JS
+    settled_click_link "Probe link"
+    assert_equal 1, page.evaluate_script("window.__probeClicks")
   end
 end
