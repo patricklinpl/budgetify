@@ -223,4 +223,51 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_equal %w[Dining Groceries], listed.map { |n| n.sub(" (hidden)", "") }.sort
     assert_select "a[href=?]", users_budget_path(@budget.public_id, view: view.public_id), text: "Hide hidden categories"
   end
+
+  test "an active view says how many categories it leaves out, names the view, and View All clears it" do
+    save_view(name: "Food <b>", categories: [ @groceries ])
+    follow_redirect!
+    assert_select "p[data-view-notice]", text: /2 categories hidden by the Food <b> view\./
+    assert_select "p[data-view-notice] b", count: 0
+    assert_select "p[data-view-notice] a[href=?]", users_budget_path(@budget.public_id), text: "View All"
+
+    save_view(name: "Pair", categories: [ @groceries, @rent ])
+    follow_redirect!
+    assert_select "p[data-view-notice]", text: /\A1 category hidden by the Pair view\./
+
+    save_view(name: "Everything", categories: [ @groceries, @rent, @dining ])
+    follow_redirect!
+    assert_select "p[data-view-notice]", count: 0
+    get users_budget_path(@budget.public_id)
+    assert_select "p[data-view-notice]", count: 0
+  end
+
+  test "the view notice keeps the hidden-categories toggle when View All is followed" do
+    @dining.update!(hidden: true)
+    save_view(name: "Food", categories: [ @groceries ])
+    view = @budget.saved_views.sole
+    get users_budget_path(@budget.public_id, view: view.public_id, hidden: 1)
+    assert_select "p[data-view-notice]", text: /2 categories hidden by the Food view/
+    assert_select "p[data-view-notice] a[href=?]", users_budget_path(@budget.public_id, hidden: 1), text: "View All"
+    get users_budget_path(@budget.public_id, view: view.public_id)
+    assert_select "p[data-view-notice]", text: /1 category hidden by the Food view/
+  end
+
+  test "the saved notice shows once on the plan page" do
+    save_view(name: "Food", categories: [ @groceries ])
+    follow_redirect!
+    assert_select "[role=status]", text: /View "Food" saved\./, count: 1
+  end
+
+  test "scoped totals match the audit vector: Needs with Groceries 0 assigned, -30 activity, -30 available" do
+    @budget.money_movements.destroy_all
+    MonthCategory.where(category: @groceries).update_all(budgeted: 0)
+    add_activity(@groceries, -30_000)
+    save_view(name: "Food", categories: [ @groceries ])
+    follow_redirect!
+    assert_equal [ "Groceries" ], listed
+    assert_equal [ "$0.00" ], group_cells("Assigned")
+    assert_equal [ "-$30.00" ], group_cells("Activity")
+    assert_equal [ "-$30.00" ], group_cells("Available")
+  end
 end

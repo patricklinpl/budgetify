@@ -69,6 +69,10 @@
       <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% end %>
   </p>
+  <% if @active_view && @view_hidden.to_i.positive? %>
+    <%# #59 VIEW-01: how many categories the active view leaves out. [engineering] Counts the rows the plan would show; hidden categories only count while shown. %>
+    <p class="plan-settings__notice" role="status" data-view-notice><%= @view_hidden %> <%= "category".pluralize(@view_hidden) %> hidden by the <%= @active_view.name %> view. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
+  <% end %>
   <% if @filtered_out.to_i.positive? %>
     <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
@@ -152,7 +156,7 @@
 <% end %>
 
 <section class="shell-card">
-  <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if notice && !@grid %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
   <p class="shell-eyebrow">Budget owner</p>
   <p>This budget belongs to <strong><%= Current.user.email_address %></strong>.</p>
   <p>

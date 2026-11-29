@@ -60,7 +60,7 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     assert_text "View \"Food\" saved."
     assert_rows %w[Groceries]
 
-    click_link "View All"
+    within("nav[aria-label='Saved views']") { click_link "View All" }
     assert_rows %w[Groceries Rent]
     click_link "Food"
     assert_rows %w[Groceries]
