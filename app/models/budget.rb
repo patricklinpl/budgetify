@@ -10,6 +10,7 @@ class Budget < ApplicationRecord
   has_many :money_movement_groups, dependent: :destroy
   has_many :transactions, dependent: :destroy
   has_many :scheduled_transactions, dependent: :destroy
+  has_many :saved_views, -> { order(:id) }, dependent: :destroy
 
   # YNAB's built-in internal group/category: the "Inflow: Ready to Assign"
   # category is internal and not assignable via the API (spec: Category

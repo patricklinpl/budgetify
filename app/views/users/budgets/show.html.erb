@@ -18,15 +18,59 @@
 <% fmt = @budget.currency_format %>
 <section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>">
   <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
+  <%# #59 VIEW-01: saved views narrow the grid to a set of categories. Presentation only. [engineering] The control placement is this app's own. %>
+  <section class="budget-views" data-controller="dialog" aria-label="Views">
+    <% if @saved_views.any? || @active_view %>
+      <nav aria-label="Saved views">
+        <ul class="budget-views__list">
+          <% @saved_views.each do |saved_view| %>
+            <li><%= link_to saved_view.name, users_budget_path(@budget.public_id, { view: saved_view.public_id, hidden: (1 if @show_hidden) }.compact), class: "shell-chip#{' shell-chip--active' if @active_view == saved_view}", "aria-current": (@active_view == saved_view ? "true" : nil) %></li>
+          <% end %>
+          <% if @active_view %>
+            <li><%= link_to "View All", users_budget_path(@budget.public_id, { hidden: (1 if @show_hidden) }.compact), class: "budget-back-link" %></li>
+          <% end %>
+        </ul>
+      </nav>
+    <% end %>
+    <button type="button" class="shell-button" data-dialog-id="dlg-new-view" data-action="dialog#open">New View&hellip;</button>
+
+    <dialog id="dlg-new-view" class="dialog" aria-labelledby="dlg-new-view-t" data-dialog-name="New View" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <%= form_with url: users_budget_saved_views_path(@budget.public_id), scope: :saved_view, method: :post do |form| %>
+        <div class="dialog__header"><h2 class="dialog__title" id="dlg-new-view-t">New Custom View</h2></div>
+        <div class="dialog__body">
+          <p>Choose a set of categories to include in this custom view.</p>
+          <div class="field">
+            <label class="field__label" for="saved_view_name">View Name</label>
+            <input class="field__input" id="saved_view_name" name="saved_view[name]" required maxlength="<%= SavedView::MAX_NAME_LENGTH %>">
+          </div>
+          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+            <% categories = group.categories.not_deleted.where(internal: false).order(:id) %>
+            <% next if categories.empty? %>
+            <fieldset class="budget-views__group">
+              <legend><%= group.name %></legend>
+              <% categories.each do |category| %>
+                <label class="budget-views__option"><input type="checkbox" name="saved_view[category_ids][]" value="<%= category.public_id %>"> <%= category.name %><%= " (hidden)" if category.hidden %></label>
+              <% end %>
+            </fieldset>
+          <% end %>
+        </div>
+        <div class="dialog__footer">
+          <button type="submit" class="btn btn--secondary" formmethod="dialog" formnovalidate data-dialog-close data-action="dialog#dismiss">Cancel</button>
+          <button type="submit" class="btn btn--primary">Save</button>
+        </div>
+      <% end %>
+    </dialog>
+  </section>
   <p>
     <% if @show_hidden %>
-      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, ({ filter: @filter } unless @filter == "all").to_h), class: "budget-back-link" %>
+      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, (@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% elsif @hidden_count.positive? %>
-      <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter })), class: "budget-back-link" %>
+      <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% end %>
   </p>
   <% if @filtered_out.to_i.positive? %>
-    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
+    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @grid.empty? && @filter != "all" %>
     <p>No categories match this filter.</p>

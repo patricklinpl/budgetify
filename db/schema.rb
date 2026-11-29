@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_010000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_170000) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -192,6 +192,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_010000) do
     t.index ["transfer_account_id"], name: "index_payees_on_transfer_account_id"
   end
 
+  create_table "saved_view_categories", force: :cascade do |t|
+    t.integer "saved_view_id", null: false
+    t.integer "category_id", null: false
+    t.index ["category_id"], name: "index_saved_view_categories_on_category_id"
+    t.index ["saved_view_id", "category_id"], name: "index_saved_view_categories_on_saved_view_id_and_category_id", unique: true
+    t.index ["saved_view_id"], name: "index_saved_view_categories_on_saved_view_id"
+  end
+
+  create_table "saved_views", force: :cascade do |t|
+    t.integer "budget_id", null: false
+    t.string "public_id", null: false
+    t.string "name", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "budget_id, lower(name)", name: "index_saved_views_on_budget_id_and_lower_name", unique: true
+    t.index ["budget_id"], name: "index_saved_views_on_budget_id"
+    t.index ["public_id"], name: "index_saved_views_on_public_id", unique: true
+  end
+
   create_table "scheduled_sub_transactions", force: :cascade do |t|
     t.integer "scheduled_transaction_id", null: false
     t.integer "payee_id"
@@ -357,6 +376,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_010000) do
   add_foreign_key "payee_locations", "payees"
   add_foreign_key "payees", "accounts", column: "transfer_account_id"
   add_foreign_key "payees", "budgets"
+  add_foreign_key "saved_view_categories", "categories"
+  add_foreign_key "saved_view_categories", "saved_views"
+  add_foreign_key "saved_views", "budgets"
   add_foreign_key "scheduled_sub_transactions", "accounts", column: "transfer_account_id"
   add_foreign_key "scheduled_sub_transactions", "categories"
   add_foreign_key "scheduled_sub_transactions", "payees"

@@ -124,6 +124,7 @@ class PlanLifecycle
       category_map = copy_categories(original, fresh)
       map_payment_categories(original, fresh, account_map, category_map)
       copy_scheduled_transactions(original, fresh, account_map, category_map)
+      copy_saved_views(original, fresh, category_map)
       fresh
     end
   end
@@ -190,5 +191,20 @@ class PlanLifecycle
       end
     end
   end
-  private_class_method :copy_accounts, :copy_categories, :map_payment_categories, :copy_scheduled_transactions
+  # #59 VIEW-01: each saved view carries to the new plan as an independent copy
+  # (own rows, own public id), pointing at the new plan's own categories. A
+  # category that did not carry is left out of the copy; a view left with no
+  # category is not copied. Editing or deleting either plan's view never touches
+  # the other. [engineering] Dropping views with nothing left is this app's choice.
+  def self.copy_saved_views(original, fresh, category_map)
+    original.saved_views.includes(:saved_view_categories).each do |view|
+      new_ids = view.saved_view_categories.filter_map { |link| category_map[link.category_id] }
+      next if new_ids.empty?
+
+      copy = fresh.saved_views.create!(name: view.name)
+      new_ids.each { |category_id| copy.saved_view_categories.create!(category_id: category_id) }
+    end
+  end
+
+  private_class_method :copy_accounts, :copy_categories, :map_payment_categories, :copy_scheduled_transactions, :copy_saved_views
 end

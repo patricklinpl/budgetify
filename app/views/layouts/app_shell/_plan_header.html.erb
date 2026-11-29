@@ -24,7 +24,7 @@
     <% [["All", "all"], ["Overspent", "overspent"], ["Underfunded", nil], ["Overfunded", nil], ["Money Available", "money_available"], ["Snoozed", nil]].each do |chip, key| %>
       <li>
         <% if key && @budget %>
-          <%= link_to chip, users_budget_path(@budget.public_id, { filter: (key unless key == "all"), hidden: (1 if @show_hidden) }.compact), class: "shell-chip#{' shell-chip--active' if active == key}", "aria-current": (active == key ? "true" : nil) %>
+          <%= link_to chip, users_budget_path(@budget.public_id, { filter: (key unless key == "all"), hidden: (1 if @show_hidden), view: @active_view&.public_id }.compact), class: "shell-chip#{' shell-chip--active' if active == key}", "aria-current": (active == key ? "true" : nil) %>
         <% else %>
           <button type="button" class="shell-chip<%= ' shell-chip--active' if key == "all" %>" disabled><%= chip %></button>
         <% end %>

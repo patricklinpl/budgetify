@@ -95,3 +95,10 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
   .budget-grid .data-table a.budget-grid__cover { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
   .budget-grid .data-table tr.data-table__group { background: var(--color-surface-sunken); }
 }
+
+/* #59 VIEW-01: saved views row above the grid. [engineering] */
+.budget-views { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
+.budget-views__list { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.budget-views__group { margin: 0.75rem 0 0; padding: 0; border: 0; }
+.budget-views__group legend { font-weight: var(--font-weight-semibold); padding: 0; }
+.budget-views__option { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0; }

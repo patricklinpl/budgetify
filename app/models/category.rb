@@ -6,6 +6,7 @@ class Category < ApplicationRecord
 
   belongs_to :budget
   belongs_to :category_group
+  has_many :saved_view_categories, dependent: :destroy
   # Set on system-managed Credit Card Payment categories: the credit
   # account whose payments this category funds (YNAB docs: Credit Card
   # Payments guide). Nil on ordinary categories.
