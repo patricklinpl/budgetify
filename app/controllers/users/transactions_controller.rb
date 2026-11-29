@@ -276,7 +276,12 @@ module Users
         return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
 
         wanted = text[TRANSFER_PREFIX.length..].strip.downcase
-        transfer_accounts.select { |account| account.name.downcase == wanted }
+        matches = transfer_accounts.select { |account| account.name.downcase == wanted }
+        # Editing keeps an existing transfer's current target valid even after
+        # that account was closed; only choosing a newly closed account is refused.
+        current = @transaction&.transfer_account
+        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted
+        matches
       end
 
       # What the Category field shows for a transfer: the card's payment
