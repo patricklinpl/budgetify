@@ -27,6 +27,14 @@ export default class extends Controller {
     this.closeDialog(event.currentTarget.closest("dialog"), "cancel")
   }
 
+  // Cancel inside an inline <details> panel (Manage Views delete confirmation): fold it, no side effect.
+  collapse(event) {
+    const panel = event.currentTarget.closest("details")
+    if (!panel) return
+    panel.open = false
+    panel.querySelector("summary")?.focus()
+  }
+
   // Primary action: emits the choice; features own what happens next.
   confirm(event) {
     const dialog = event.currentTarget.closest("dialog")

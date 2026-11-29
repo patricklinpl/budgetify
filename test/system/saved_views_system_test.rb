@@ -68,4 +68,40 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     visit current_url
     assert_rows %w[Groceries]
   end
+
+  test "Manage Views: rename and reselect, an inline Cancel keeps the view, Delete removes it and leaves the categories, Done closes" do
+    view = @plan.saved_views.create!(name: "Food")
+    view.saved_view_categories.create!(category: @plan.categories.find_by!(name: "Groceries"))
+    visit users_budget_path(@plan.public_id)
+    wait_for_dialog_controller
+
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") do
+      find("summary", text: "Edit View").click
+      fill_in "View Name", with: "Home"
+      uncheck "Groceries"
+      check "Rent"
+      click_button "Save"
+    end
+    assert_text "View \"Home\" updated."
+    assert_rows %w[Rent]
+    assert_equal [ "Home", [ "Rent" ] ], [ view.reload.name, view.categories.pluck(:name) ]
+
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") do
+      find("summary", text: "Delete").click
+      assert_text "Delete the Home view?"
+      click_button "Cancel"
+      assert_no_text "Delete the Home view?"
+      assert_equal 1, @plan.saved_views.count
+      find("summary", text: "Delete").click
+      click_button "Delete", exact: true
+    end
+    assert_text "View \"Home\" deleted."
+    assert_equal 0, @plan.saved_views.count
+    assert_rows %w[Groceries Rent]
+    assert_equal 2, @plan.categories.not_deleted.where(name: %w[Groceries Rent]).count
+    assert_no_button "Manage Views"
+  end
 end
