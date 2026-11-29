@@ -9,6 +9,8 @@ class CreateSavedViews < ActiveRecord::Migration[8.1]
       t.timestamps
     end
     add_index :saved_views, :public_id, unique: true
+    # The model checks this too; the index keeps a race from storing two views whose names differ only by case.
+    add_index :saved_views, "budget_id, lower(name)", unique: true, name: "index_saved_views_on_budget_id_and_lower_name"
 
     create_table :saved_view_categories do |t|
       t.references :saved_view, null: false, foreign_key: true
