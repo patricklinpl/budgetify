@@ -558,7 +558,42 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # live node once. Any other error raises unchanged: a control that never
   # settles or a real regression still fails the test.
   def settled_click_button(locator, name: locator, **options) = settled_click(:button, locator, name: name, **options)
-  def settled_click_link(locator, name: locator, **options) = settled_click(:link, locator, name: name, **options)
+  # Links navigate, so a link click has an observable outcome: the clicked node
+  # leaves the document (Turbo swapped the body or a full load) or the URL
+  # changes. When neither happens within CLICK_EFFECT_WAIT the click was lost,
+  # and it is retried once on a re-found node. Tradeoff: a link whose click is
+  # slow (more than the wait) would be clicked twice, which for these
+  # navigation links lands on the same page; buttons are not verified this way
+  # because a second click could resubmit a form.
+  CLICK_EFFECT_WAIT = 2.0
+
+  def settled_click_link(locator, name: locator, **options)
+    mark_document_for_click_effect
+    settled_click(:link, locator, name: name, **options)
+    return if click_took_effect?
+
+    settled_click(:link, locator, name: "#{name} (retry: first click had no effect)", **options)
+  end
+
+  # A marker on <body> goes away with a Turbo body swap and with a full load,
+  # so its absence (or a changed URL) is the observable effect of a link click.
+  def mark_document_for_click_effect
+    page.execute_script("document.body.setAttribute('data-click-mark', location.href)")
+  end
+
+  def click_took_effect?
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CLICK_EFFECT_WAIT
+    loop do
+      begin
+        return true if page.evaluate_script("document.body.getAttribute('data-click-mark') !== location.href")
+      rescue Selenium::WebDriver::Error::WebDriverError
+        return true
+      end
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
+  end
 
   def settled_click(kind, locator, name: locator, **options)
     node = find(kind, locator, **options)
