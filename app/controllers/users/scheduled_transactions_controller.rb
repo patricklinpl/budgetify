@@ -263,7 +263,12 @@ module Users
         return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
 
         wanted = text[TRANSFER_PREFIX.length..].strip.downcase
-        transfer_accounts.select { |account| account.name.downcase == wanted }
+        matches = transfer_accounts.select { |account| account.name.downcase == wanted }
+        # Editing keeps an existing transfer's current target valid even after
+        # that account was closed; only choosing a newly closed account is refused.
+        current = @scheduled&.transfer_account
+        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted
+        matches
       end
 
       # What the Category field shows for a transfer: the card's payment
@@ -275,7 +280,8 @@ module Users
       helper_method :transfer_category_label
 
       def transfer_accounts
-        @transfer_accounts ||= @budget.accounts.not_deleted.where.not(id: @account.id).order(:name).to_a
+        # Only open accounts can receive a transfer; closed ones are not offered.
+        @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
       end
       helper_method :transfer_accounts
 

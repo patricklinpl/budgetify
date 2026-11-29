@@ -68,6 +68,21 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_select "tr.data-table__row--scheduled td", text: /Transfer : Savings/
   end
 
+  test "closed accounts are not offered or matched for transfers" do
+    closed = @budget.accounts.create!(name: "Old Savings", type: "checking")
+    closed.update!(closed: true)
+
+    get new_path
+    assert_response :success
+    assert_select "datalist#scheduled_transaction_payee_options option[value='To/From Old Savings']", count: 0
+
+    assert_no_difference -> { ScheduledTransaction.count } do
+      post collection_path, params: valid_params(payee: "To/From Old Savings"), headers: TURBO
+    end
+    assert_response :unprocessable_entity
+    assert_select "div[role=alert] p", text: /no other open account with that name/
+  end
+
   test "a To/From payee naming no account, or two accounts, is refused with nothing saved" do
     @budget.accounts.create!(name: "Savings", type: "checking")
     @budget.accounts.create!(name: "savings", type: "checking")
@@ -416,5 +431,22 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_select "tr.data-table__row--scheduled", count: 1
     assert_select "td[data-label=Payee]", text: "Shop", count: 0
     assert scheduled.reload.persisted?
+  end
+
+  test "editing a transfer schedule whose target was later closed keeps the unchanged target valid" do
+    savings = @budget.accounts.create!(name: "Savings", type: "savings")
+    scheduled = create_schedule!(payee: savings.transfer_payee, transfer_account: savings, category: nil)
+    savings.update!(closed: true)
+
+    patch sched_path(scheduled), params: valid_params(payee: "To/From Savings", category_id: "", memo: "edited"), headers: TURBO
+    assert_redirected_to register_path
+    assert_equal "edited", scheduled.reload.memo
+    assert_equal savings, scheduled.transfer_account
+
+    other = @budget.accounts.create!(name: "Old Brokerage", type: "checking")
+    other.update!(closed: true)
+    patch sched_path(scheduled), params: valid_params(payee: "To/From Old Brokerage", category_id: ""), headers: TURBO
+    assert_response :unprocessable_entity
+    assert_equal savings, scheduled.reload.transfer_account
   end
 end
