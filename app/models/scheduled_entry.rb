@@ -1,6 +1,7 @@
 # Enter Now for one scheduled transaction (#61). The posting is cleared on a
-# cash account and uncleared otherwise [reference: maintainer instruction,
-# 2026-11-29]. Scope is what the audit
+# cash account and uncleared otherwise [reference: YNAB support doc
+# "Scheduled Transactions: A Guide" - entered scheduled transactions are
+# uncleared, except cash accounts, which are auto-cleared]. Scope is what the audit
 # observed (SCHED-01, SCHED-BOUNDARY-01/02, [reference T]): a twiceAMonth
 # schedule. Entering creates ONE uncleared transaction dated the day of entry,
 # with the schedule's signed amount, payee, category and memo, and advances
