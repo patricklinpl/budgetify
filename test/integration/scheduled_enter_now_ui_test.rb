@@ -66,6 +66,18 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # Enter Now on an existing schedule is not "adding" and stays available after the
+  # account is closed. [engineering]
+  test "Enter Now still works for an existing schedule on a closed account" do
+    scheduled = create_schedule!
+    @account.update!(closed: true)
+
+    assert_difference -> { Transaction.count }, 1 do
+      post enter_path(scheduled), headers: TURBO
+    end
+    assert_redirected_to register_path
+  end
+
   test "SCHED-01 enter half: Enter Now posts one uncleared transaction dated today and advances the schedule" do
     scheduled = create_schedule!
     get register_path
