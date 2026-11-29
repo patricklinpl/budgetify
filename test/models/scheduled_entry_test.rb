@@ -41,6 +41,14 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], balances
   end
 
+  test "entering on a cash account marks the posting cleared; other accounts stay uncleared [reference: maintainer instruction, 2026-11-29]" do
+    cash = @plan.accounts.create!(name: "Wallet", type: "cash")
+    on_cash = @entry.enter_now!(schedule(account: cash))
+    assert_equal "cleared", on_cash.cleared
+    on_checking = @entry.enter_now!(schedule)
+    assert_equal "uncleared", on_checking.cleared
+  end
+
   test "a duplicate advances alone and the original keeps its date [reference T SCHED-BOUNDARY-01]" do
     first = Date.new(@today.year + 1, 12, 20)
     original = schedule(date_next: first)
