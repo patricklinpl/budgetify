@@ -41,7 +41,7 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], balances
   end
 
-  test "entering on a cash account marks the posting cleared; other accounts stay uncleared [reference: maintainer instruction, 2026-11-29]" do
+  test "entering on a cash account marks the posting cleared; other accounts stay uncleared [reference: YNAB support doc, Scheduled Transactions: A Guide]" do
     cash = @plan.accounts.create!(name: "Wallet", type: "cash")
     on_cash = @entry.enter_now!(schedule(account: cash))
     assert_equal "cleared", on_cash.cleared
