@@ -1,14 +1,15 @@
 module Users
-  # Scheduled transaction editor (#61, UI slice 1): create, edit and delete,
-  # with Undo of delete; the rows list at the top of the account register.
-  # Writes follow the JSON API's semantics: the date is the next occurrence
-  # and must be in the future (at most five years ahead), payee text finds or
-  # creates one payee, and saving recomputes date_next from the date. A
-  # scheduled row has no balance or activity effect until it is entered
-  # (SCHED-01). Only delete records an Undo step in this slice; Enter Now and
-  # Undo of create/edit are later slices. Transfer and split schedules are not
-  # in this editor. Every lookup is scoped to the current user's plan and this
-  # account; other ids are a 404.
+  # Scheduled transaction editor (#61): create, edit and delete with Undo of
+  # each; the rows list at the top of the account register. Writes follow the
+  # JSON API's semantics: the date is the next occurrence and must be in the
+  # future (at most five years ahead), payee text finds or creates one payee,
+  # and saving recomputes date_next from the date. A scheduled row has no
+  # balance or activity effect until it is entered (SCHED-01). Payee text
+  # "To/From <account>" records a transfer schedule (same convention as the
+  # ordinary transaction editor; the API's transfer_account semantics). Split
+  # schedules are not in this editor: the API refuses to create them, and
+  # editing one here is refused rather than clobbering its lines. Every lookup
+  # is scoped to the current user's plan and this account; other ids are a 404.
   class ScheduledTransactionsController < ApplicationController
     layout "app_shell"
 
@@ -21,6 +22,10 @@ module Users
       "every4Months" => "Every 4 months", "twiceAYear" => "Twice a year",
       "yearly" => "Yearly", "everyOtherYear" => "Every other year"
     }.freeze
+
+    # [engineering] same transfer convention as the ordinary transaction
+    # editor (Users::TransactionsController::TRANSFER_PREFIX).
+    TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
 
     before_action :set_budget
     before_action :set_account
@@ -48,6 +53,10 @@ module Users
     end
 
     def edit
+      if split?(@scheduled)
+        redirect_to register_path, alert: "Split scheduled transactions can't be edited here."
+        return
+      end
       @form = form_from_scheduled(@scheduled)
       @errors = []
       @field_errors = {}
@@ -58,6 +67,10 @@ module Users
       @errors = validate(@form)
       return render_form(:edit) if @errors.any? || @field_errors.any?
 
+      if split?(@scheduled)
+        redirect_to register_path, alert: "Split scheduled transactions can't be edited here."
+        return
+      end
       before = sched_image(@scheduled)
       ScheduledTransaction.transaction do
         return render_form(:edit) unless assign_and_save(@scheduled)
@@ -127,7 +140,7 @@ module Users
       def form_from_scheduled(scheduled)
         amount = scheduled.amount.to_i
         {
-          date: scheduled.date_next.iso8601, frequency: scheduled.frequency, payee: scheduled.payee&.name.to_s,
+          date: scheduled.date_next.iso8601, frequency: scheduled.frequency, payee: scheduled.transfer_account ? "#{TRANSFER_PREFIX}#{scheduled.transfer_account.name}" : scheduled.payee&.name.to_s,
           category_id: scheduled.category&.public_id.to_s, memo: scheduled.memo.to_s,
           outflow: amount.negative? ? plain_money(-amount) : "", inflow: amount.positive? ? plain_money(amount) : ""
         }
@@ -175,6 +188,11 @@ module Users
         errors << "Choose a category from the list." if form[:category_id].present? && category_options.none? { |category| category.public_id == form[:category_id] }
         errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200
         errors << "Memo must be 500 characters or fewer." if form[:memo].length > 500
+        if form[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
+          matches = transfer_matches(form)
+          errors << "There is no other open account with that name. Choose a To/From entry from the list." if matches.empty?
+          errors << "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." if matches.size > 1
+        end
         errors
       end
 
@@ -190,9 +208,17 @@ module Users
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
           scheduled.memo = @form[:memo].presence
-          scheduled.transfer_account = nil
-          scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_by!(name: @form[:payee], budget: @budget) : nil
-          scheduled.category = @form[:category_id].present? ? category_options.find { |category| category.public_id == @form[:category_id] } : nil
+          if (target = transfer_target(@form))
+            # API semantics: the payee is the account's transfer payee and the
+            # category is replaced (the form disables it).
+            scheduled.transfer_account = target
+            scheduled.payee = target.transfer_payee
+            scheduled.category = nil
+          else
+            scheduled.transfer_account = nil
+            scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_by!(name: @form[:payee], budget: @budget) : nil
+            scheduled.category = @form[:category_id].present? ? category_options.find { |category| category.public_id == @form[:category_id] } : nil
+          end
           scheduled.recompute_date_next!
           unless scheduled.save
             @errors = [ scheduled.errors.full_messages.to_sentence ]
@@ -220,6 +246,38 @@ module Users
           after: { "tx" => {}, "sub" => {}, "sched" => after }
         )
       end
+
+      def split?(scheduled)
+        scheduled.scheduled_sub_transactions.not_deleted.any?
+      end
+
+      # "To/From <account>" names another open account of this plan. Text that
+      # starts with "To/From " and names none is refused, not saved as a payee.
+      def transfer_target(form)
+        matches = transfer_matches(form)
+        matches.first if matches.one?
+      end
+
+      def transfer_matches(form)
+        text = form[:payee].to_s
+        return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
+
+        wanted = text[TRANSFER_PREFIX.length..].strip.downcase
+        transfer_accounts.select { |account| account.name.downcase == wanted }
+      end
+
+      # What the Category field shows for a transfer: the card's payment
+      # category (from either side) or "Category not needed".
+      def transfer_category_label(target)
+        card = [ target, @account ].find(&:credit?)
+        card ? "Credit Card Payments: #{card.name}" : "Category not needed"
+      end
+      helper_method :transfer_category_label
+
+      def transfer_accounts
+        @transfer_accounts ||= @budget.accounts.not_deleted.where.not(id: @account.id).order(:name).to_a
+      end
+      helper_method :transfer_accounts
 
       def category_options
         @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
