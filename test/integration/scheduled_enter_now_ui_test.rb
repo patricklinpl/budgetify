@@ -1,4 +1,5 @@
 require "test_helper"
+require_relative "../models/scheduled_transaction_next_date_test"
 
 # #61 UI slice 2: Enter Now from the account register. Requirement vectors
 # verified here (the audit ran on 2026-11-23; these tests use dates relative
@@ -44,6 +45,25 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
 
   def activity
     @groceries.month_categories.find_by(month: Date.current.beginning_of_month)&.activity.to_i
+  end
+
+  # SCHED-03: the audit's twiceAMonth table driven end to end through the
+  # register's Enter Now endpoint: each input is a persisted schedule's
+  # date_next, the post creates one transaction and advances the row to the
+  # expected next date. 2026-12-20 and 2027-02-15 are [reference T]; the
+  # other 12 are the audit's client-helper vectors [reference C]. Time
+  # travels to the audit date (2026-11-23) so every input is future-dated.
+  ScheduledTransactionNextDateTest::VECTORS.each do |from, to|
+    test "SCHED-03 end to end: Enter Now advances #{from} to #{to}" do
+      travel_to Date.new(2026, 11, 23) do
+        scheduled = create_schedule!(date_first: Date.parse(from), date_next: Date.parse(from))
+        assert_difference -> { Transaction.count }, 1 do
+          post enter_path(scheduled), headers: TURBO
+        end
+        assert_redirected_to register_path
+        assert_equal Date.parse(to), scheduled.reload.date_next
+      end
+    end
   end
 
   test "SCHED-01 enter half: Enter Now posts one uncleared transaction dated today and advances the schedule" do
