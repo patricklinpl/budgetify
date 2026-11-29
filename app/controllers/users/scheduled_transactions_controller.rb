@@ -24,7 +24,7 @@ module Users
 
     before_action :set_budget
     before_action :set_account
-    before_action :set_scheduled, only: %i[edit update destroy]
+    before_action :set_scheduled, only: %i[edit update destroy enter_now]
 
     def new
       @form = blank_form
@@ -70,6 +70,17 @@ module Users
       end
       announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction deleted."
+    end
+
+    # SCHED-01/BOUNDARY-01/02 enter half: posts one uncleared transaction
+    # dated today and advances the schedule, in one commit with its Undo step
+    # (ScheduledEntry). What the audit did not ground is refused, not guessed.
+    def enter_now
+      ScheduledEntry.new(@budget, history: undo_history).enter_now!(@scheduled)
+      announce_undo_notice
+      redirect_to register_path, notice: "Entered the scheduled transaction."
+    rescue ScheduledEntry::Unsupported => error
+      redirect_to register_path, alert: error.message
     end
 
     private

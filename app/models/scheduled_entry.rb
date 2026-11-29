@@ -1,4 +1,7 @@
-# Enter Now for one scheduled transaction (#61). Scope is what the audit
+# Enter Now for one scheduled transaction (#61). The posting is cleared on a
+# cash account and uncleared otherwise [reference: YNAB support doc
+# "Scheduled Transactions: A Guide" - entered scheduled transactions are
+# uncleared, except cash accounts, which are auto-cleared]. Scope is what the audit
 # observed (SCHED-01, SCHED-BOUNDARY-01/02, [reference T]): a twiceAMonth
 # schedule. Entering creates ONE uncleared transaction dated the day of entry,
 # with the schedule's signed amount, payee, category and memo, and advances
@@ -53,7 +56,7 @@ class ScheduledEntry
     def attributes(scheduled, on)
       {
         "account_id" => scheduled.account.public_id, "date" => on.iso8601, "amount" => scheduled.amount,
-        "memo" => scheduled.memo, "cleared" => "uncleared", "payee_id" => scheduled.payee&.public_id,
+        "memo" => scheduled.memo, "cleared" => (scheduled.account.type == "cash" ? "cleared" : "uncleared"), "payee_id" => scheduled.payee&.public_id,
         "category_id" => scheduled.category&.public_id, "flag_color" => scheduled.flag_color
       }.compact
     end
