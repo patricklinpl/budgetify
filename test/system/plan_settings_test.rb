@@ -45,7 +45,7 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     page.execute_script(EVENT_LOG_JS)
     install_input_log
     assert_no_difference -> { @user.budgets.count } do
-      settled_settled_click_button "Fresh Start…", name: "Fresh Start… (open)"
+      settled_click_button "Fresh Start…", name: "Fresh Start… (open)"
       with_input_diagnostics("Fresh Start…", "Cancel") { assert_selector "dialog[open] .dialog__title", text: "Start fresh" }
       within("dialog[open]") { settled_click_button "Cancel", name: "dialog Cancel" }
       assert page.has_no_selector?("dialog[open]"), "Cancel left the dialog open. Event log: #{page.evaluate_script('window.__dialogLog').inspect}"
