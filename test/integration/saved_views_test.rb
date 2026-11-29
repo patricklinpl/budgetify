@@ -149,4 +149,78 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_equal [ "Groceries" ], fresh.saved_views.sole.categories.pluck(:name)
     assert_equal 2, @budget.saved_views.count
   end
+
+  def group_cells(label) = css_select("tr.data-table__group td[data-label='#{label}']").map { |cell| cell.text.strip }
+  def row_cells(name, label)
+    row = css_select("tr.data-table__row").find { |tr| tr.css(".budget-grid__label").text.strip == name }
+    row.css("td[data-label='#{label}']").text.strip
+  end
+
+  def add_activity(category, amount)
+    account = @budget.accounts.first || Account.open!(budget: @budget, attributes: { "name" => "Checking", "type" => "checking", "balance" => 100_000 })
+    writer = TransactionWriter.new(@budget)
+    writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601, "amount" => amount,
+      "payee_name" => "Shop", "category_id" => category.public_id, "cleared" => "uncleared"))
+  end
+
+  test "under an active view the group row is a subtotal of the shown rows and each row keeps its own amounts" do
+    month = Date.current.beginning_of_month
+    MonthAssignment.set!(budget: @budget, category: @rent, month: month, amount: 50_000, user: @user)
+    add_activity(@groceries, -10_000)
+    add_activity(@rent, -20_000)
+
+    get users_budget_path(@budget.public_id)
+    needs = css_select("tr.data-table__group").first
+    assert_equal [ "$80.00", "-$30.00", "$50.00" ], %w[Assigned Activity Available].map { |l| needs.css("td[data-label='#{l}']").text.strip }
+
+    save_view(name: "Food", categories: [ @groceries ])
+    follow_redirect!
+    assert_equal [ "Groceries" ], listed
+    assert_equal [ "$30.00" ], group_cells("Assigned")
+    assert_equal [ "-$10.00" ], group_cells("Activity")
+    assert_equal [ "$20.00" ], group_cells("Available")
+    assert_equal "30.00", css_select("input#assigned_#{@groceries.public_id}").first["value"]
+    assert_equal "-$10.00", row_cells("Groceries", "Activity")
+    assert_match(/\$20\.00\z/, row_cells("Groceries", "Available"))
+    assert_select "tr.data-table__row .budget-grid__label", text: "Rent", count: 0
+  end
+
+  test "a name of 50 characters saves and 51 does not" do
+    save_view(name: "a" * 50, categories: [ @groceries ])
+    assert_equal 1, @budget.saved_views.count
+    save_view(name: "b" * 51, categories: [ @groceries ])
+    follow_redirect!
+    assert_select "[role=alert]", text: /too long/
+    assert_equal 1, @budget.saved_views.count
+  end
+
+  test "the database refuses two names that differ only by case, even past the model check" do
+    @budget.saved_views.create!(name: "Food")
+    twin = @budget.saved_views.new(name: "FOOD", public_id: SecureRandom.uuid)
+    assert_raises(ActiveRecord::RecordNotUnique) { twin.save!(validate: false) }
+    other = PlanLifecycle.create_plan(@user, name: "Other plan")
+    assert other.saved_views.create!(name: "food").persisted?
+  end
+
+  test "an invalid assigned expression still renders the plan page with the views row" do
+    save_view(name: "Food", categories: [ @groceries ])
+    patch assign_users_budget_category_path(@budget.public_id, @groceries.public_id), params: { assigned: { amount: "10+" } }
+    assert_response :unprocessable_entity
+    assert_select "nav[aria-label='Saved views'] a", text: "Food"
+    assert_select "span[role=alert]", text: /Nothing was changed/
+    assert_equal 30_000, @groceries.reload.month_category_for(Date.current.beginning_of_month).budgeted
+  end
+
+  test "the hidden-categories link keeps the active view, both ways" do
+    @dining.update!(hidden: true)
+    save_view(name: "Food", categories: [ @groceries, @dining ])
+    view = @budget.saved_views.sole
+    get users_budget_path(@budget.public_id, view: view.public_id)
+    assert_equal [ "Groceries" ], listed
+    assert_select "a[href=?]", users_budget_path(@budget.public_id, hidden: 1, view: view.public_id), text: /Show 1 hidden category/
+
+    get users_budget_path(@budget.public_id, view: view.public_id, hidden: 1)
+    assert_equal %w[Dining Groceries], listed.map { |n| n.sub(" (hidden)", "") }.sort
+    assert_select "a[href=?]", users_budget_path(@budget.public_id, view: view.public_id), text: "Hide hidden categories"
+  end
 end
