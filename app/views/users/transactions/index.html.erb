@@ -66,7 +66,7 @@
               <td data-label="Memo"><%= sched.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -sched_amount) if sched_amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, sched_amount) if sched_amount.positive? %></td>
-              <td><%= link_to "Edit", edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "budget-back-link", "aria-label": "Edit scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name}" %></td>
+              <td><%= button_to "Enter Now", enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "shell-button", "aria-label": "Enter scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name} now" %> <%= link_to "Edit", edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "budget-back-link", "aria-label": "Edit scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name}" %></td>
             </tr>
           <% end %>
           <% @transactions.each do |transaction| %>
