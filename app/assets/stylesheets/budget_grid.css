@@ -102,3 +102,7 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
 .budget-views__group { margin: 0.75rem 0 0; padding: 0; border: 0; }
 .budget-views__group legend { font-weight: var(--font-weight-semibold); padding: 0; }
 .budget-views__option { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0; }
+.budget-views__manage { padding: 0.5rem 0; border-bottom: 1px solid var(--color-border, #ddd); }
+.budget-views__panel { margin: 0.25rem 0; }
+.budget-views__panel summary { cursor: pointer; width: fit-content; }
+.budget-views__inline { display: inline; }
