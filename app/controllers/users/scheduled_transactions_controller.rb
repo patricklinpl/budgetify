@@ -180,8 +180,12 @@ module Users
 
       # Mirrors the JSON API's save semantics. A failed save rolls the payee
       # creation back with it, so no orphan payee survives a validation error.
+      # requires_new is load-bearing: create and update wrap this in an outer
+      # transaction (write + Undo step in one commit), and a plain joined
+      # transaction would let the Rollback bubble to the outer block, which
+      # commits, orphaning the payee and reporting "saved".
       def assign_and_save(scheduled)
-        ScheduledTransaction.transaction do
+        ScheduledTransaction.transaction(requires_new: true) do
           scheduled.date_first = @date
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
