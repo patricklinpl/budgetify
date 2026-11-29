@@ -179,4 +179,22 @@ class RegisterTransfersTest < ActionDispatch::IntegrationTest
     get tx_path(@cash, split, :edit)
     assert_redirected_to edit_users_budget_account_transaction_split_path(@budget.public_id, @cash.public_id, split.public_id)
   end
+
+  test "editing a transfer whose target was later closed keeps the unchanged target valid" do
+    post list_path(@cash), params: params_for("To/From Savings")
+    out = @cash.transactions.last
+    @savings.update!(closed: true)
+
+    patch tx_path(@cash, out), params: params_for("To/From Savings", memo: "still fine")
+    assert_redirected_to list_path(@cash)
+    assert_equal "still fine", out.reload.memo
+    assert_equal @savings.id, out.transfer_account_id
+
+    other = @budget.accounts.create!(name: "Old Brokerage", type: "checking")
+    other.update!(closed: true)
+    patch tx_path(@cash, out), params: params_for("To/From Old Brokerage")
+    assert_response :unprocessable_entity
+    assert_match(/no other open account with that name/, response.body)
+    assert_equal @savings.id, out.reload.transfer_account_id
+  end
 end

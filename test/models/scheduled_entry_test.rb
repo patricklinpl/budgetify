@@ -1,4 +1,5 @@
 require "test_helper"
+require_relative "scheduled_transaction_next_date_test"
 
 # #61 Enter Now at the model level. [reference T] = the audit's persisted
 # vectors (SCHED-01, SCHED-BOUNDARY-01/02). [engineering] = refusals, Undo
@@ -39,6 +40,25 @@ class ScheduledEntryTest < ActiveSupport::TestCase
       [ transaction.date, transaction.amount, transaction.cleared, transaction.account_id, transaction.category_id, transaction.memo ]
     assert_equal Date.new(@today.year + 1, 12, 20), sched.reload.date_next
     assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], balances
+  end
+
+  # SCHED-03: the audit's twiceAMonth table as persisted end-to-end vectors.
+  # Each input is a real schedule's persisted date_next; entering posts one
+  # transaction and advances the row to the expected next date. 2026-12-20 and
+  # 2027-02-15 are the audit's observed persisted vectors [reference T]; the
+  # other 12 are its client-helper vectors [reference C], verified here end to
+  # end. Time travels to the audit date (2026-11-23) so every input is
+  # future-dated, as the vectors were captured.
+  ScheduledTransactionNextDateTest::VECTORS.each do |from, to|
+    test "persisted twiceAMonth schedule #{from} advances to #{to} when entered [SCHED-03]" do
+      travel_to Date.new(2026, 11, 23) do
+        sched = schedule(date_next: Date.parse(from))
+        assert_difference -> { @plan.transactions.where(deleted: false).count }, 1 do
+          @entry.enter_now!(sched)
+        end
+        assert_equal Date.parse(to), sched.reload.date_next
+      end
+    end
   end
 
   test "entering on a cash account marks the posting cleared; other accounts stay uncleared [reference: YNAB support doc, Scheduled Transactions: A Guide]" do

@@ -15,6 +15,7 @@ module Users
 
     before_action :set_budget
     before_action :set_account
+    before_action :refuse_closed_account, only: %i[new create]
     before_action :set_transaction, only: %i[edit update destroy]
 
     def index
@@ -150,6 +151,13 @@ module Users
         @account = @budget.accounts.not_deleted.find_by!(public_id: params[:account_public_id])
       end
 
+      # The register hides Add Transaction on a closed account; this keeps a direct
+      # visit or POST from adding anyway. Editing or deleting an existing row stays open.
+      # [reference: the closed-account register's add control is disabled; refusing server-side is engineering]
+      def refuse_closed_account
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "A closed account can't take new transactions." if @account.closed?
+      end
+
       def set_transaction
         @transaction = @budget.transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
         # A split opens its own editor; saving here would drop it. A linked transfer is edited here
@@ -276,7 +284,12 @@ module Users
         return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
 
         wanted = text[TRANSFER_PREFIX.length..].strip.downcase
-        transfer_accounts.select { |account| account.name.downcase == wanted }
+        matches = transfer_accounts.select { |account| account.name.downcase == wanted }
+        # Editing keeps an existing transfer's current target valid even after
+        # that account was closed; only choosing a newly closed account is refused.
+        current = @transaction&.transfer_account
+        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted
+        matches
       end
 
       # What the Category field shows for a transfer: the card's payment
@@ -288,7 +301,8 @@ module Users
       helper_method :transfer_category_label
 
       def transfer_accounts
-        @transfer_accounts ||= @budget.accounts.not_deleted.where.not(id: @account.id).order(:name).to_a
+        # Only open accounts can receive a transfer; closed ones are not offered.
+        @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
       end
       helper_method :transfer_accounts
 
