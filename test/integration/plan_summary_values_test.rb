@@ -114,7 +114,7 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
   end
 
   def auto_rows
-    css_select("#shell-auto-title").first.parent.css(".shell-panel-row").to_h { |row| [ row.at_css("span").text.strip, row.css("span").last.text.strip ] }
+    css_select("#shell-auto-title").first.parent.css(".shell-panel-row").to_h { |row| [ row.at_css("a, span").text.strip, row.css("span").last.text.strip ] }
   end
 
   test "Auto-Assign shows last month's and future months' assigned amounts" do
@@ -127,7 +127,7 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
     rows = auto_rows
     assert_equal "$10.00", rows["Assigned Last Month"]
     assert_equal "$3.00", rows["Assigned in Future Months"]
-    assert_equal "\u2014", rows["Underfunded"]
+    assert_equal "$27.00", rows["Underfunded"] # Loan: -30 this month plus 3 carried over = overspent by 27
   end
 
   test "Auto-Assign amounts are zero with nothing assigned outside this month and ignore deleted categories" do
