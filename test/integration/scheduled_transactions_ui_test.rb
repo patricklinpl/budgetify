@@ -46,6 +46,28 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     @groceries.month_categories.find_by(month: Date.current.beginning_of_month)&.activity.to_i
   end
 
+  # Server-side half of the closed-register rule: the register hides Add
+  # Scheduled, and a direct visit or POST is refused too. An existing schedule
+  # on the closed account stays editable and enterable as before. [engineering]
+  test "a closed account refuses a new scheduled transaction on a direct visit or post" do
+    @account.update!(closed: true)
+    get new_path
+    assert_redirected_to register_path
+    assert_equal "A closed account can't take new scheduled transactions.", flash[:alert]
+
+    assert_no_difference -> { @budget.scheduled_transactions.count } do
+      post collection_path, params: valid_params, headers: TURBO
+    end
+    assert_redirected_to register_path
+  end
+
+  test "an existing schedule on a closed account can still be edited" do
+    scheduled = create_schedule!
+    @account.update!(closed: true)
+    get edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id)
+    assert_response :success
+  end
+
   test "a To/From payee saves a transfer schedule with no balance or activity effect" do
     savings = @budget.accounts.create!(name: "Savings", type: "checking")
 
