@@ -17,7 +17,7 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     visit settings_users_budget_path(@plan.public_id)
     install_input_log
     fill_in "Plan name", with: "Something else"
-    diag_click(find_link("Cancel"), "Cancel link")
+    settled_click_link "Cancel", name: "Cancel link"
 
     with_input_diagnostics("Cancel") { assert_current_path users_budget_path(@plan.public_id) }
     with_shell_diagnostics { assert_selector ".app-shell-plan-name", text: "Household" }
@@ -45,17 +45,17 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     page.execute_script(EVENT_LOG_JS)
     install_input_log
     assert_no_difference -> { @user.budgets.count } do
-      diag_click(find_button("Fresh Start…"), "Fresh Start… (open)")
+      settled_settled_click_button "Fresh Start…", name: "Fresh Start… (open)"
       with_input_diagnostics("Fresh Start…", "Cancel") { assert_selector "dialog[open] .dialog__title", text: "Start fresh" }
-      within("dialog[open]") { diag_click(find_button("Cancel"), "dialog Cancel") }
+      within("dialog[open]") { settled_click_button "Cancel", name: "dialog Cancel" }
       assert page.has_no_selector?("dialog[open]"), "Cancel left the dialog open. Event log: #{page.evaluate_script('window.__dialogLog').inspect}"
       sleep 0.3
     end
     assert_current_path settings_users_budget_path(@plan.public_id)
     assert_equal "Household", @plan.reload.name
 
-    click_button "Fresh Start…"
-    within("dialog[open]") { click_button "Create fresh plan" }
+    settled_click_button "Fresh Start…"
+    within("dialog[open]") { settled_click_button "Create fresh plan" }
     assert_text "Fresh Start created a new plan"
     assert_equal PlanLifecycle.archived_name("Household"), @plan.reload.name
     assert_equal 2, @user.budgets.count
@@ -73,7 +73,7 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     page.execute_script(EVENT_LOG_JS)
     install_input_log
     assert_no_difference -> { @user.budgets.count } do
-      within("dialog[open]") { diag_click(find_button("Cancel"), "dialog Cancel (no script)") }
+      within("dialog[open]") { settled_click_button "Cancel", name: "dialog Cancel (no script)" }
       with_input_diagnostics("Cancel") do
         assert page.has_no_selector?("dialog[open]"), "Cancel left the dialog open with no script connected. Event log: #{page.evaluate_script('window.__dialogLog').inspect}"
       end
