@@ -66,6 +66,15 @@ class ScheduledTransaction < ApplicationRecord
     end
   end
 
+  # Whether the register shows Enter Now for this row (#61 UI slice 2). The
+  # same eligibility ScheduledEntry enforces, minus the plan/deleted checks
+  # the listing already guarantees. [engineering] presentation of the entry
+  # point; the engine remains the authority.
+  def enterable_now?(on: Date.current)
+    frequency == "twiceAMonth" && transfer_account_id.nil? &&
+      scheduled_sub_transactions.not_deleted.none? && date_next.present? && date_next > on
+  end
+
   private
     def assign_public_id
       self.public_id ||= SecureRandom.uuid
