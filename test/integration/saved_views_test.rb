@@ -224,16 +224,16 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", users_budget_path(@budget.public_id, view: view.public_id), text: "Hide hidden categories"
   end
 
-  test "an active view says how many categories it leaves out, names the view, and View All clears it" do
+  test "an active view says some categories are hidden by the current view (the wording YNAB shows), and View All clears it" do
     save_view(name: "Food <b>", categories: [ @groceries ])
     follow_redirect!
-    assert_select "p[data-view-notice]", text: /2 categories hidden by the Food <b> view\./
+    assert_select "p[data-view-notice]", text: /\ASome categories are hidden by your current view\. View All\z/
     assert_select "p[data-view-notice] b", count: 0
     assert_select "p[data-view-notice] a[href=?]", users_budget_path(@budget.public_id), text: "View All"
 
     save_view(name: "Pair", categories: [ @groceries, @rent ])
     follow_redirect!
-    assert_select "p[data-view-notice]", text: /\A1 category hidden by the Pair view\./
+    assert_select "p[data-view-notice]", text: /\ASome categories are hidden by your current view\./
 
     save_view(name: "Everything", categories: [ @groceries, @rent, @dining ])
     follow_redirect!
@@ -247,10 +247,10 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     save_view(name: "Food", categories: [ @groceries ])
     view = @budget.saved_views.sole
     get users_budget_path(@budget.public_id, view: view.public_id, hidden: 1)
-    assert_select "p[data-view-notice]", text: /2 categories hidden by the Food view/
+    assert_select "p[data-view-notice]", text: /Some categories are hidden by your current view\./
     assert_select "p[data-view-notice] a[href=?]", users_budget_path(@budget.public_id, hidden: 1), text: "View All"
     get users_budget_path(@budget.public_id, view: view.public_id)
-    assert_select "p[data-view-notice]", text: /1 category hidden by the Food view/
+    assert_select "p[data-view-notice]", text: /Some categories are hidden by your current view\./
   end
 
   test "the saved notice shows once on the plan page" do
@@ -269,5 +269,110 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_equal [ "$0.00" ], group_cells("Assigned")
     assert_equal [ "-$30.00" ], group_cells("Activity")
     assert_equal [ "-$30.00" ], group_cells("Available")
+  end
+
+  def manage_row(view) = css_select("[data-view-row='#{view.public_id}']")
+
+  test "rename and change categories, together, keeps the view id and writes nothing else" do
+    save_view(name: "Food", categories: [ @groceries ])
+    view = @budget.saved_views.sole
+    before = [ @budget.categories.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes) ]
+
+    patch users_budget_saved_view_path(@budget.public_id, view.public_id),
+      params: { saved_view: { name: "Home", category_ids: [ @rent.public_id, @dining.public_id ] } }
+    assert_redirected_to users_budget_path(@budget.public_id, view: view.public_id)
+    follow_redirect!
+    assert_select "[role=status]", text: /View "Home" updated\./, count: 1
+    assert_equal "Home", view.reload.name
+    assert_equal %w[Dining Rent], view.categories.order(:name).pluck(:name)
+    assert_equal %w[Rent Dining], listed
+    assert_equal before, [ @budget.categories.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes) ]
+  end
+
+  test "a bad edit changes nothing: blank name, no categories, duplicate name, another plan's category" do
+    other = PlanLifecycle.create_plan(@user, name: "Other plan")
+    foreign = other.category_groups.create!(name: "G").categories.create!(budget: other, name: "Foreign")
+    save_view(name: "Food", categories: [ @groceries ])
+    save_view(name: "Rent", categories: [ @rent ])
+    view = @budget.saved_views.find_by!(name: "Food")
+
+    { [ "  ", [ @groceries ] ] => /can't be blank/, [ "Food", [] ] => /Choose at least one category/,
+      [ "Food", [ @groceries, foreign ] ] => /Choose categories from this plan/, [ "rent", [ @groceries ] ] => /already used/ }.each do |(name, cats), message|
+      patch users_budget_saved_view_path(@budget.public_id, view.public_id),
+        params: { saved_view: { name: name, category_ids: cats.map(&:public_id) } }
+      follow_redirect!
+      assert_select "[role=alert]", text: message
+      assert_equal [ "Food", [ "Groceries" ] ], [ view.reload.name, view.categories.pluck(:name) ]
+    end
+    # Saving a view with its own name (case changed) is not a clash with itself.
+    patch users_budget_saved_view_path(@budget.public_id, view.public_id), params: { saved_view: { name: "FOOD", category_ids: [ @groceries.public_id ] } }
+    assert_equal "FOOD", view.reload.name
+  end
+
+  test "Manage Views lists each view with Edit View (prefilled), an inline Cancel and Delete, and Done" do
+    save_view(name: "Food", categories: [ @groceries ])
+    view = @budget.saved_views.sole
+    get users_budget_path(@budget.public_id)
+    assert_select "button", text: "Manage Views"
+    assert_select "dialog#dlg-manage-views [data-view-row='#{view.public_id}'] summary", text: "Edit View"
+    assert_select "dialog#dlg-manage-views input[name='saved_view[name]'][value=Food]"
+    assert_select "dialog#dlg-manage-views input[type=checkbox][checked][value=?]", @groceries.public_id
+    assert_select "dialog#dlg-manage-views input[type=checkbox][checked]", count: 1
+    assert_select "dialog#dlg-manage-views details summary", text: "Delete"
+    assert_select "dialog#dlg-manage-views details button", text: "Cancel"
+    assert_select "dialog#dlg-manage-views details form[action=?] button", users_budget_saved_view_path(@budget.public_id, view.public_id), text: "Delete"
+    assert_select "dialog#dlg-manage-views button", text: "Done"
+  end
+
+  test "Manage Views is absent until there is a view" do
+    get users_budget_path(@budget.public_id)
+    assert_select "button", text: "Manage Views", count: 0
+    assert_select "dialog#dlg-manage-views", count: 0
+  end
+
+  test "deleting a view removes the view and its links, restores the full grid, and never touches categories or amounts" do
+    save_view(name: "Food", categories: [ @groceries ])
+    save_view(name: "Pair", categories: [ @rent, @dining ])
+    food = @budget.saved_views.find_by!(name: "Food")
+    before = [ @budget.categories.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), @budget.category_groups.order(:id).map(&:attributes) ]
+
+    delete users_budget_saved_view_path(@budget.public_id, food.public_id)
+    assert_redirected_to users_budget_path(@budget.public_id)
+    follow_redirect!
+    assert_select "[role=status]", text: /View "Food" deleted\./, count: 1
+    assert_equal %w[Dining Groceries Rent], listed.sort
+    assert_equal [ "Pair" ], @budget.saved_views.pluck(:name)
+    assert_equal 2, SavedViewCategory.count
+    assert_equal before, [ @budget.categories.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), @budget.category_groups.order(:id).map(&:attributes) ]
+
+    get users_budget_path(@budget.public_id, view: food.public_id)
+    assert_response :not_found
+  end
+
+  test "another plan's or user's view cannot be edited or deleted" do
+    save_view(name: "Food", categories: [ @groceries ])
+    view = @budget.saved_views.sole
+    other = PlanLifecycle.create_plan(@user, name: "Other plan")
+    patch users_budget_saved_view_path(other.public_id, view.public_id), params: { saved_view: { name: "X", category_ids: [ @groceries.public_id ] } }
+    assert_response :not_found
+    delete users_budget_saved_view_path(other.public_id, view.public_id)
+    assert_response :not_found
+
+    stranger = User.create!(email_address: "stranger-manage@example.com", password: "password123")
+    sign_in_as(stranger)
+    patch users_budget_saved_view_path(@budget.public_id, view.public_id), params: { saved_view: { name: "X", category_ids: [ @groceries.public_id ] } }
+    assert_response :not_found
+    delete users_budget_saved_view_path(@budget.public_id, view.public_id)
+    assert_response :not_found
+    assert_equal [ "Food" ], SavedView.pluck(:name)
+  end
+
+  test "a flash notice on a page without the grid (the Register) shows once" do
+    account = @budget.accounts.first || Account.open!(budget: @budget, attributes: { "name" => "Checking", "type" => "checking", "balance" => 100_000 })
+    post users_budget_account_transactions_path(@budget.public_id, account.public_id),
+      params: { transaction: { date: Date.current.iso8601, payee: "Shop", category_id: "", memo: "", outflow: "5", inflow: "" } }
+    follow_redirect!
+    assert_response :success
+    assert_select "[role=status]", text: /Transaction saved\./, count: 1
   end
 end
