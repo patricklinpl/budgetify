@@ -24,33 +24,33 @@ class ReconciliationSystemTest < ApplicationSystemTestCase
 
   test "invalid balance keeps the text, cancel writes nothing, and the adjustment finishes" do
     visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
-    click_link "Reconcile"
+    settled_click_link "Reconcile"
     assert_text "Is your account balance $950.00?"
     assert_selector "[data-controller~=field][data-field-ready=true]"
 
     fill_in "No, my balance is", with: "12.345"
-    click_button "Review difference"
+    settled_click_button "Review difference"
     assert_text "Use at most 2 decimal places (whole cents)"
     assert_field "No, my balance is", with: "12.345"
     assert_equal [ 950_000, -10_000, 940_000 ], balances
     assert_equal 0, @account.transactions.where(cleared: "reconciled").count
 
     fill_in "No, my balance is", with: "945"
-    click_button "Review difference"
+    settled_click_button "Review difference"
     assert_text "-$5.00"
-    click_link "Cancel"
+    settled_click_link "Cancel"
     assert_text "Is your account balance $950.00?"
     assert_equal [ 950_000, -10_000, 940_000 ], balances
     assert_equal 0, @account.transactions.where(cleared: "reconciled").count
 
     fill_in "No, my balance is", with: "945"
-    click_button "Review difference"
-    click_button "Create Adjustment & Finish"
+    settled_click_button "Review difference"
+    settled_click_button "Create Adjustment & Finish"
     assert_text "Reconciled."
     assert_equal [ 945_000, -10_000, 935_000 ], balances
     assert_text "Uncleared"
     assert_no_text "Reconciliation Balance Adjustment"
-    click_link "Show Reconciled"
+    settled_click_link "Show Reconciled"
     assert_text "Reconciliation Balance Adjustment"
     assert_text "Reconciled"
   end

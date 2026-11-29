@@ -21,13 +21,13 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
 
   test "add, list, edit, delete and undo a scheduled transaction" do
     visit register_path
-    click_link "Add Scheduled"
+    settled_click_link "Add Scheduled"
     assert_text "Add scheduled transaction"
     fill_in "Payee", with: "Landlord"
     select "Rent", from: "Category"
     select "Twice a month", from: "Repeats"
     find_field("Outflow").send_keys("10")
-    click_button "Save", exact: true
+    settled_click_button "Save", exact: true
     with_input_diagnostics("Save") do
       assert_text "Scheduled transaction saved."
       assert_selector "tr.data-table__row--scheduled td[data-label=Payee]", text: "Landlord"
@@ -40,25 +40,25 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     scheduled = @plan.scheduled_transactions.last
     assert_equal Date.current.tomorrow, scheduled.date_next
 
-    within("tr.data-table__row--scheduled") { click_link "Edit" }
+    within("tr.data-table__row--scheduled") { settled_click_link "Edit" }
     assert_text "Edit scheduled transaction"
     assert_equal "10.00", find_field("Outflow").value
     find_field("Outflow").send_keys([ :control, "a" ], "12")
-    click_button "Save", exact: true
+    settled_click_button "Save", exact: true
     with_input_diagnostics("Save") do
       assert_text "Scheduled transaction saved."
       assert_selector "tr.data-table__row--scheduled td[data-label=Outflow]", text: "$12.00"
     end
     assert_equal 0, @account.reload.balance
 
-    within("tr.data-table__row--scheduled") { click_link "Edit" }
-    click_button "Delete scheduled transaction"
+    within("tr.data-table__row--scheduled") { settled_click_link "Edit" }
+    settled_click_button "Delete scheduled transaction"
     assert_text "Scheduled transaction deleted."
     assert_no_selector "tr.data-table__row--scheduled"
     assert scheduled.reload.deleted
     assert_equal 0, @account.reload.balance
 
-    click_button "Undo"
+    settled_click_button "Undo"
     with_input_diagnostics("Undo") do
       assert_text "Undid deleting the scheduled transaction."
       assert_selector "tr.data-table__row--scheduled", count: 1
@@ -69,15 +69,15 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
 
   test "enter now posts the occurrence and advances the schedule" do
     visit register_path
-    click_link "Add Scheduled"
+    settled_click_link "Add Scheduled"
     fill_in "Payee", with: "Landlord"
     select "Rent", from: "Category"
     select "Twice a month", from: "Repeats"
     find_field("Outflow").send_keys("10")
-    click_button "Save", exact: true
+    settled_click_button "Save", exact: true
     assert_text "Scheduled transaction saved."
 
-    within("tr.data-table__row--scheduled") { click_button "Enter Now" }
+    within("tr.data-table__row--scheduled") { settled_click_button "Enter Now" }
     with_input_diagnostics("Enter Now") do
       assert_text "Entered the scheduled transaction."
       assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Date]", text: Date.current.iso8601

@@ -25,15 +25,15 @@ class ReconciledRowWarningSystemTest < ApplicationSystemTestCase
     visit edit_users_budget_account_transaction_path(@plan.public_id, @account.public_id, @opening.public_id)
     assert_selector "[data-controller~=field][data-field-ready=true]"
     fill_in "Inflow", with: "101"
-    click_button "Save", exact: true
+    settled_click_button "Save", exact: true
     assert_selector "dialog[open] h2", text: "Save Changes to Reconciled Transaction"
     assert_equal [ 100_000, -55_000, 45_000 ], balances
-    within("dialog[open]") { click_button "Cancel" }
+    within("dialog[open]") { settled_click_button "Cancel" }
     assert_no_selector "dialog[open]"
     assert_field "Inflow", with: "101"
     assert_equal [ 100_000, -55_000, 45_000 ], balances
 
-    click_button "Save", exact: true
+    settled_click_button "Save", exact: true
     assert_selector "dialog[open] h2", text: "Save Changes to Reconciled Transaction"
     within("dialog[open]") { click_button "Save" }
     assert_text "Transaction saved."
@@ -44,7 +44,7 @@ class ReconciledRowWarningSystemTest < ApplicationSystemTestCase
     click_button "Delete transaction"
     assert_selector "dialog[open] h2", text: "Delete Reconciled Transaction?"
     assert_equal [ 101_000, -55_000, 46_000 ], balances
-    within("dialog[open]") { click_button "Cancel" }
+    within("dialog[open]") { settled_click_button "Cancel" }
     assert_no_selector "dialog[open]"
     assert_selector "h1", text: "Edit transaction"
     click_button "Delete transaction"
@@ -56,7 +56,7 @@ class ReconciledRowWarningSystemTest < ApplicationSystemTestCase
     visit edit_users_budget_account_transaction_path(@plan.public_id, @account.public_id, @opening.public_id)
     assert_selector "[data-controller~=field][data-field-ready=true]"
     fill_in "Memo", with: "note"
-    click_button "Save", exact: true
+    settled_click_button "Save", exact: true
     assert_text "Transaction saved."
     assert_equal "note", @opening.reload.memo
     assert_equal [ 100_000, -55_000, 45_000 ], balances
@@ -67,7 +67,7 @@ class ReconciledRowWarningSystemTest < ApplicationSystemTestCase
     find_field("Inflow").send_keys(:enter)
     assert_selector "dialog[open] h2", text: "Save Changes to Reconciled Transaction"
     assert_equal [ 100_000, -55_000, 45_000 ], balances
-    within("dialog[open]") { click_button "Cancel" }
+    within("dialog[open]") { settled_click_button "Cancel" }
     assert_equal [ 100_000, -55_000, 45_000 ], balances
   end
 
@@ -94,7 +94,7 @@ class ReconciledRowWarningSystemTest < ApplicationSystemTestCase
     click_button "Save split"
     assert_selector "dialog[open] h2", text: "Save Changes to Reconciled Transaction"
     assert_equal(-20_000, parent.reload.amount)
-    within("dialog[open]") { click_button "Cancel" }
+    within("dialog[open]") { settled_click_button "Cancel" }
     assert_field "split_outflow", with: "25"
     assert_equal(-20_000, parent.reload.amount)
     click_button "Save split"
