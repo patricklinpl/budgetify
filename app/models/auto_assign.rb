@@ -70,8 +70,19 @@ class AutoAssign
     plan
   end
 
-  def self.underfunded_total(budget, month: Date.current.beginning_of_month)
-    underfunded_needs(rows_for(budget, month), month).sum { |row, amount| amount }
+  # `grid` is an optional PlanGrid.build result (hidden rows included) so the
+  # plan page reuses the figures it already computed instead of reading every
+  # category again; the same rows are left out as in rows_for.
+  def self.underfunded_total(budget, month: Date.current.beginning_of_month, grid: nil)
+    rows = grid ? rows_from_grid(grid) : rows_for(budget, month)
+    underfunded_needs(rows, month).sum { |row, amount| amount }
+  end
+
+  def self.rows_from_grid(grid)
+    grid.reject { |entry| entry[:group].hidden || entry[:group].internal }.flat_map do |entry|
+      entry[:rows].reject { |r| r[:category].hidden || r[:category].internal || r[:category].payment_account_id }
+        .map { |r| { category: r[:category], group_name: entry[:group].name, assigned: r[:assigned].to_i, available: r[:available].to_i } }
+    end
   end
 
   def self.apply!(budget:, kind:, user:, expected_digest:, history: nil, month: Date.current.beginning_of_month)
@@ -135,5 +146,5 @@ class AutoAssign
     cats = lines.each_with_object({}) { |l, all| all.merge!(UndoSnapshot.reset_image(l.category, month)["cat"]) }
     { "month" => month.iso8601, "cat" => cats }
   end
-  private_class_method :rows_for, :underfunded_needs, :fund, :line, :images
+  private_class_method :rows_from_grid, :rows_for, :underfunded_needs, :fund, :line, :images
 end
