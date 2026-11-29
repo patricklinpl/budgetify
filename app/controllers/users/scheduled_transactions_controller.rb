@@ -29,6 +29,7 @@ module Users
 
     before_action :set_budget
     before_action :set_account
+    before_action :refuse_closed_account, only: %i[new create]
     before_action :set_scheduled, only: %i[edit update destroy enter_now]
 
     def new
@@ -112,6 +113,11 @@ module Users
 
       def set_account
         @account = @budget.accounts.not_deleted.find_by!(public_id: params[:account_public_id])
+      end
+
+      # Same rule as the register: no new schedule on a closed account. Existing ones stay editable.
+      def refuse_closed_account
+        redirect_to register_path, alert: "A closed account can't take new scheduled transactions." if @account.closed?
       end
 
       def set_scheduled
