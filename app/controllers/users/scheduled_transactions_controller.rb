@@ -1,0 +1,203 @@
+module Users
+  # Scheduled transaction editor (#61, UI slice 1): create, edit and delete,
+  # with Undo of delete; the rows list at the top of the account register.
+  # Writes follow the JSON API's semantics: the date is the next occurrence
+  # and must be in the future (at most five years ahead), payee text finds or
+  # creates one payee, and saving recomputes date_next from the date. A
+  # scheduled row has no balance or activity effect until it is entered
+  # (SCHED-01). Only delete records an Undo step in this slice; Enter Now and
+  # Undo of create/edit are later slices. Transfer and split schedules are not
+  # in this editor. Every lookup is scoped to the current user's plan and this
+  # account; other ids are a 404.
+  class ScheduledTransactionsController < ApplicationController
+    layout "app_shell"
+
+    # [engineering] wording for the frequency select and the register rows.
+    FREQUENCY_LABELS = {
+      "never" => "Never", "daily" => "Daily", "weekly" => "Weekly",
+      "everyOtherWeek" => "Every other week", "twiceAMonth" => "Twice a month",
+      "every4Weeks" => "Every 4 weeks", "monthly" => "Monthly",
+      "everyOtherMonth" => "Every other month", "every3Months" => "Every 3 months",
+      "every4Months" => "Every 4 months", "twiceAYear" => "Twice a year",
+      "yearly" => "Yearly", "everyOtherYear" => "Every other year"
+    }.freeze
+
+    before_action :set_budget
+    before_action :set_account
+    before_action :set_scheduled, only: %i[edit update destroy]
+
+    def new
+      @form = blank_form
+      @errors = []
+      @field_errors = {}
+    end
+
+    def create
+      @form = form_from_params
+      @errors = validate(@form)
+      return render_form(:new) if @errors.any? || @field_errors.any?
+
+      @scheduled = @budget.scheduled_transactions.new(account: @account)
+      return render_form(:new) unless assign_and_save(@scheduled)
+
+      redirect_to register_path, notice: "Scheduled transaction saved."
+    end
+
+    def edit
+      @form = form_from_scheduled(@scheduled)
+      @errors = []
+      @field_errors = {}
+    end
+
+    def update
+      @form = form_from_params
+      @errors = validate(@form)
+      return render_form(:edit) if @errors.any? || @field_errors.any?
+
+      return render_form(:edit) unless assign_and_save(@scheduled)
+
+      redirect_to register_path, notice: "Scheduled transaction saved."
+    end
+
+    # SCHED-02: deleting removes the row and changes no balance; Undo restores
+    # the schedule exactly (date_next included). The step holds only "sched"
+    # images, so a stale check compares every guarded field before reverting.
+    def destroy
+      ScheduledTransaction.transaction do
+        before = sched_image(@scheduled)
+        @scheduled.update!(deleted: true)
+        record_delete(before, sched_image(@scheduled.reload))
+      end
+      announce_undo_notice
+      redirect_to register_path, notice: "Scheduled transaction deleted."
+    end
+
+    private
+      def set_budget
+        @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])
+      end
+
+      def set_account
+        @account = @budget.accounts.not_deleted.find_by!(public_id: params[:account_public_id])
+      end
+
+      def set_scheduled
+        @scheduled = @budget.scheduled_transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
+      end
+
+      def register_path
+        users_budget_account_transactions_path(@budget.public_id, @account.public_id)
+      end
+
+      def render_form(template)
+        render template, status: :unprocessable_entity
+      end
+
+      def blank_form
+        # A scheduled date must be in the future, so the editor starts tomorrow.
+        { date: Date.current.tomorrow.iso8601, frequency: "monthly", payee: "", category_id: "", memo: "", outflow: "", inflow: "" }
+      end
+
+      def form_from_params
+        raw = params[:scheduled_transaction]
+        raw = raw.is_a?(ActionController::Parameters) ? raw.permit(:date, :frequency, :payee, :category_id, :memo, :outflow, :inflow) : ActionController::Parameters.new.permit
+        { date: raw[:date].to_s, frequency: raw[:frequency].to_s, payee: raw[:payee].to_s.strip, category_id: raw[:category_id].to_s, memo: raw[:memo].to_s, outflow: raw[:outflow].to_s.strip, inflow: raw[:inflow].to_s.strip }
+      end
+
+      def form_from_scheduled(scheduled)
+        amount = scheduled.amount.to_i
+        {
+          date: scheduled.date_next.iso8601, frequency: scheduled.frequency, payee: scheduled.payee&.name.to_s,
+          category_id: scheduled.category&.public_id.to_s, memo: scheduled.memo.to_s,
+          outflow: amount.negative? ? plain_money(-amount) : "", inflow: amount.positive? ? plain_money(amount) : ""
+        }
+      end
+
+      def plain_money(milliunits)
+        format("%.2f", milliunits / 1000.0)
+      end
+
+      # Field-level errors stay in @field_errors by key; the returned list is
+      # for everything else. Nothing is saved while either has an entry.
+      def validate(form)
+        @field_errors = {}
+        errors = []
+        @date = nil
+        if form[:date].blank?
+          errors << "Enter a date."
+        else
+          @date = begin
+            Date.iso8601(form[:date])
+          rescue ArgumentError, TypeError
+            nil
+          end
+          if @date.nil?
+            errors << "The date is not valid; use ISO format (e.g. 2016-12-01)."
+          elsif @date <= Date.current || @date > Date.current.advance(years: 5)
+            errors << "The date must be in the future and no more than five years ahead."
+          end
+        end
+        @amounts = {}
+        %i[outflow inflow].each do |key|
+          next if form[key].blank?
+
+          parsed = AssignedExpression.parse(form[key])
+          if parsed.error
+            @field_errors[key] = parsed.error
+          elsif parsed.milliunits.negative?
+            @field_errors[key] = "Enter a positive amount"
+          else
+            @amounts[key] = parsed.milliunits
+          end
+        end
+        errors << "Enter an outflow or an inflow, not both." if form[:outflow].present? && form[:inflow].present?
+        errors << "Choose a frequency from the list." unless ScheduledTransaction::FREQUENCIES.include?(form[:frequency])
+        errors << "Choose a category from the list." if form[:category_id].present? && category_options.none? { |category| category.public_id == form[:category_id] }
+        errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200
+        errors << "Memo must be 500 characters or fewer." if form[:memo].length > 500
+        errors
+      end
+
+      # Mirrors the JSON API's save semantics. A failed save rolls the payee
+      # creation back with it, so no orphan payee survives a validation error.
+      def assign_and_save(scheduled)
+        ScheduledTransaction.transaction do
+          scheduled.date_first = @date
+          scheduled.frequency = @form[:frequency]
+          scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
+          scheduled.memo = @form[:memo].presence
+          scheduled.transfer_account = nil
+          scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_by!(name: @form[:payee], budget: @budget) : nil
+          scheduled.category = @form[:category_id].present? ? category_options.find { |category| category.public_id == @form[:category_id] } : nil
+          scheduled.recompute_date_next!
+          unless scheduled.save
+            @errors = [ scheduled.errors.full_messages.to_sentence ]
+            raise ActiveRecord::Rollback
+          end
+          true
+        end
+      end
+
+      def sched_image(scheduled)
+        { scheduled.id.to_s => scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json }
+      end
+
+      def record_delete(before, after)
+        undo_history&.record!(
+          kind: :delete_scheduled,
+          before: { "tx" => {}, "sub" => {}, "sched" => before },
+          after: { "tx" => {}, "sub" => {}, "sched" => after }
+        )
+      end
+
+      def category_options
+        @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+      end
+      helper_method :category_options
+
+      def frequency_options
+        ScheduledTransaction::FREQUENCIES.map { |frequency| [ FREQUENCY_LABELS.fetch(frequency), frequency ] }
+      end
+      helper_method :frequency_options
+  end
+end

@@ -25,6 +25,10 @@ module Users
       scope = scope.where.not(cleared: "reconciled") unless @show_reconciled
       scope = apply_register_filters(scope)
       @transactions = scope.order(date: :desc, created_at: :desc).includes(:payee, :category)
+      # #61 UI slice 1: this account's scheduled rows list above the posted
+      # register rows. They change no balance and no activity (SCHED-01), and
+      # the search/date filters below do not apply to them.
+      @scheduled = @budget.scheduled_transactions.not_deleted.where(account_id: @account.id).order(:date_next, :created_at).includes(:payee, :category)
       # #60 TX-EMPTY-01 / TX-ADD-ANOTHER-01: a row saved without a category is
       # allowed and flagged for categorization. Transfers, splits, inflows (reference
       # behavior for an uncategorized inflow is unverified) and tracking
