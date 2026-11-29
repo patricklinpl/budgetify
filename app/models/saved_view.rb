@@ -46,6 +46,29 @@ class SavedView < ApplicationRecord
     view
   end
 
+  # Renames the view and replaces its categories together, or changes nothing.
+  # Same name and category rules as create_for. Returns self; check #errors.
+  def update_for(name:, category_public_ids:)
+    ids = Array(category_public_ids).map(&:to_s).reject(&:blank?).uniq
+    found = self.class.selectable_categories(budget).where(public_id: ids).to_a
+    self.name = name
+    if ids.empty?
+      errors.add(:base, "Choose at least one category.")
+    elsif found.size != ids.size
+      errors.add(:base, "Choose categories from this plan.")
+    end
+    self.class.transaction do
+      if errors.empty? && save
+        saved_view_categories.where.not(category_id: found.map(&:id)).destroy_all
+        (found.map(&:id) - saved_view_categories.pluck(:category_id)).each { |id| saved_view_categories.create!(category_id: id) }
+      else
+        valid? if errors.empty?
+        raise ActiveRecord::Rollback
+      end
+    end
+    self
+  end
+
   private
     def assign_public_id
       self.public_id ||= SecureRandom.uuid
