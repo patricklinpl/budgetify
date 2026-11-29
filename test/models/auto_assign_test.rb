@@ -1,0 +1,223 @@
+require "test_helper"
+
+# Whole-plan Auto-Assign: Underfunded, Reset Available Amounts, Reset Assigned
+# Amounts. Synthetic data. [reference] = figures seen in the reference test plan
+# (RTA 90; overspent 15 with a target of 50; overspent 5; funded in that order
+# and the last one partly funded); [engineering] = everything else.
+class AutoAssignTest < ActiveSupport::TestCase
+  setup do
+    @user = User.create!(email_address: "autoassign@example.com", password: "password123")
+    @budget = PlanLifecycle.create_plan(@user, name: "Auto-Assign plan")
+    @month = Date.current.beginning_of_month
+    @account = @budget.accounts.create!(name: "Checking", type: "checking", balance: 0)
+    bills = @budget.category_groups.create!(name: "Bills")
+    wants = @budget.category_groups.create!(name: "Wants")
+    @rent = bills.categories.create!(budget: @budget, name: "Rent")
+    @dining = wants.categories.create!(budget: @budget, name: "Dining")
+    @groceries = wants.categories.create!(budget: @budget, name: "Groceries")
+    @transport = wants.categories.create!(budget: @budget, name: "Transport")
+    MonthlyTarget.set!(@rent, 50_000, month: @month)
+    MonthlyTarget.set!(@groceries, 10_000, month: @month)
+    MonthlyTarget.set!(@transport, 120_000, month: @month)
+    spend(@rent, 15_000)
+    spend(@dining, 5_000)
+    ready_to(90_000)
+    @history = UndoHistory.new(user: @user, budget: @budget, session_key: "s1", token: "tok")
+  end
+
+  def spend(category, amount)
+    @budget.transactions.create!(account: @account, date: @month, amount: -amount, category: category).apply_amounts!(1)
+  end
+
+  # Income goes on the internal Inflow category; add whatever brings Ready to Assign to the amount.
+  def ready_to(amount)
+    inflow = @budget.categories.find_by!(internal: true, name: "Inflow: Ready to Assign")
+    @budget.transactions.create!(account: @account, date: @month, amount: amount - rta, category: inflow).apply_amounts!(1)
+  end
+
+  def rta = MonthSerializer.new(@budget, @month).as_json.fetch(:to_be_budgeted)
+
+  def figures(category)
+    data = CategorySerializer.as_json(category.reload, month: @month)
+    [ data[:budgeted], data[:balance] ]
+  end
+
+  def plan(kind) = AutoAssign.build(@budget, kind, month: @month)
+
+  def apply(kind)
+    AutoAssign.apply!(budget: @budget, kind: kind, user: @user, expected_digest: plan(kind).digest, history: @history, month: @month)
+  end
+
+  def deltas(kind) = plan(kind).lines.to_h { |l| [ l.category.name, l.delta ] }
+
+  test "starting figures" do
+    assert_equal 90_000, rta
+    assert_equal [ 0, -15_000 ], figures(@rent)
+  end
+
+  test "[reference] Underfunded with 90 ready: overspent first, same money covers the target, last one partly funded" do
+    lines = plan("underfunded").lines
+    assert_equal [ [ "Rent", 50_000, false ], [ "Dining", 5_000, false ], [ "Groceries", 10_000, false ], [ "Transport", 25_000, true ] ],
+      lines.map { |l| [ l.category.name, l.delta, l.partial ] }
+    assert_equal 1, plan("underfunded").partial_count
+    assert_equal 3, plan("underfunded").full_count
+    apply("underfunded")
+    assert_equal [ 50_000, 35_000 ], figures(@rent)
+    assert_equal [ 5_000, 0 ], figures(@dining)
+    assert_equal [ 10_000, 10_000 ], figures(@groceries)
+    assert_equal [ 25_000, 25_000 ], figures(@transport)
+    assert_equal 0, rta
+  end
+
+  test "[reference] the needed total counts the overspend and the targets (50 + 5 + 10 + 120)" do
+    assert_equal 185_000, plan("underfunded").needed
+    assert_equal 185_000, AutoAssign.underfunded_total(@budget, month: @month)
+  end
+
+  test "[engineering] an overspend larger than the target remainder needs the overspend" do
+    spend(@groceries, 30_000)
+    assert_equal(-30_000, figures(@groceries).last)
+    assert_equal 30_000, deltas("underfunded")["Groceries"]
+  end
+
+  test "[engineering] with more money than needed everything is fully funded and nothing is partial" do
+    ready_to(500_000)
+    plan = plan("underfunded")
+    assert_equal 0, plan.partial_count
+    assert_equal 4, plan.full_count
+    apply("underfunded")
+    assert_equal [ 120_000, 120_000 ], figures(@transport)
+    assert_equal [], plan("underfunded").lines
+  end
+
+  test "[engineering] no Ready to Assign money means nothing is listed" do
+    ready_to(0)
+    assert_operator rta, :<=, 0
+    assert_equal [], plan("underfunded").lines
+    assert_raises(AutoAssign::Refused) { apply("underfunded") }
+  end
+
+  test "[engineering] ties and order follow the plan order: group, then category" do
+    ready_to(20_000)
+    names = plan("underfunded").lines.map { |l| [ l.category.name, l.delta ] }
+    assert_equal [ [ "Rent", 20_000 ] ], names
+  end
+
+  test "[engineering] other target kinds and hidden categories are left out, and other target kinds are counted" do
+    weekly = @rent.category_group.categories.create!(budget: @budget, name: "Weekly")
+    weekly.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: 40_000)
+    hidden = @rent.category_group.categories.create!(budget: @budget, name: "Hidden one", hidden: true)
+    MonthlyTarget.set!(hidden, 70_000, month: @month)
+    names = plan("underfunded").lines.map { |l| l.category.name }
+    assert_not_includes names, "Weekly"
+    assert_not_includes names, "Hidden one"
+    assert_equal 1, plan("underfunded").skipped
+    assert_equal 185_000, plan("underfunded").needed
+  end
+
+  test "[engineering] a category in a hidden group is left out" do
+    group = @budget.category_groups.create!(name: "Tucked away", hidden: true)
+    cat = group.categories.create!(budget: @budget, name: "Tucked")
+    MonthlyTarget.set!(cat, 70_000, month: @month)
+    assert_not_includes plan("underfunded").lines.map { |l| l.category.name }, "Tucked"
+    assert_equal 185_000, plan("underfunded").needed
+  end
+
+  test "[reference] Reset Available Amounts: overspent go up, rows at 0 are not listed" do
+    assert_equal({ "Rent" => 15_000, "Dining" => 5_000 }, deltas("reset_available"))
+    apply("reset_available")
+    assert_equal [ 15_000, 0 ], figures(@rent)
+    assert_equal [ 5_000, 0 ], figures(@dining)
+    assert_equal 70_000, rta
+    assert_equal({}, deltas("reset_available"))
+  end
+
+  test "[reference] Reset Available Amounts after funding: money goes back (assigned minus available)" do
+    apply("underfunded")
+    assert_equal({ "Rent" => -35_000, "Groceries" => -10_000, "Transport" => -25_000 }, deltas("reset_available"))
+    apply("reset_available")
+    assert_equal [ 15_000, 0 ], figures(@rent)
+    assert_equal [ 0, 0 ], figures(@groceries)
+    assert_equal [ 0, 0 ], figures(@transport)
+    assert_equal 70_000, rta
+  end
+
+  test "[reference] Reset Assigned Amounts sets assigned to 0 for every category that has some, back to the start" do
+    apply("reset_available")
+    assert_equal({ "Rent" => -15_000, "Dining" => -5_000 }, deltas("reset_assigned"))
+    apply("reset_assigned")
+    assert_equal [ 0, -15_000 ], figures(@rent)
+    assert_equal [ 0, -5_000 ], figures(@dining)
+    assert_equal 90_000, rta
+  end
+
+  test "[engineering] nothing is written to transactions or balances, and Activity is unchanged" do
+    transactions = @budget.transactions.pluck(:id, :amount)
+    balance = @account.reload.balance
+    apply("underfunded")
+    assert_equal transactions, @budget.transactions.pluck(:id, :amount)
+    assert_equal balance, @account.reload.balance
+    assert_equal(-15_000, CategorySerializer.as_json(@rent.reload, month: @month)[:activity])
+  end
+
+  test "[engineering] each apply is one Undo step; Undo restores the figures and Redo repeats" do
+    before = [ figures(@rent), figures(@transport), rta ]
+    apply("underfunded")
+    after = [ figures(@rent), figures(@transport), rta ]
+    assert_equal 1, @budget.reload.then { UndoStep.where(budget: @budget).count }
+    @history.undo!
+    assert_equal before, [ figures(@rent), figures(@transport), rta ]
+    @history.redo!
+    assert_equal after, [ figures(@rent), figures(@transport), rta ]
+  end
+
+  test "[engineering] Undo of a reset step restores every category it moved" do
+    apply("underfunded")
+    apply("reset_available")
+    @history.undo!
+    assert_equal [ 50_000, 35_000 ], figures(@rent)
+    assert_equal [ 25_000, 25_000 ], figures(@transport)
+    @history.undo!
+    assert_equal [ 0, -15_000 ], figures(@rent)
+    assert_equal 90_000, rta
+  end
+
+  test "[engineering] Undo is refused if a listed category changed after the step" do
+    apply("underfunded")
+    MonthAssignment.set!(budget: @budget, category: @groceries, month: @month, amount: 1_000, user: @user)
+    assert_raises(UndoHistory::Refused) { @history.undo! }
+    assert_equal [ 1_000, 1_000 ], figures(@groceries)
+  end
+
+  test "[engineering] a stale digest or a missing digest is refused and nothing changes" do
+    digest = plan("underfunded").digest
+    MonthAssignment.set!(budget: @budget, category: @groceries, month: @month, amount: 1_000, user: @user)
+    assert_raises(AutoAssign::Refused) { AutoAssign.apply!(budget: @budget, kind: "underfunded", user: @user, expected_digest: digest, history: @history, month: @month) }
+    assert_raises(AutoAssign::Refused) { AutoAssign.apply!(budget: @budget, kind: "underfunded", user: @user, expected_digest: nil, history: @history, month: @month) }
+    assert_equal [ 1_000, 1_000 ], figures(@groceries)
+    assert_equal [ 0, -15_000 ], figures(@rent)
+    assert_equal 0, UndoStep.where(budget: @budget).count
+  end
+
+  test "[engineering] an unknown kind is refused" do
+    assert_raises(AutoAssign::Refused) { AutoAssign.build(@budget, "average_spent", month: @month) }
+  end
+
+  test "[engineering] a failed write rolls the whole step back" do
+    original = MonthAssignment.method(:set!)
+    calls = 0
+    MonthAssignment.define_singleton_method(:set!) do |**args|
+      calls += 1
+      raise ActiveRecord::StatementInvalid, "boom" if calls == 3
+      original.call(**args)
+    end
+    begin
+      assert_raises(ActiveRecord::StatementInvalid) { apply("underfunded") }
+    ensure
+      MonthAssignment.define_singleton_method(:set!, original)
+    end
+    assert_equal [ 0, -15_000 ], figures(@rent)
+    assert_equal 90_000, rta
+    assert_equal 0, UndoStep.where(budget: @budget).count
+  end
+end
