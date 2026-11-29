@@ -64,13 +64,13 @@
   </section>
   <p>
     <% if @show_hidden %>
-      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, ({ filter: @filter } unless @filter == "all").to_h), class: "budget-back-link" %>
+      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, (@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% elsif @hidden_count.positive? %>
-      <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter })), class: "budget-back-link" %>
+      <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% end %>
   </p>
   <% if @filtered_out.to_i.positive? %>
-    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
+    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @grid.empty? && @filter != "all" %>
     <p>No categories match this filter.</p>
