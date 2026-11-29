@@ -182,6 +182,23 @@ class RegisterTransactionsTest < ActionDispatch::IntegrationTest
     assert_equal(-12_500, activity)
   end
 
+  # Only adding is refused on a closed account; existing rows stay editable and
+  # deletable, as in the reference (editing an existing row was observed in #217). [engineering]
+  test "an existing transaction on a closed account can still be updated and deleted" do
+    post list_path, params: valid_params
+    transaction = @account.transactions.last
+    @account.update!(closed: true)
+
+    patch tx_path(transaction), params: valid_params(memo: "changed", outflow: "20")
+    assert_redirected_to list_path
+    assert_equal "changed", transaction.reload.memo
+    assert_equal(-20_000, transaction.amount)
+
+    delete tx_path(transaction)
+    assert_redirected_to list_path
+    assert transaction.reload.deleted
+  end
+
   test "delete reverses the effect and removes the row from the register" do
     post list_path, params: valid_params
     transaction = @account.transactions.last
