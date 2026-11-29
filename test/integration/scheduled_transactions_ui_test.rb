@@ -432,4 +432,21 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_select "td[data-label=Payee]", text: "Shop", count: 0
     assert scheduled.reload.persisted?
   end
+
+  test "editing a transfer schedule whose target was later closed keeps the unchanged target valid" do
+    savings = @budget.accounts.create!(name: "Savings", type: "savings")
+    scheduled = create_schedule!(payee: savings.transfer_payee, transfer_account: savings, category: nil)
+    savings.update!(closed: true)
+
+    patch sched_path(scheduled), params: valid_params(payee: "To/From Savings", category_id: "", memo: "edited"), headers: TURBO
+    assert_redirected_to register_path
+    assert_equal "edited", scheduled.reload.memo
+    assert_equal savings, scheduled.transfer_account
+
+    other = @budget.accounts.create!(name: "Old Brokerage", type: "checking")
+    other.update!(closed: true)
+    patch sched_path(scheduled), params: valid_params(payee: "To/From Old Brokerage", category_id: ""), headers: TURBO
+    assert_response :unprocessable_entity
+    assert_equal savings, scheduled.reload.transfer_account
+  end
 end
