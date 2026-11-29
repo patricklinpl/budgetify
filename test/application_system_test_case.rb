@@ -2,6 +2,7 @@ require "test_helper"
 require_relative "test_helpers/chromedriver_timeline"
 require_relative "test_helpers/chrome_reset_compat"
 require_relative "test_helpers/focus_before_keys"
+require_relative "test_helpers/focus_emulation"
 require_relative "test_helpers/failure_report"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
@@ -96,7 +97,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # calls, so a direct call from a test counts too), failures are counted in the
   # rescue, and the tally is printed once at exit only when there was a failure.
   class << self
-    attr_accessor :page_activation_warned
+    attr_accessor :page_activation_warned, :focus_emulation_warned
     attr_writer :page_activation_calls, :page_activation_failures
 
     def page_activation_calls = @page_activation_calls || 0
@@ -107,6 +108,12 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
   def activate_page
     ApplicationSystemTestCase.page_activation_calls += 1
+    # [engineering] Report the page as focused regardless of the runner's real window focus
+    # (see FocusEmulation); a refusal is warned once and the test runs as before.
+    unless FocusEmulation.enable(page.driver.browser) || ApplicationSystemTestCase.focus_emulation_warned
+      ApplicationSystemTestCase.focus_emulation_warned = true
+      warn "FOCUS_EMULATION unavailable"
+    end
     page.driver.browser.execute_cdp("Page.bringToFront")
   rescue StandardError => e
     ApplicationSystemTestCase.page_activation_failures += 1
