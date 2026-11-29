@@ -85,6 +85,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   end
 
   setup { register_input_capture }
+  setup { register_animation_kill }
 
   # Experiment, not a fix: ask the browser to activate its page once per test, in
   # setup, after the window is sized and the capture is registered and before any
@@ -136,6 +137,10 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
   end
 
+  class << self
+    attr_accessor :animation_kill
+  end
+
   def register_input_capture
     browser = page.driver.browser
     reg = ApplicationSystemTestCase.input_capture
@@ -146,6 +151,40 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   rescue StandardError => e
     ApplicationSystemTestCase.input_capture = { browser: browser, script_id: nil, error: e.class.name }
     warn "INPUT_CAPTURE registration unavailable: #{e.class}"
+  end
+
+  # Dialog and details open animations move click coordinates between
+  # Capybara's find and Chrome's dispatch; Turbo/Stimulus re-renders can
+  # detach the node entirely ("Node with given id does not belong to the
+  # document"). That race is the lost-input flake: the events land where the
+  # control used to be, or nowhere, and the page never logs them. System
+  # tests assert outcomes, not animation frames, so every document runs
+  # without transitions and animations from the start.
+  DISABLE_ANIMATIONS_JS = <<~'JS'
+    (function () {
+      try {
+        var apply = function () {
+          if (document.getElementById("__no_anim")) return;
+          var style = document.createElement("style");
+          style.id = "__no_anim";
+          style.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+          (document.head || document.documentElement).appendChild(style);
+        };
+        if (document.head) apply(); else document.addEventListener("DOMContentLoaded", apply, { once: true });
+      } catch (e) { /* never throw into the page */ }
+    })();
+  JS
+
+  def register_animation_kill
+    browser = page.driver.browser
+    reg = ApplicationSystemTestCase.animation_kill
+    return if reg && reg[:browser].equal?(browser)
+
+    id = browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: DISABLE_ANIMATIONS_JS)["identifier"]
+    ApplicationSystemTestCase.animation_kill = { browser: browser, script_id: id }
+  rescue StandardError => e
+    ApplicationSystemTestCase.animation_kill = { browser: browser, script_id: nil, error: e.class.name }
+    warn "DISABLE_ANIMATIONS registration unavailable: #{e.class}"
   end
 
   INPUT_CAPTURE_READ_JS = <<~JS.freeze
@@ -500,6 +539,46 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     "#{json}\nDocument now: #{doc_state}\nClick trace: #{(@click_trace || []).to_json}"
   rescue => e
     "diagnostics unavailable: #{e.class}: #{e.message}"
+  end
+
+  # Click through the Turbo/Stimulus settle race behind the lost-input
+  # flakes: between finding a node and Chrome dispatching the click, a
+  # re-render can detach it (CDP "Node with given id does not belong to the
+  # document") or an open animation can move its coordinates, so the events
+  # land nowhere and the page never logs them. The wait only proceeds on a
+  # stable bounding rect across two animation frames, and the retry fires
+  # only on a stale-node error, re-finding the same control and clicking the
+  # live node once. Any other error raises unchanged: a control that never
+  # settles or a real regression still fails the test.
+  def settled_click_button(locator, name: locator, **options) = settled_click(:button, locator, name: name, **options)
+  def settled_click_link(locator, name: locator, **options) = settled_click(:link, locator, name: name, **options)
+
+  def settled_click(kind, locator, name: locator, **options)
+    node = find(kind, locator, **options)
+    wait_for_stable_rect(node)
+    diag_click(node, name)
+  rescue Selenium::WebDriver::Error::StaleElementReferenceError, Selenium::WebDriver::Error::UnknownError => e
+    raise if e.is_a?(Selenium::WebDriver::Error::UnknownError) && !e.message.include?("does not belong to the document")
+
+    node = find(kind, locator, **options)
+    wait_for_stable_rect(node)
+    diag_click(node, "#{name} (retry after stale node)")
+  end
+
+  # Resolves once the control's bounding rect is unchanged across two
+  # animation frames (or after one unstable pair), so an opening dialog or
+  # details animation cannot move the click target mid-dispatch.
+  def wait_for_stable_rect(node)
+    page.evaluate_async_script(<<~JS, node)
+      const el = arguments[0], done = arguments[arguments.length - 1];
+      const rect = () => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(","); };
+      const a = rect();
+      requestAnimationFrame(() => {
+        const b = rect();
+        if (a === b) return done(true);
+        requestAnimationFrame(() => done(rect() === b));
+      });
+    JS
   end
 
   # Re-raises an expectation failure with the diagnostics appended.
