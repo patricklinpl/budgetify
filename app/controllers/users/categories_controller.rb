@@ -123,6 +123,7 @@ module Users
       def render_assign_error(text, message)
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)
+        @saved_views = @budget.saved_views.to_a
         @assign_error = { id: @category.public_id, text: text, message: "#{message} Nothing was changed." }
         render "users/budgets/show", status: :unprocessable_entity
       end
