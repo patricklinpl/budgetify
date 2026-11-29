@@ -34,6 +34,8 @@
     <p>This plan has no categories yet.</p>
   <% else %>
   <div class="data-table-wrap" data-controller="data-table">
+    <%# DISPLAY-BARS-01: document-level and remembered in this browser; amounts are untouched. [engineering] %>
+    <label class="budget-grid__bars-toggle"><input type="checkbox" checked data-action="data-table#toggleBars"> Progress bars</label>
     <table class="data-table" aria-label="Budget grid">
       <thead>
         <tr>
