@@ -15,6 +15,7 @@ module Users
 
     before_action :set_budget
     before_action :set_account
+    before_action :refuse_closed_account, only: %i[new create]
     before_action :set_transaction, only: %i[edit update destroy]
 
     def index
@@ -148,6 +149,13 @@ module Users
 
       def set_account
         @account = @budget.accounts.not_deleted.find_by!(public_id: params[:account_public_id])
+      end
+
+      # The register hides Add Transaction on a closed account; this keeps a direct
+      # visit or POST from adding anyway. Editing or deleting an existing row stays open.
+      # [reference: the closed-account register's add control is disabled; refusing server-side is engineering]
+      def refuse_closed_account
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "A closed account can't take new transactions." if @account.closed?
       end
 
       def set_transaction
