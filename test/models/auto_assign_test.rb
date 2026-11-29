@@ -220,4 +220,40 @@ class AutoAssignTest < ActiveSupport::TestCase
     assert_equal 90_000, rta
     assert_equal 0, UndoStep.where(budget: @budget).count
   end
+
+  def count_queries
+    count = 0
+    counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+    count
+  end
+
+  test "[engineering] an overspent category with a non-monthly target needs only its overspend and the target is counted as skipped" do
+    @dining.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: 90_000)
+    plan = AutoAssign.build(@budget, "underfunded", month: @month)
+    line = plan.lines.find { |l| l.category == @dining }
+    assert_equal 5_000, line.delta
+    assert_not line.partial
+    assert_operator plan.skipped, :>=, 1
+    assert_equal 90_000, plan.lines.sum(&:delta)
+  end
+
+  test "[engineering] the inspector total from the grid equals the standalone total" do
+    grid = PlanGrid.build(@budget, show_hidden: true).first
+    assert_equal AutoAssign.underfunded_total(@budget, month: @month), AutoAssign.underfunded_total(@budget, month: @month, grid: grid)
+    hidden = @budget.category_groups.create!(name: "Hidden", hidden: true)
+    hidden.categories.create!(budget: @budget, name: "Secret")
+    grid = PlanGrid.build(@budget, show_hidden: true).first
+    assert_equal AutoAssign.underfunded_total(@budget, month: @month), AutoAssign.underfunded_total(@budget, month: @month, grid: grid)
+  end
+
+  test "[engineering] the inspector total adds no per-category queries when the grid is passed" do
+    grid = PlanGrid.build(@budget, show_hidden: true).first
+    small = count_queries { AutoAssign.underfunded_total(@budget, month: @month, grid: grid) }
+    group = @budget.category_groups.create!(name: "Extra")
+    10.times { |i| group.categories.create!(budget: @budget, name: "Extra #{i}") }
+    grid = PlanGrid.build(@budget, show_hidden: true).first
+    large = count_queries { AutoAssign.underfunded_total(@budget, month: @month, grid: grid) }
+    assert_equal small, large, "queries grew from #{small} to #{large} with ten more categories"
+  end
 end

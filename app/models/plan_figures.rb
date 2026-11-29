@@ -55,7 +55,7 @@ class PlanFigures
       spent_last_month: -shown.sum { |category| CategorySerializer.as_json(category, month: month.prev_month).fetch(:activity) },
       average_assigned: averages[:assigned],
       average_spent: averages[:spent],
-      underfunded: AutoAssign.underfunded_total(budget, month: month),
+      underfunded: AutoAssign.underfunded_total(budget, month: month, grid: grid),
       assigned_future: MonthCategory.where(category_id: ids).where("month > ?", month).sum(:budgeted),
       targets: grid.sum { |group| group[:rows].sum { |row| MonthlyTarget.monthly?(row[:category]) ? row[:category].goal_target.to_i : 0 } }
     }
