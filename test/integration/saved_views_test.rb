@@ -467,6 +467,41 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_select "[role=status]", text: /Transaction saved\./, count: 1
   end
 
+  test "[reference] under a view the Underfunded total covers only the view's categories; Ready to Assign and target totals do not change" do
+    @groceries.update!(goal_type: "NEED", goal_cadence: 1, goal_target: 50_000)
+    @rent.update!(goal_type: "NEED", goal_cadence: 1, goal_target: 70_000)
+    save_view(name: "Food", categories: [ @groceries ])
+    food = @budget.saved_views.find_by!(name: "Food")
+
+    get users_budget_path(@budget.public_id)
+    assert_select ".shell-panel-row", text: /Underfunded\s*\$90\.00/
+    whole_ready = css_select(".shell-pill-amount").first.text.strip
+    whole_targets = css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+
+    get users_budget_path(@budget.public_id, view: food.public_id)
+    assert_select ".shell-panel-row", text: /Underfunded\s*\$20\.00/
+    assert_equal whole_ready, css_select(".shell-pill-amount").first.text.strip
+    assert_equal whole_targets, css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+  end
+
+  test "[reference] under a view Assigned, Activity, Available and Left Over are summed over the view's categories only" do
+    month = Date.current.beginning_of_month
+    MonthAssignment.set!(budget: @budget, category: @groceries, month: month.prev_month, amount: 10_000, user: @user)
+    account = @budget.accounts.create!(name: "Checking", type: "checking", balance: 0)
+    @budget.transactions.create!(account: account, date: month, amount: -5_000, category: @groceries).apply_amounts!(1)
+    save_view(name: "Rent only", categories: [ @rent ])
+    rent_only = @budget.saved_views.find_by!(name: "Rent only")
+    row = ->(label) { css_select(".shell-panel-row").find { |n| n.text.squish.start_with?(label) }.text.squish }
+
+    get users_budget_path(@budget.public_id)
+    whole = [ "Left Over from Last Month", "Assigned in", "Activity", "Available" ].map { |label| row.(label) }
+    assert_equal [ "$10.00", "$30.00", "-$5.00", "$35.00" ], whole.map { |text| text[/-?\$[\d,.]+\z/] }
+
+    get users_budget_path(@budget.public_id, view: rent_only.public_id)
+    scoped = [ "Left Over from Last Month", "Assigned in", "Activity", "Available" ].map { |label| row.(label) }
+    assert_equal [ "$0.00" ] * 4, scoped.map { |text| text[/-?\$[\d,.]+\z/] }
+  end
+
   def manage_keys = css_select("dialog#dlg-manage-views [data-view-key]").map { |n| n["data-view-key"] }
 
   def move(key, direction) = patch(move_users_budget_saved_views_path(@budget.public_id), params: { key: key, direction: direction })
