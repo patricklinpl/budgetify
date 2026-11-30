@@ -112,7 +112,7 @@ module Users
       end
 
       @account.record_loan_activity!(kind: raw[:kind].to_s, amount: to_milliunits(text), date: date,
-        memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence)
+        memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Loan #{raw[:kind]} recorded."
     rescue Account::Blocked => e
       @form = { name: @account.name, note: @account.note.to_s }
