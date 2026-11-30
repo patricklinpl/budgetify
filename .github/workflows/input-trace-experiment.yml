@@ -1,0 +1,159 @@
+# Diagnostics experiment, not part of the ordinary CI.
+#
+# Gate: it runs ONLY when the label "run-input-trace" is added to a pull request whose
+# head branch is diag/input-trace in this repository. Opening, pushing to or editing
+# the pull request does not run it, and it never runs on main. (workflow_dispatch is
+# not usable: GitHub only dispatches workflows that exist on the default branch.)
+# The job checks out the pull request's exact head commit and prints that commit and
+# its tree first, so the run can be matched to the reviewed content.
+#
+# It never gates the pull request (continue-on-error), but it does NOT hide results:
+# every repetition's real exit status, run/failure/error counts and failing test names
+# are written to summary.txt, to the job summary and to the artifact, with one verdict
+# per repetition (see "Summarize" below).
+#
+# What it does: runs RegisterSearchSystemTest in 20 fresh processes (the intermittent
+# failures were the first test of a process) with a Chrome input trace (see
+# test/test_helpers/input_trace.rb). Assertions, retries, waits and app code are the
+# ordinary ones. The ordinary system-test job in ci.yml does not set INPUT_TRACE_DIR,
+# so it does not trace.
+name: Input trace experiment
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  input-trace:
+    if: >-
+      github.event.label.name == 'run-input-trace' &&
+      github.event.pull_request.head.ref == 'diag/input-trace' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Record the exact commit under test
+        run: |
+          {
+            echo "EXPERIMENT HEAD $(git rev-parse HEAD)"
+            echo "EXPERIMENT TREE $(git rev-parse HEAD^{tree})"
+            echo "PR head sha from the event: ${{ github.event.pull_request.head.sha }}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: Run RegisterSearchSystemTest 20 times, one fresh process each
+        id: run
+        timeout-minutes: 18
+        env:
+          RAILS_ENV: test
+          PARALLEL_WORKERS: "1"
+          DIAG_CHROME_LOG: "1"
+          DIAG_PASS_CONTROL: "1"
+          CHROMEDRIVER_LOG_KEEP: "1"
+          # One trace directory for all 20 processes, so the 25 MB total cap in the
+          # helper is measured on disk across them. Files carry the rep tag.
+          INPUT_TRACE_DIR: ${{ github.workspace }}/tmp/experiment/trace
+        run: |
+          bin/rails db:test:prepare
+          mkdir -p tmp/experiment
+          : > tmp/experiment/exit_codes.txt
+          for i in $(seq 1 20); do
+            export DIAG_ARTIFACT_DIR="$PWD/tmp/experiment/rep$i/diagnostics"
+            export CHROMEDRIVER_TIMELINE_DIR="$PWD/tmp/experiment/rep$i/diagnostics/chromedriver"
+            export INPUT_TRACE_TAG="rep$i"
+            if [ "$i" = "1" ]; then export INPUT_TRACE_CONTROL=1; else unset INPUT_TRACE_CONTROL; fi
+            set +e
+            bin/rails test test/system/register_search_system_test.rb -v > "tmp/experiment/rep$i.log" 2>&1
+            code=$?
+            set -e
+            echo "$i $code" >> tmp/experiment/exit_codes.txt
+          done
+
+      - name: Summarize every repetition (always)
+        if: always()
+        run: |
+          python3 - <<'PY' | tee tmp/experiment/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          import os, re, glob
+          base = "tmp/experiment"
+          codes = {}
+          if os.path.exists(f"{base}/exit_codes.txt"):
+              for line in open(f"{base}/exit_codes.txt"):
+                  i, c = line.split()
+                  codes[int(i)] = int(c)
+          counts = {"ALL_GREEN": 0, "ASSERTION_FAILURE": 0, "INSTRUMENTATION_ERROR": 0, "RUN_ERROR": 0, "NOT_RUN": 0}
+          rows = []
+          for i in range(1, 21):
+              log = f"{base}/rep{i}.log"
+              if i not in codes or not os.path.exists(log):
+                  counts["NOT_RUN"] += 1
+                  rows.append(f"rep {i}: NOT_RUN (the step ended before this repetition)")
+                  continue
+              text = open(log, errors="replace").read()
+              m = re.search(r"(\d+) runs, (\d+) assertions, (\d+) failures, (\d+) errors, (\d+) skips", text)
+              runs, assertions, failures, errors, skips = (int(x) for x in m.groups()) if m else (None,) * 5
+              names = sorted(set(re.findall(r"^(?:Failure|Error):\n(\S+#\S+)", text, re.M)))
+              instr = len(re.findall(r"^INPUT_TRACE (?:unavailable|dropped=|truncated=)", text, re.M))
+              truncated = re.findall(r"^INPUT_TRACE (?:dropped|truncated)=(\S+)", text, re.M)
+              # Verdict order: a test failure or error is reported first, then a crash
+              # (no summary line, or a non-zero exit with 0 failures), then tracing problems.
+              if m and (failures or errors):
+                  verdict = "ASSERTION_FAILURE"
+              elif not m or codes[i] != 0:
+                  verdict = "RUN_ERROR"
+              elif instr:
+                  verdict = "INSTRUMENTATION_ERROR"
+              else:
+                  verdict = "ALL_GREEN"
+              counts[verdict] += 1
+              rows.append(f"rep {i}: {verdict} exit={codes[i]} runs={runs} assertions={assertions} failures={failures} errors={errors} "
+                          f"instrumentation_lines={instr} failing_tests={names or '-'} dropped_or_truncated={truncated or '-'}")
+          out = ["INPUT TRACE EXPERIMENT SUMMARY", "verdict counts: " + ", ".join(f"{k}={v}" for k, v in counts.items())]
+          out += rows
+          traces = sorted(glob.glob(f"{base}/trace/*.jsonl"))
+          out.append(f"trace files kept: {len(traces)}, bytes: {sum(os.path.getsize(t) for t in traces)}")
+          for t in traces:
+              out.append(f"  {os.path.basename(t)} {os.path.getsize(t)}")
+          if os.path.exists(f"{base}/trace/dropped.txt"):
+              out.append("DROPPED (total cap):")
+              out += ["  " + l.rstrip() for l in open(f"{base}/trace/dropped.txt")]
+          print("\n".join(out))
+          PY
+
+      - name: Drop driver logs of passing repetitions
+        if: always()
+        run: |
+          # Large and not evidence of anything for a repetition with all tests passing.
+          # The summary above is written first and already lists every repetition.
+          for i in $(seq 1 20); do
+            if grep -q "^rep $i: ALL_GREEN" tmp/experiment/summary.txt; then
+              rm -rf "tmp/experiment/rep$i/diagnostics/chromedriver"
+            fi
+          done
+
+      - name: Keep the experiment evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: input-trace-experiment-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            tmp/experiment
+            tmp/screenshots
+          retention-days: 30
+          if-no-files-found: ignore
