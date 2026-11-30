@@ -4,6 +4,7 @@ require_relative "test_helpers/chrome_reset_compat"
 require_relative "test_helpers/focus_before_keys"
 require_relative "test_helpers/focus_emulation"
 require_relative "test_helpers/failure_report"
+require_relative "test_helpers/input_trace"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   DESKTOP_WINDOW = [ 1400, 1400 ].freeze
@@ -32,6 +33,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
   class << self
     attr_accessor :test_position, :browser_versions
+    def trace_controls = (@trace_controls ||= Set.new)
   end
 
   # Diagnostics only (FailureReport): remember the browser for the input hook and
@@ -105,6 +107,8 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   end
 
   setup { activate_page }
+  # Experiment (INPUT_TRACE_DIR only): see InputTrace. Last setup, so the trace covers the test body.
+  setup { InputTrace.start(page.driver.browser) }
 
   def activate_page
     ApplicationSystemTestCase.page_activation_calls += 1
@@ -207,6 +211,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
       active: window.__inputLogToken ? window.__inputLogToken(document.activeElement) : null,
       inputLog: window.__inputLog || [],
       inputDropped: window.__inputLogDropped || 0,
+      winKeys: window.__winKeys || null,
       lifecycle: window.__lifecycle || [],
       lifecycleDropped: window.__lifecycleDropped || 0
     }))()
@@ -271,6 +276,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     report_input_capture
     report_failure
     report_pass_control
+    report_input_trace
   ensure
     super
   end
@@ -338,6 +344,24 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     warn "INPUT_OK test=#{self.class}##{name} pos=#{@test_position} doc=#{data['docId'].to_s[0, 8]} installed=#{data['installed']} keydown=#{data['keydown']} input=#{data['input']} click=#{data['click']} entries=#{data['entries']}"
   rescue StandardError => e
     warn "INPUT_OK unavailable: #{e.class}"
+  end
+
+  # Experiment (INPUT_TRACE_DIR only): stop the trace after every other report has
+  # read the page, keep it for a failed test and for the first passing test of each
+  # class (the control). Never changes the test result.
+  def report_input_trace
+    return unless InputTrace.enabled?
+
+    events = InputTrace.stop
+    kept = failures.any? ? "failed" : (ENV["INPUT_TRACE_CONTROL"] == "1" && ApplicationSystemTestCase.trace_controls.add?(self.class.name) ? "control" : nil)
+    if events && kept
+      path = InputTrace.write(@test_position, "#{self.class}##{name}", kept, events)
+      warn "INPUT_TRACE kind=#{kept} events=#{events.size} stop_ms=#{InputTrace.stop_ms} file=#{path}"
+    elsif InputTrace.start_error
+      warn "INPUT_TRACE unavailable: #{InputTrace.start_error}"
+    end
+  rescue StandardError => e
+    warn "INPUT_TRACE unavailable: #{e.class}"
   end
 
   # Failed tests only. Prints the sanitized skeleton of the driver log written
@@ -728,6 +752,10 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
           var k = KEYS[e.key] ? e.key : (typeof e.key === "string" && e.key.length === 1 ? "char" : "key?");
           return " " + k + (e.ctrlKey ? "+ctrl" : "") + (e.metaKey ? "+meta" : "") + (e.altKey ? "+alt" : "");
         };
+        // Independent receiver (window, capture): counts only, no names. Compared with the
+        // document-level log above to tell a recorder fault from an event that never arrived.
+        window.__winKeys = { keydown: 0, keyup: 0, beforeinput: 0, input: 0, first: null };
+        ["keydown", "keyup", "beforeinput", "input"].forEach(function (t) { window.addEventListener(t, function () { try { window.__winKeys[t]++; if (window.__winKeys.first === null) window.__winKeys.first = now(); } catch (x) {} }, { capture: true, passive: true }); });
         ["keydown", "keyup"].forEach(function (t) { act(t, keyInfo); });
         ["beforeinput", "input"].forEach(function (t) { act(t, function (e) { return " " + String(e.inputType || "").replace(/[^A-Za-z]/g, "").slice(0, 30); }); });
         ["pointerdown", "mousedown", "mouseup", "click"].forEach(function (t) { act(t); });
