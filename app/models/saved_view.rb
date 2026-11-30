@@ -7,6 +7,7 @@ require "securerandom"
 # presentation only: it never writes to a category, an amount or an assignment.
 class SavedView < ApplicationRecord
   MAX_NAME_LENGTH = 50
+  NAME_TAKEN = "is already used by another view".freeze
 
   belongs_to :budget
   has_many :saved_view_categories, dependent: :destroy
@@ -35,13 +36,19 @@ class SavedView < ApplicationRecord
     elsif found.size != ids.size
       view.errors.add(:base, "Choose categories from this plan.")
     end
-    transaction do
-      if view.errors.empty? && view.save
-        found.each { |category| view.saved_view_categories.create!(category: category) }
-      else
-        view.valid? if view.errors.empty?
-        raise ActiveRecord::Rollback
+    begin
+      transaction do
+        if view.errors.empty? && view.save
+          found.each { |category| view.saved_view_categories.create!(category: category) }
+        else
+          view.valid? if view.errors.empty?
+          raise ActiveRecord::Rollback
+        end
       end
+    rescue ActiveRecord::RecordNotUnique
+      # Two requests with the same name at once: the unique index wins, and the
+      # loser gets the normal validation error instead of a 500.
+      view.errors.add(:name, NAME_TAKEN)
     end
     view
   end
@@ -57,14 +64,18 @@ class SavedView < ApplicationRecord
     elsif found.size != ids.size
       errors.add(:base, "Choose categories from this plan.")
     end
-    self.class.transaction do
-      if errors.empty? && save
-        saved_view_categories.where.not(category_id: found.map(&:id)).destroy_all
-        (found.map(&:id) - saved_view_categories.pluck(:category_id)).each { |id| saved_view_categories.create!(category_id: id) }
-      else
-        valid? if errors.empty?
-        raise ActiveRecord::Rollback
+    begin
+      self.class.transaction do
+        if errors.empty? && save
+          saved_view_categories.where.not(category_id: found.map(&:id)).destroy_all
+          (found.map(&:id) - saved_view_categories.pluck(:category_id)).each { |id| saved_view_categories.create!(category_id: id) }
+        else
+          valid? if errors.empty?
+          raise ActiveRecord::Rollback
+        end
       end
+    rescue ActiveRecord::RecordNotUnique
+      errors.add(:name, NAME_TAKEN)
     end
     self
   end
@@ -78,6 +89,6 @@ class SavedView < ApplicationRecord
       return if name.blank? || budget.nil?
 
       clash = budget.saved_views.where("lower(name) = ?", name.downcase).where.not(id: id)
-      errors.add(:name, "is already used by another view") if clash.exists?
+      errors.add(:name, NAME_TAKEN) if clash.exists?
     end
 end
