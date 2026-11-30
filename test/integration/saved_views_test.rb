@@ -455,4 +455,21 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "[role=status]", text: /Transaction saved\./, count: 1
   end
+
+  test "[reference] under a view the Underfunded total covers only the view's categories; Ready to Assign and target totals do not change" do
+    @groceries.update!(goal_type: "NEED", goal_cadence: 1, goal_target: 50_000)
+    @rent.update!(goal_type: "NEED", goal_cadence: 1, goal_target: 70_000)
+    save_view(name: "Food", categories: [ @groceries ])
+    food = @budget.saved_views.find_by!(name: "Food")
+
+    get users_budget_path(@budget.public_id)
+    assert_select ".shell-panel-row", text: /Underfunded\s*\$90\.00/
+    whole_ready = css_select(".shell-pill-amount").first.text.strip
+    whole_targets = css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+
+    get users_budget_path(@budget.public_id, view: food.public_id)
+    assert_select ".shell-panel-row", text: /Underfunded\s*\$20\.00/
+    assert_equal whole_ready, css_select(".shell-pill-amount").first.text.strip
+    assert_equal whole_targets, css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+  end
 end
