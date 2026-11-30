@@ -352,8 +352,11 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_select "[role=alert]", text: /already used/
     assert_equal [ "Groceries" ], listed
 
+    # The New View form's own hidden field, read from the page under the open view.
+    get users_budget_path(@budget.public_id, view: food.public_id)
+    field = css_select("dialog#dlg-new-view input[type=hidden][name=return_view]").sole
     post users_budget_saved_views_path(@budget.public_id),
-      params: { return_view: food.public_id, saved_view: { name: "", category_ids: [ @rent.public_id ] } }
+      params: { field["name"] => field["value"], saved_view: { name: "", category_ids: [ @rent.public_id ] } }
     assert_redirected_to users_budget_path(@budget.public_id, view: food.public_id)
 
     # No open view, or a view id from another plan, goes back to the plan page as before.
@@ -366,13 +369,15 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_redirected_to users_budget_path(@budget.public_id)
   end
 
-  test "the Edit form of the grid under an open view carries that view so a failed edit comes back to it" do
+  test "the New View and Edit forms under an open view carry that view so a failed edit comes back to it" do
     save_view(name: "Food", categories: [ @groceries ])
     food = @budget.saved_views.sole
     get users_budget_path(@budget.public_id, view: food.public_id)
     assert_select "dialog#dlg-manage-views input[type=hidden][name=return_view][value=?]", food.public_id
+    assert_select "dialog#dlg-new-view input[type=hidden][name=return_view][value=?]", food.public_id
     get users_budget_path(@budget.public_id)
     assert_select "dialog#dlg-manage-views input[name=return_view]", count: 0
+    assert_select "dialog#dlg-new-view input[name=return_view]", count: 0
   end
 
   def skip_name_check
