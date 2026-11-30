@@ -16,8 +16,8 @@ class LoanActivityTest < ActionDispatch::IntegrationTest
 
   teardown { Rails.cache.clear }
 
-  def record(kind, amount, **extra)
-    post "#{@base}/accounts/#{@loan.public_id}/loan_activity",
+  def record(kind, amount, headers: {}, **extra)
+    post "#{@base}/accounts/#{@loan.public_id}/loan_activity", headers: headers,
       params: { activity: { kind: kind, amount: amount, date: Date.current.iso8601, memo: "m-#{kind}", request_id: SecureRandom.uuid }.merge(extra) }
   end
 
@@ -64,6 +64,20 @@ class LoanActivityTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     post "/users/budgets/#{other.public_id}/accounts/#{oa.public_id}/loan_activity", params: { activity: { kind: "fee", amount: "5", date: Date.current.iso8601 } }
     assert_response :not_found
+  end
+
+  test "Undo and Redo restore the loan balance for each recorded activity" do
+    turbo = { "X-Turbo-Request-Id" => "t1" }
+    record("fee", "20", headers: turbo)
+    record("credit", "5", headers: turbo)
+    assert_equal(-10_015_000, @loan.reload.balance)
+    post "#{@base}/undo", headers: turbo
+    assert_equal(-10_020_000, @loan.reload.balance)
+    post "#{@base}/undo", headers: turbo
+    assert_equal(-10_000_000, @loan.reload.balance)
+    post "#{@base}/redo", headers: turbo
+    assert_equal(-10_020_000, @loan.reload.balance)
+    assert_equal 0, @cat.reload.month_categories.sum(:activity)
   end
 
   test "closed loan is refused" do
