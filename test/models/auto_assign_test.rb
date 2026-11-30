@@ -256,4 +256,69 @@ class AutoAssignTest < ActiveSupport::TestCase
     large = count_queries { AutoAssign.underfunded_total(@budget, month: @month, grid: grid) }
     assert_equal small, large, "queries grew from #{small} to #{large} with ten more categories"
   end
+
+  # Credit card payment underfunding. [reference] card balance -15 with its
+  # payment category at 0: Underfunded counted the 15 and funded it last, once
+  # Ready to Assign was enough (310 with 285 needed elsewhere). The partial
+  # amount is [engineering].
+  def owe_on_card(amount)
+    @card ||= @budget.accounts.create!(name: "Visa", type: "creditCard", balance: 0)
+    # Spending on an unfunded category: the card owes it and the payment category stays at 0.
+    uncategorized = @budget.transactions.create!(account: @card, date: @month, amount: -amount, category: nil)
+    uncategorized.apply_amounts!(1)
+    @card.reload
+  end
+
+  def card_category = @budget.categories.find_by!(payment_account_id: @card.id)
+
+  test "[reference] a card owing 15 with its payment category at 0 is funded last, after the targets" do
+    owe_on_card(15_000)
+    assert_equal(-15_000, @card.balance)
+    assert_equal [ 0, 0 ], figures(card_category)
+    ready_to(310_000)
+    lines = plan("underfunded").lines
+    assert_equal "Visa", lines.last.category.name
+    assert_equal 15_000, lines.last.delta
+    assert_equal 200_000, plan("underfunded").needed
+    assert_equal 200_000, AutoAssign.underfunded_total(@budget, month: @month)
+    # The plan header reads the same total from the grid it already built.
+    assert_equal 200_000, AutoAssign.underfunded_total(@budget, month: @month, grid: PlanGrid.build(@budget, show_hidden: true, month: @month).first)
+    apply("underfunded")
+    assert_equal [ 15_000, 15_000 ], figures(card_category)
+    assert_equal [], plan("underfunded").lines
+  end
+
+  test "[reference] with money for only the overspend and targets the card is not listed" do
+    owe_on_card(15_000)
+    assert_equal [ "Rent", "Dining", "Groceries", "Transport" ], plan("underfunded").lines.map { |l| l.category.name }
+    assert_equal 200_000, plan("underfunded").needed
+  end
+
+  test "[engineering] the card is funded partly when only some money is left after the other categories" do
+    owe_on_card(15_000)
+    ready_to(190_000)
+    last = plan("underfunded").lines.last
+    assert_equal [ "Visa", 5_000, true ], [ last.category.name, last.delta, last.partial ]
+  end
+
+  test "[engineering] a payment category that already holds what the card owes is not listed" do
+    owe_on_card(15_000)
+    ready_to(500_000)
+    MonthAssignment.set!(budget: @budget, category: card_category, month: @month, amount: 15_000, user: @user)
+    assert_not_includes plan("underfunded").lines.map { |l| l.category.name }, "Visa"
+    assert_equal 185_000, plan("underfunded").needed
+  end
+
+  test "[engineering] a card with no balance owed or a closed card adds nothing, and the resets leave the card alone" do
+    @card = @budget.accounts.create!(name: "Visa", type: "creditCard", balance: 0)
+    ready_to(500_000)
+    assert_equal 185_000, plan("underfunded").needed
+    owe_on_card(15_000)
+    @card.update!(closed: true)
+    assert_equal 185_000, plan("underfunded").needed
+    @card.update!(closed: false)
+    apply("underfunded")
+    assert_not_includes deltas("reset_available").keys, "Visa"
+    assert_not_includes deltas("reset_assigned").keys, "Visa"
+  end
 end
