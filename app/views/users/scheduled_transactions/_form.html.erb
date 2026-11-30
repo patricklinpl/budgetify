@@ -12,6 +12,7 @@
 <% end %>
 <%= form_with url: url, method: (scheduled ? :patch : :post), scope: :scheduled_transaction, class: "plan-settings__form",
       data: { controller: "form submit", action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update turbo:submit-end->submit#end" } do %>
+  <% if scheduled %><%= hidden_field_tag :expected_date, scheduled.date_next.iso8601, id: nil %><% end %>
   <div class="field">
     <label class="field__label" for="scheduled_transaction_date">Date</label>
     <input class="field__input" type="date" id="scheduled_transaction_date" name="scheduled_transaction[date]" value="<%= @form[:date] %>" required aria-describedby="scheduled_transaction_date_hint">
