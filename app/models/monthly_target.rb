@@ -27,6 +27,45 @@ class MonthlyTarget
     [ category.goal_target.to_i - assigned(category, month), 0 ].max
   end
 
+  # Weekly set-aside (NEED, cadence 2) and a one-time amount by a date (NEED or
+  # TBD with a target date). Built only for Auto-Assign's Underfunded; the
+  # target page and the grid bars still treat them as another kind of target.
+  def self.weekly?(category)
+    category.goal_type == "NEED" && category.goal_cadence == 2 && category.goal_target_date.nil? && category.goal_target.to_i.positive?
+  end
+
+  def self.dated?(category)
+    %w[NEED TBD].include?(category.goal_type) && category.goal_cadence.to_i.zero? && category.goal_target_date.present? && category.goal_target.to_i.positive?
+  end
+
+  def self.auto_assignable?(category)
+    monthly?(category) || weekly?(category) || dated?(category)
+  end
+
+  # What Underfunded adds for this category's target this month.
+  # [reference] Monthly: target minus Assigned. Weekly (observed, nothing
+  # assigned): one week's amount, e.g. 10 a week needs 10 and 120 needs 120.
+  # Dated (observed, 200 by Dec 1 viewed in November, nothing assigned): 100,
+  # the target split over the months from this one through the target month.
+  # [engineering] With something already assigned this month, the need is the
+  # same amount minus Assigned, never below 0 (not observed).
+  def self.auto_need(category, month)
+    return remaining(category, month) if monthly?(category)
+
+    per_month = if weekly?(category)
+      category.goal_target.to_i
+    elsif dated?(category)
+      date = category.goal_target_date
+      months = (date.year * 12 + date.month) - (month.year * 12 + month.month) + 1
+      return 0 if months < 1
+
+      (category.goal_target.to_i / months.to_f).ceil
+    else
+      return 0
+    end
+    [ per_month - assigned(category, month), 0 ].max
+  end
+
   def self.set!(category, amount, month:)
     raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !monthly?(category)
