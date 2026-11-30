@@ -4,9 +4,10 @@
 # [engineering] Assigned, Activity and Available are the sums of every category
 # row in the grid, hidden categories included (the caller passes the grid built
 # with show_hidden: true, so neither a chip filter nor the hidden toggle changes
-# them), and Left
-# Over is the remainder, so the four always add up. Ready to Assign is the same
-# figure the API reports for the month.
+# them), and Left Over is the remainder, so the four always add up. With an
+# active custom view (`view_category_ids`) those four and Underfunded are summed
+# over the view's categories only; see build. Ready to Assign is the same
+# figure the API reports for the month and never changes with a view.
 #
 # Cost to Be Me (this file's `targets`): [reference] the reference panel lists
 # the month's targets total under that heading. [engineering] Only the one
