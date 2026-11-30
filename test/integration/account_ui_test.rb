@@ -19,6 +19,8 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     assert_select "select#account_type option[value=lineOfCredit]"
     assert_select "select#account_type option[disabled]", text: /Mortgage \(not available yet\)/
     assert_select "select#account_type option[value=autoLoan]", text: "Auto Loan"
+    assert_select "#account_balance_hint", text: /Exception: for an Auto Loan, enter a positive amount owed/
+    assert_select "fieldset.plan-settings__loan .field__hint", text: /positive amount you owe.*not negative/
     assert_select ".app-shell-sidebar a[href=?]", "#{@base}/accounts/new"
   end
 
