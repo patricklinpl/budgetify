@@ -116,4 +116,24 @@ class AutoAssignIntegrationTest < ActionDispatch::IntegrationTest
     post users_budget_auto_assign_path(budget.public_id), params: { kind: "underfunded", digest: "x" }
     assert_response :not_found
   end
+
+  test "[reference] a card owing 15 shows in the Underfunded amount, is listed last under Credit Card Payments once there is money, and is funded" do
+    card = @budget.accounts.create!(name: "Visa", type: "creditCard", balance: 0)
+    @budget.transactions.create!(account: card, date: @month, amount: -15_000, category: nil).apply_amounts!(1)
+    inflow = @budget.categories.find_by!(internal: true, name: "Inflow: Ready to Assign")
+    @budget.transactions.create!(account: @account, date: @month, amount: 400_000 - rta, category: inflow).apply_amounts!(1)
+
+    get users_budget_path(@budget.public_id)
+    assert_select ".shell-panel-row", text: /Underfunded\s*\$185\.00/
+
+    get path("underfunded")
+    assert_select "p", text: /3 categories will be fully funded/
+    assert_select "td", text: /Credit Card Payments: Visa/
+    assert_select "td", text: "+$15.00"
+    digest = css_select("input[name=digest]").first["value"]
+
+    post users_budget_auto_assign_path(@budget.public_id), params: { kind: "underfunded", digest: digest }
+    assert_redirected_to users_budget_path(@budget.public_id)
+    assert_equal 15_000, assigned(@budget.categories.find_by!(payment_account_id: card.id))
+  end
 end
