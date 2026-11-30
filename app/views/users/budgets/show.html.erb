@@ -46,6 +46,7 @@
           <div class="field">
             <label class="field__label" for="saved_view_name">View Name</label>
             <input class="field__input" id="saved_view_name" name="saved_view[name]" required maxlength="<%= SavedView::MAX_NAME_LENGTH %>">
+            <% if @active_view %><input type="hidden" name="return_view" value="<%= @active_view.public_id %>"><% end %>
           </div>
           <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
             <% categories = group.categories.not_deleted.where(internal: false).order(:id) %>
