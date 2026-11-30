@@ -99,7 +99,7 @@ module Users
     # dated today and advances the schedule, in one commit with its Undo step
     # (ScheduledEntry). What the audit did not ground is refused, not guessed.
     def enter_now
-      ScheduledEntry.new(@budget, history: undo_history).enter_now!(@scheduled)
+      ScheduledEntry.new(@budget, history: undo_history).enter_now!(@scheduled, expected: params[:expected_date])
       announce_undo_notice
       redirect_to register_path, notice: "Entered the scheduled transaction."
     rescue ScheduledEntry::Unsupported => error
