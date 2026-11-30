@@ -25,8 +25,20 @@
 # [engineering] What was not observed is left out or refused, not guessed:
 # - Targets: only the monthly set-aside target is built (MonthlyTarget). A
 #   category with any other kind of target is not funded and is counted in the
-#   preview. Card payment categories are not funded by Underfunded (their
-#   underfunded amount is not computed here) and are not touched by either reset.
+#   preview. Card payment categories are not touched by either reset.
+#
+# [reference] Credit card payment underfunding, observed in the reference test
+# plan (card balance -15 with its payment category at Available 0): the
+# Underfunded total included the 15 (285 for the categories + 15 = 300), and the
+# preview funded the card payment category (listed under "Credit Card Payments")
+# by 15 once Ready to Assign reached 310. At Ready to Assign 90 and 200 the card
+# was not listed: the money ran out first, so the card payment is funded after
+# the overspent categories and the targets, not before them.
+# [engineering] The card's need is what is owed on it minus its payment
+# category's Available, never below 0 (the same shortfall the grid shows as
+# underfunded). Only open credit accounts with a visible payment category count.
+# A card only part covered is funded partly, like any other category; the
+# partial amount was not observed.
 # - A category that is both overspent and has a monthly target needs the larger
 #   of the two amounts (the observed Rent case: target 50 above overspend 15).
 # - Order: overspent categories first, then monthly targets, each in plan order
@@ -56,7 +68,7 @@ class AutoAssign
     skipped = 0
     lines = case kind
     when "underfunded"
-      needs = underfunded_needs(rows, month)
+      needs = underfunded_needs(rows, month) + payment_needs(budget, month)
       needed = needs.sum { |row, amount| amount }
       skipped = rows.count { |row| MonthlyTarget.any?(row[:category]) && !MonthlyTarget.monthly?(row[:category]) }
       fund(needs, ready)
@@ -75,7 +87,8 @@ class AutoAssign
   # category again; the same rows are left out as in rows_for.
   def self.underfunded_total(budget, month: Date.current.beginning_of_month, grid: nil)
     rows = grid ? rows_from_grid(grid) : rows_for(budget, month)
-    underfunded_needs(rows, month).sum { |row, amount| amount }
+    payment = grid ? payment_needs_from_grid(grid) : payment_needs(budget, month)
+    (underfunded_needs(rows, month) + payment).sum { |row, amount| amount }
   end
 
   def self.rows_from_grid(grid)
@@ -85,11 +98,45 @@ class AutoAssign
     end
   end
 
+  def self.payment_needs_from_grid(grid)
+    grid.reject { |entry| entry[:group].hidden || entry[:group].internal }.flat_map do |entry|
+      entry[:rows].select { |r| r[:category].payment_account_id && !r[:category].hidden && !r[:category].internal }.filter_map do |r|
+        need = card_shortfall(r[:category], r[:available].to_i)
+        next unless need.positive?
+
+        [ { category: r[:category], group_name: entry[:group].name, assigned: r[:assigned].to_i, available: r[:available].to_i }, need ]
+      end
+    end
+  end
+
+  # Visible card payment categories that are short, in plan order, as the same
+  # [row, amount] pairs as the other needs.
+  def self.payment_needs(budget, month)
+    groups = budget.category_groups.not_deleted.where(internal: false, hidden: false).order(:id)
+    groups.flat_map do |group|
+      group.categories.not_deleted.where(internal: false, hidden: false).where.not(payment_account_id: nil).order(:id).filter_map do |category|
+        data = CategorySerializer.as_json(category, month: month)
+        need = card_shortfall(category, data[:balance].to_i)
+        next unless need.positive?
+
+        [ { category: category, group_name: group.name, assigned: data[:budgeted].to_i, available: data[:balance].to_i }, need ]
+      end
+    end
+  end
+
+  # What is owed on the card minus what its payment category holds.
+  def self.card_shortfall(category, available)
+    account = category.payment_account
+    return 0 if account.nil? || account.deleted || account.closed || !Account::CREDIT_TYPES.include?(account.type)
+
+    [ -account.balance.to_i - available, 0 ].max
+  end
+
   def self.apply!(budget:, kind:, user:, expected_digest:, history: nil, month: Date.current.beginning_of_month)
     raise Refused, STALE if expected_digest.to_s.empty?
 
     budget.transaction do
-      ids = rows_for(budget, month).map { |row| row[:category].id }
+      ids = rows_for(budget, month).map { |row| row[:category].id } + payment_needs(budget, month).map { |row, _| row[:category].id }
       Category.where(id: ids).order(:id).lock.to_a
       plan = build(budget, kind, month: month)
       raise Refused, STALE unless ActiveSupport::SecurityUtils.secure_compare(plan.digest, expected_digest.to_s)
@@ -146,5 +193,5 @@ class AutoAssign
     cats = lines.each_with_object({}) { |l, all| all.merge!(UndoSnapshot.reset_image(l.category, month)["cat"]) }
     { "month" => month.iso8601, "cat" => cats }
   end
-  private_class_method :rows_from_grid, :rows_for, :underfunded_needs, :fund, :line, :images
+  private_class_method :rows_from_grid, :rows_for, :underfunded_needs, :payment_needs_from_grid, :payment_needs, :card_shortfall, :fund, :line, :images
 end
