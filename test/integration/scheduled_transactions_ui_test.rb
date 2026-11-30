@@ -336,7 +336,7 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_not_equal original.id, duplicate.id
     assert_equal base, [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
 
-    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, duplicate.public_id), headers: TURBO
+    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, duplicate.public_id), params: { expected_date: duplicate.date_next.iso8601 }, headers: TURBO
     assert_equal ScheduledTransaction.next_twice_a_month(dec20), duplicate.reload.date_next
     assert_equal dec20, original.reload.date_next
     assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
@@ -364,7 +364,7 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal feb15, scheduled.reload.date_next
     assert_equal 0, @account.reload.balance
 
-    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id), headers: TURBO
+    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
     assert_equal Date.new(year, 2, 28), scheduled.reload.date_next
     assert_equal(-10_000, @account.reload.balance)
 
