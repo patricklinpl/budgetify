@@ -28,11 +28,11 @@
     <div class="field">
       <label class="field__label" for="account_balance">Current balance</label>
       <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance_hint">
-      <span class="field__hint" id="account_balance_hint">Use a negative number for debt, for example -50.25. Recorded today as a Starting Balance.</span>
+      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for an Auto Loan, enter a positive amount owed. Recorded today as a Starting Balance.</span>
     </div>
     <fieldset class="plan-settings__loan">
       <legend class="field__label">Loan details (Auto Loan only)</legend>
-      <p class="field__hint">For an Auto Loan, enter the balance above as the amount you owe, for example 10000. It is stored as debt and leaves Ready to Assign alone.</p>
+      <p class="field__hint">For an Auto Loan, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
       <div class="field">
         <label class="field__label" for="account_rate">Interest rate (%)</label>
         <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off">
