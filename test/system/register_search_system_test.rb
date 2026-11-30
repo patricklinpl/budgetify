@@ -41,7 +41,7 @@ class RegisterSearchSystemTest < ApplicationSystemTestCase
     field = find_field("Search payee")
     field.send_keys("Recurrence")
     assert_equal "Recurrence", field.value
-    click_button "Search"
+    settled_click_button_until "Search"
     assert_current_path(/q=Recurrence/)
     assert_equal [ "Recurrence A", "Recurrence B" ], payees
     click_link "This month"

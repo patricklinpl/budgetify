@@ -21,7 +21,7 @@ class FileImportDialogSystemTest < ApplicationSystemTestCase
     assert_selector "dialog#file-import-dialog[open]"
     assert_field "Choose File"
     assert_button "Preview"
-    click_button "Close"
+    settled_click_button_until("Close") { page.has_no_selector?("dialog#file-import-dialog[open]", wait: 0) }
     assert_no_selector "dialog#file-import-dialog[open]"
     assert_equal "File Import", page.evaluate_script("document.activeElement.textContent.trim()")
   end
