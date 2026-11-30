@@ -2,21 +2,19 @@
 # cash account and uncleared otherwise [reference: YNAB support doc
 # "Scheduled Transactions: A Guide" - entered scheduled transactions are
 # uncleared, except cash accounts, which are auto-cleared]. Scope is what the audit
-# observed (SCHED-01, SCHED-BOUNDARY-01/02, [reference T]): a twiceAMonth
-# schedule. Entering creates ONE uncleared transaction dated the day of entry,
+# observed (SCHED-01, SCHED-BOUNDARY-01/02, [reference T]): a repeating
+# schedule (twiceAMonth vectors; the other frequencies step the anchored cadence). Entering creates ONE uncleared transaction dated the day of entry,
 # with the schedule's signed amount, payee, category and memo, and advances
 # the retained schedule to its next date. Both changes, and the Undo step that
 # reverses them together, commit or roll back as one.
 #
 # Not grounded by the audit, so refused rather than guessed ([engineering]
-# refusals, not reference behavior): other frequencies' next date, "never"
+# refusals, not reference behavior): "never"
 # schedules, split schedules, a transfer schedule's pair, a schedule that is
 # due today or past due (the T vectors are future-dated only), and automatic
 # entry (SCHED-04, [P/U]).
 class ScheduledEntry
   class Unsupported < StandardError; end
-
-  FREQUENCY = "twiceAMonth".freeze
 
   def initialize(plan, history: nil)
     @plan = plan
@@ -39,7 +37,7 @@ class ScheduledEntry
       before_sched = sched_image(scheduled)
       writer = TransactionWriter.new(@plan)
       transaction = writer.persist_new!(writer.build(attributes(scheduled, on)))
-      scheduled.update!(date_next: ScheduledTransaction.next_twice_a_month(scheduled.date_next))
+      scheduled.update!(date_next: scheduled.next_date_after_entry)
       record!(transaction, scheduled, before_sched)
       transaction
     end
@@ -53,7 +51,7 @@ class ScheduledEntry
   private
     def check_supported!(scheduled, on)
       raise Unsupported, "That scheduled transaction is not in this plan." unless scheduled.budget_id == @plan.id && !scheduled.deleted
-      raise Unsupported, "Only twice-a-month schedules can be entered yet." unless scheduled.frequency == FREQUENCY
+      raise Unsupported, "A schedule that never repeats cannot be entered yet." if scheduled.frequency == "never"
       raise Unsupported, "Split scheduled transactions cannot be entered yet." if scheduled.scheduled_sub_transactions.not_deleted.exists?
       raise Unsupported, "Transfer schedules cannot be entered yet." if scheduled.transfer_account_id
       raise Unsupported, "Only schedules dated after today can be entered yet." unless scheduled.date_next > on
