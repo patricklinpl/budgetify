@@ -10,7 +10,7 @@ module Users
       if view.persisted?
         redirect_to users_budget_path(@budget.public_id, view: view.public_id), notice: "View \"#{view.name}\" saved."
       else
-        redirect_to users_budget_path(@budget.public_id), alert: view.errors.full_messages.to_sentence
+        redirect_to users_budget_path(@budget.public_id, return_params), alert: view.errors.full_messages.to_sentence
       end
     end
 
@@ -21,7 +21,7 @@ module Users
       if view.errors.empty?
         redirect_to users_budget_path(@budget.public_id, view: view.public_id), notice: "View \"#{view.name}\" updated."
       else
-        redirect_to users_budget_path(@budget.public_id), alert: view.errors.full_messages.to_sentence
+        redirect_to users_budget_path(@budget.public_id, return_params), alert: view.errors.full_messages.to_sentence
       end
     end
 
@@ -34,6 +34,13 @@ module Users
     end
 
     private
+      # A failed save goes back to the view that was open, so the grid does not
+      # silently widen to every category. Only a view of this plan is honoured.
+      def return_params
+        id = params[:return_view].to_s
+        id.present? && @budget.saved_views.exists?(public_id: id) ? { view: id } : {}
+      end
+
       def set_budget
         @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])
       end
