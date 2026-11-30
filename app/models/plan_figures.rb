@@ -37,10 +37,16 @@
 # Average Assigned and Average Spent come from AutoAssignHistory, over the same
 # non-hidden categories. The other rows stay unbuilt.
 class PlanFigures
-  def self.build(budget, grid, month: Date.current.beginning_of_month)
-    assigned = grid.sum { |group| group[:assigned] }
-    activity = grid.sum { |group| group[:activity] }
-    available = grid.sum { |group| group[:available] }
+  # `view_category_ids` (an active custom view) scopes the figures that come from
+  # the grid: Assigned, Activity, Available, Left Over and Underfunded.
+  # [reference] YNAB: under a custom view Underfunded read $110 against $300 for
+  # the whole plan, and Activity and Available changed with the view; the target
+  # totals and Ready to Assign did not. The other rows stay whole-plan, unobserved.
+  def self.build(budget, grid, month: Date.current.beginning_of_month, view_category_ids: nil)
+    scoped = view_category_ids ? PlanGrid.restrict_to(grid, view_category_ids).first : grid
+    assigned = scoped.sum { |group| group[:assigned] }
+    activity = scoped.sum { |group| group[:activity] }
+    available = scoped.sum { |group| group[:available] }
     categories = grid.flat_map { |group| group[:rows].map { |row| row[:category] } }
     ids = categories.map(&:id)
     shown = grid.reject { |group| group[:group].hidden }.flat_map { |group| group[:rows].map { |row| row[:category] } }.reject(&:hidden)
@@ -55,7 +61,7 @@ class PlanFigures
       spent_last_month: -shown.sum { |category| CategorySerializer.as_json(category, month: month.prev_month).fetch(:activity) },
       average_assigned: averages[:assigned],
       average_spent: averages[:spent],
-      underfunded: AutoAssign.underfunded_total(budget, month: month, grid: grid),
+      underfunded: AutoAssign.underfunded_total(budget, month: month, grid: scoped),
       assigned_future: MonthCategory.where(category_id: ids).where("month > ?", month).sum(:budgeted),
       targets: grid.sum { |group| group[:rows].sum { |row| MonthlyTarget.monthly?(row[:category]) ? row[:category].goal_target.to_i : 0 } }
     }
