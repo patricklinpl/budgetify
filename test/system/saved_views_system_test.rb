@@ -102,6 +102,32 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     assert_equal 0, @plan.saved_views.count
     assert_rows %w[Groceries Rent]
     assert_equal 2, @plan.categories.not_deleted.where(name: %w[Groceries Rent]).count
-    assert_no_button "Manage Views"
+    # [reference] YNAB keeps Manage Views open after a delete.
+    assert_selector "dialog#dlg-manage-views[open]"
+    assert_no_selector "[data-view-row]"
+    assert_selector "[data-built-in-view]", count: 4
+  end
+
+  test "Manage Views lists the built-in views even with no custom view, with no edit or delete" do
+    visit users_budget_path(@plan.public_id)
+    wait_for_dialog_controller
+    assert_no_button "Edit View"
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") do
+      assert_equal [ "Underfunded", "Overfunded", "Money Available", "Snoozed" ], all("[data-built-in-view]").map(&:text)
+      assert_no_text "Overspent"
+      assert_no_selector "summary"
+    end
+  end
+
+  test "the toolbar Edit View button opens the active view's editor" do
+    view = @plan.saved_views.create!(name: "Food")
+    view.saved_view_categories.create!(category: @plan.categories.find_by!(name: "Groceries"))
+    visit users_budget_path(@plan.public_id, view: view.public_id)
+    wait_for_dialog_controller
+    click_button "Edit View"
+    within("dialog#dlg-manage-views") do
+      assert_selector "details[open] input[name='saved_view[name]'][value='Food']"
+    end
   end
 end

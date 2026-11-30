@@ -11,13 +11,22 @@ export default class extends Controller {
 
   // Marks the controller as live so tests (and failure logs) can tell a
   // click before JS connected from a click that was ignored afterwards.
-  connect() { this.element.dataset.dialogReady = "true" }
+  connect() {
+    this.element.dataset.dialogReady = "true"
+    // A server redirect can ask for a dialog to be open on arrival (Manage Views after a delete).
+    const id = this.element.dataset.dialogOpenOnLoad
+    const dialog = id && document.getElementById(id)
+    if (dialog && !dialog.open) dialog.showModal()
+  }
 
   open(event) {
     const dialog = document.getElementById(event.currentTarget.dataset.dialogId)
     if (!dialog) return
     dialog.returnFocusTo = event.currentTarget
     dialog.showModal()
+    // data-open-panel: unfold a <details> panel inside the dialog (the toolbar Edit View shortcut).
+    const panelSelector = event.currentTarget.dataset.openPanel
+    if (panelSelector) dialog.querySelector(panelSelector)?.setAttribute("open", "")
     const first = dialog.querySelector("[autofocus], input, select, textarea, button:not([data-dialog-close])")
     if (first) first.focus()
   }
