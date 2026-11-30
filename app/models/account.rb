@@ -71,8 +71,8 @@ class Account < ApplicationRecord
   # Records a loan Interest, Fee or Credit (#66 LOAN-03). [reference, observed
   # 2026-11-30] each moves only the loan balance: no category, no Ready to
   # Assign. `amount` is a positive milliunit figure; the kind sets the sign.
-  # A repeat of the same request_id returns the first row and writes nothing.
-  def record_loan_activity!(kind:, amount:, date:, memo: nil, request_id: nil)
+  # `history` is the browser's UndoHistory. A repeat of the same request_id returns the first row and writes nothing.
+  def record_loan_activity!(kind:, amount:, date:, memo: nil, request_id: nil, history: nil)
     raise Blocked, "Interest, fees and credits can only be recorded on a loan." unless loan?
     sign = LOAN_ACTIVITY.fetch(kind) { raise Blocked, "Choose interest, a fee or a credit." }
     raise Blocked, "Enter an amount above zero." unless amount.positive?
@@ -84,10 +84,10 @@ class Account < ApplicationRecord
       existing = request_id && transactions.find_by(loan_request_id: request_id)
       next existing if existing
 
-      entry = budget.transactions.create!(account: self, date: date, amount: sign * amount,
+      entry = budget.transactions.new(account: self, date: date, amount: sign * amount,
         cleared: "cleared", approved: true, memo: memo.presence, loan_kind: kind, loan_request_id: request_id)
-      entry.apply_amounts!(+1)
-      entry
+      # Through the writer so the step is recorded for Undo and Redo.
+      TransactionWriter.new(budget, history: history).persist_new!(entry)
     end
   end
 
