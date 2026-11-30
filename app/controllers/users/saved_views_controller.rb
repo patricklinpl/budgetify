@@ -30,7 +30,8 @@ module Users
     def destroy
       view = @budget.saved_views.find_by!(public_id: params[:id])
       view.destroy!
-      redirect_to users_budget_path(@budget.public_id), notice: "View \"#{view.name}\" deleted."
+      # [reference] YNAB keeps Manage Views open after a delete.
+      redirect_to users_budget_path(@budget.public_id, manage_views: 1), notice: "View \"#{view.name}\" deleted."
     end
 
     private
