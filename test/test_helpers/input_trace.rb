@@ -11,7 +11,7 @@ require "fileutils"
 # after the test body and after FailureReport has read the page, so nothing here
 # runs between a test step and its assertion. It writes only the filtered events
 # (name, category, phase, time, thread and a few allowlisted args) to
-# <INPUT_TRACE_DIR>/<position>-<test>.<failed|control>.jsonl for: every failed test,
+# <INPUT_TRACE_DIR>/[<INPUT_TRACE_TAG>-]<position>-<test>.<failed|control>.jsonl for: every failed test,
 # and the first passing test of each class (the control). Other tests are traced
 # but nothing is kept. Synthetic test data only. A failure here is only warned.
 #
@@ -108,18 +108,36 @@ module InputTrace
     end
   end
 
+  # Returns the path, or nil when nothing was written. Nothing is dropped silently:
+  # a file cut at MAX_BYTES ends with a {"truncated":true,...} line and a warning, and a
+  # trace skipped because the directory (shared by every process of the run, measured
+  # on disk) is over MAX_TOTAL_BYTES is recorded in dropped.txt and warned.
   def write(position, test_id, kind, events)
     FileUtils.mkdir_p(dir)
-    return nil if Dir.glob(File.join(dir, "**", "*.jsonl")).sum { |f| File.size(f) } > MAX_TOTAL_BYTES
+    tag = ENV["INPUT_TRACE_TAG"].to_s.gsub(/[^A-Za-z0-9]+/, "_")
+    name = "#{tag.empty? ? '' : "#{tag}-"}#{position}-#{test_id.gsub(/[^A-Za-z0-9]+/, '_')[0, 80]}.#{kind}"
+    used = Dir.glob(File.join(dir, "*.jsonl")).sum { |f| File.size(f) }
+    if used > MAX_TOTAL_BYTES
+      File.open(File.join(dir, "dropped.txt"), "a") { |f| f.puts "#{name} kind=#{kind} events=#{events.size} reason=total_cap used=#{used}" }
+      warn "INPUT_TRACE dropped=#{name} reason=total_cap"
+      return nil
+    end
 
-    path = File.join(dir, "#{position}-#{test_id.gsub(/[^A-Za-z0-9]+/, '_')[0, 80]}.#{kind}.jsonl")
+    path = File.join(dir, "#{name}.jsonl")
+    lines = filter(events)
     bytes = 0
+    kept = 0
     File.open(path, "w") do |f|
-      filter(events).each do |line|
+      lines.each do |line|
         s = JSON.generate(line)
         break if (bytes += s.bytesize + 1) > MAX_BYTES
 
         f.puts s
+        kept += 1
+      end
+      if kept < lines.size
+        f.puts JSON.generate(truncated: true, kept_events: kept, filtered_events: lines.size, all_events: events.size)
+        warn "INPUT_TRACE truncated=#{name} kept=#{kept} of=#{lines.size}"
       end
     end
     path
