@@ -75,7 +75,7 @@
             <div class="budget-views__manage" data-view-row="<%= saved_view.public_id %>">
               <strong><%= saved_view.name %></strong>
               <details class="budget-views__panel">
-                <summary>Edit View</summary>
+                <summary aria-label="Edit view <%= saved_view.name %>">Edit View</summary>
                 <%= form_with url: users_budget_saved_view_path(@budget.public_id, saved_view.public_id), scope: :saved_view, method: :patch do |form| %>
                   <div class="field">
                     <label class="field__label" for="saved_view_name_<%= saved_view.public_id %>">View Name</label>
@@ -91,14 +91,15 @@
                       <% end %>
                     </fieldset>
                   <% end %>
-                  <button type="submit" class="btn btn--primary">Save</button>
+                  <% if @active_view %><input type="hidden" name="return_view" value="<%= @active_view.public_id %>"><% end %>
+                  <button type="submit" class="btn btn--primary" aria-label="Save view <%= saved_view.name %>">Save</button>
                 <% end %>
               </details>
               <details class="budget-views__panel">
-                <summary>Delete</summary>
+                <summary aria-label="Delete view <%= saved_view.name %>">Delete</summary>
                 <p>Delete the <%= saved_view.name %> view? Categories and amounts are not deleted.</p>
                 <button type="button" class="btn btn--secondary" data-action="dialog#collapse">Cancel</button>
-                <%= button_to "Delete", users_budget_saved_view_path(@budget.public_id, saved_view.public_id), method: :delete, class: "btn btn--primary", form: { class: "budget-views__inline" } %>
+                <%= button_to "Delete", users_budget_saved_view_path(@budget.public_id, saved_view.public_id), method: :delete, class: "btn btn--primary", form: { class: "budget-views__inline" }, "aria-label": "Confirm delete of view #{saved_view.name}" %>
               </details>
             </div>
           <% end %>
