@@ -183,14 +183,14 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
   end
 
   test "unsupported schedules are refused with an alert and nothing changes" do
-    monthly = create_schedule!(frequency: "monthly")
+    never = create_schedule!(frequency: "never")
     transfer_account = @budget.accounts.create!(name: "Savings", type: "savings")
     transfer = create_schedule!(transfer_account: transfer_account, category: nil)
     split = create_schedule!
     split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
     past = create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
 
-    [ monthly, transfer, split, past ].each do |scheduled|
+    [ never, transfer, split, past ].each do |scheduled|
       date_next = scheduled.date_next
       assert_no_difference -> { Transaction.count } do
         post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
@@ -205,7 +205,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
 
   test "the Enter Now button shows only for rows the engine can enter" do
     enterable = create_schedule!
-    create_schedule!(frequency: "monthly")
+    create_schedule!(frequency: "never")
     create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
     transfer_account = @budget.accounts.create!(name: "Savings", type: "savings")
     create_schedule!(transfer_account: transfer_account, category: nil)
