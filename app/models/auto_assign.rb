@@ -23,9 +23,9 @@
 #   out hidden categories.
 #
 # [engineering] What was not observed is left out or refused, not guessed:
-# - Targets: only the monthly set-aside target is built (MonthlyTarget). A
-#   category with any other kind of target is not funded and is counted in the
-#   preview. Card payment categories are not touched by either reset.
+# - Targets: monthly, weekly and dated set-aside targets are funded (see
+#   MonthlyTarget.auto_need). A category with any other kind of target is not
+#   funded and is counted in the preview. Card payment categories are not touched by either reset.
 #
 # [reference] Credit card payment underfunding, observed in the reference test
 # plan (card balance -15 with its payment category at Available 0): the
@@ -41,7 +41,7 @@
 # partial amount was not observed.
 # - A category that is both overspent and has a monthly target needs the larger
 #   of the two amounts (the observed Rent case: target 50 above overspend 15).
-# - Order: overspent categories first, then monthly targets, each in plan order
+# - Order: overspent categories first, then monthly and weekly targets, then dated ones, each in plan order
 #   (group, then category, as the grid shows them), until Ready to Assign is gone.
 # - Selecting categories first is not built; this is the whole plan, not
 #   including hidden categories or categories in hidden groups.
@@ -70,7 +70,7 @@ class AutoAssign
     when "underfunded"
       needs = underfunded_needs(rows, month) + payment_needs(budget, month)
       needed = needs.sum { |row, amount| amount }
-      skipped = rows.count { |row| MonthlyTarget.any?(row[:category]) && !MonthlyTarget.monthly?(row[:category]) }
+      skipped = rows.count { |row| MonthlyTarget.any?(row[:category]) && !MonthlyTarget.auto_assignable?(row[:category]) }
       fund(needs, ready)
     when "reset_available"
       rows.reject { |row| row[:available].zero? }.map { |row| line(row, -row[:available]) }
@@ -167,8 +167,11 @@ class AutoAssign
   # assign, each in plan order. An overspent category with a monthly target
   # needs the larger of the overspend and the target remainder.
   def self.underfunded_needs(rows, month)
-    over = rows.select { |row| row[:available].negative? }.map { |row| [ row, [ -row[:available], MonthlyTarget.remaining(row[:category], month) ].max ] }
-    targets = rows.reject { |row| row[:available].negative? }.map { |row| [ row, MonthlyTarget.remaining(row[:category], month) ] }.select { |_, amount| amount.positive? }
+    over = rows.select { |row| row[:available].negative? }.map { |row| [ row, [ -row[:available], MonthlyTarget.auto_need(row[:category], month) ].max ] }
+    targets = rows.reject { |row| row[:available].negative? }.map { |row| [ row, MonthlyTarget.auto_need(row[:category], month) ] }.select { |_, amount| amount.positive? }
+    # [reference] The weekly Groceries and Transportation were funded before the
+    # dated Utilities although Utilities comes first in the plan, so dated targets go last.
+    targets = targets.partition { |row, _| !MonthlyTarget.dated?(row[:category]) }.flatten(1)
     over + targets
   end
 
