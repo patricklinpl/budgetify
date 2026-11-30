@@ -104,12 +104,12 @@ class AutoAssignTest < ActiveSupport::TestCase
   end
 
   test "[engineering] other target kinds and hidden categories are left out, and other target kinds are counted" do
-    weekly = @rent.category_group.categories.create!(budget: @budget, name: "Weekly")
-    weekly.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: 40_000)
+    weekly = @rent.category_group.categories.create!(budget: @budget, name: "Yearly")
+    weekly.update!(goal_type: "NEED", goal_cadence: 13, goal_cadence_frequency: 1, goal_target: 40_000)
     hidden = @rent.category_group.categories.create!(budget: @budget, name: "Hidden one", hidden: true)
     MonthlyTarget.set!(hidden, 70_000, month: @month)
     names = plan("underfunded").lines.map { |l| l.category.name }
-    assert_not_includes names, "Weekly"
+    assert_not_includes names, "Yearly"
     assert_not_includes names, "Hidden one"
     assert_equal 1, plan("underfunded").skipped
     assert_equal 185_000, plan("underfunded").needed
@@ -229,7 +229,7 @@ class AutoAssignTest < ActiveSupport::TestCase
   end
 
   test "[engineering] an overspent category with a non-monthly target needs only its overspend and the target is counted as skipped" do
-    @dining.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: 90_000)
+    @dining.update!(goal_type: "NEED", goal_cadence: 13, goal_cadence_frequency: 1, goal_target: 90_000)
     plan = AutoAssign.build(@budget, "underfunded", month: @month)
     line = plan.lines.find { |l| l.category == @dining }
     assert_equal 5_000, line.delta
@@ -320,5 +320,89 @@ class AutoAssignTest < ActiveSupport::TestCase
     apply("underfunded")
     assert_not_includes deltas("reset_available").keys, "Visa"
     assert_not_includes deltas("reset_assigned").keys, "Visa"
+  end
+
+  # Weekly and dated targets. [reference] Observed in the reference test plan
+  # (nothing assigned): weekly 10 and 120 needed 10 and 120; 200 by next month
+  # needed 100 this month and was funded after the weekly ones.
+  def add_dated(name, amount, date)
+    cat = @rent.category_group.categories.create!(budget: @budget, name: name)
+    cat.update!(goal_type: "NEED", goal_target: amount, goal_target_date: date, goal_creation_month: @month)
+    cat
+  end
+
+  test "[reference] a weekly target needs one week's amount, the same as the monthly fixture's 10 and 120" do
+    @groceries.update!(goal_cadence: 2)
+    @transport.update!(goal_cadence: 2)
+    assert_equal({ "Rent" => 50_000, "Dining" => 5_000, "Groceries" => 10_000, "Transport" => 25_000 }, deltas("underfunded"))
+    ready_to(500_000)
+    assert_equal 185_000, plan("underfunded").needed
+  end
+
+  test "[reference] a dated target needs the target split over the months through the target month, funded after the others" do
+    add_dated("Utilities", 200_000, @month.next_month)
+    ready_to(300_000)
+    lines = plan("underfunded").lines
+    assert_equal [ "Rent", "Dining", "Groceries", "Transport", "Utilities" ], lines.map { |l| l.category.name }
+    assert_equal 285_000, plan("underfunded").needed
+    assert_equal 100_000, lines.last.delta
+    ready_to(200_000)
+    last = plan("underfunded").lines.last
+    assert_equal [ "Utilities", 15_000, true ], [ last.category.name, last.delta, last.partial ]
+  end
+
+  test "[engineering] a dated target due this month needs the whole target, a later date splits it, a past date needs nothing" do
+    util = add_dated("Utilities", 90_000, @month)
+    assert_equal 90_000, MonthlyTarget.auto_need(util, @month)
+    util.update!(goal_target_date: @month.next_month.next_month)
+    assert_equal 30_000, MonthlyTarget.auto_need(util, @month)
+    util.update!(goal_target_date: @month.prev_month)
+    assert_equal 0, MonthlyTarget.auto_need(util, @month)
+  end
+
+  test "[engineering] weekly and dated needs fall by what is already assigned and never go below 0" do
+    @groceries.update!(goal_cadence: 2)
+    util = add_dated("Utilities", 200_000, @month.next_month)
+    MonthAssignment.set!(budget: @budget, category: @groceries, month: @month, amount: 4_000, user: @user)
+    MonthAssignment.set!(budget: @budget, category: util, month: @month, amount: 30_000, user: @user)
+    assert_equal 6_000, MonthlyTarget.auto_need(@groceries.reload, @month)
+    assert_equal 70_000, MonthlyTarget.auto_need(util.reload, @month)
+    MonthAssignment.set!(budget: @budget, category: @groceries, month: @month, amount: 50_000, user: @user)
+    assert_equal 0, MonthlyTarget.auto_need(@groceries.reload, @month)
+  end
+
+  test "[engineering] weekly and dated targets are not counted as skipped, but a yearly one is" do
+    @groceries.update!(goal_cadence: 2)
+    add_dated("Utilities", 200_000, @month.next_month)
+    assert_equal 0, plan("underfunded").skipped
+    @transport.update!(goal_cadence: 13)
+    assert_equal 1, plan("underfunded").skipped
+  end
+
+  test "[engineering] two cards are each funded last in plan order, and each only up to what it owes" do
+    owe_on_card(15_000)
+    first = @card
+    @card = nil
+    @card = @budget.accounts.create!(name: "Amex", type: "creditCard", balance: 0)
+    owe_on_card(8_000)
+    second = @card
+    ready_to(500_000)
+    lines = plan("underfunded").lines
+    assert_equal [ "Rent", "Dining", "Groceries", "Transport", "Visa", "Amex" ], lines.map { |l| l.category.name }
+    assert_equal [ 15_000, 8_000 ], lines.last(2).map(&:delta)
+    assert_equal 208_000, plan("underfunded").needed
+    apply("underfunded")
+    assert_equal [ 15_000, 15_000 ], figures(@budget.categories.find_by!(payment_account_id: first.id))
+    assert_equal [ 8_000, 8_000 ], figures(@budget.categories.find_by!(payment_account_id: second.id))
+    assert_equal [], plan("underfunded").lines
+  end
+
+  test "[engineering] with two cards and little money the second card is funded partly after the first is full" do
+    owe_on_card(15_000)
+    @card = @budget.accounts.create!(name: "Amex", type: "creditCard", balance: 0)
+    owe_on_card(8_000)
+    ready_to(205_000)
+    last = plan("underfunded").lines.last(2)
+    assert_equal [ [ "Visa", 15_000, false ], [ "Amex", 5_000, true ] ], last.map { |l| [ l.category.name, l.delta, l.partial ] }
   end
 end
