@@ -123,6 +123,48 @@ class SettledClickTest < ApplicationSystemTestCase
     assert_raises(ArgumentError) { settled_click_link "Hash link" }
   end
 
+  test "settled_click_button_until retries once when a submit button's first click has no effect, and not when it does" do
+    visit users_sign_in_path
+    page.execute_script(<<~JS)
+      document.body.insertAdjacentHTML("beforeend", '<button type="button" id="probe-button">Probe button</button>');
+      window.__buttonClicks = 0;
+      document.getElementById("probe-button").addEventListener("click", () => {
+        window.__buttonClicks++;
+        if (window.__buttonClicks > 1) location.hash = "sent"; // the first click is lost
+      });
+    JS
+
+    settled_click_button_until "Probe button"
+    assert_equal 2, page.evaluate_script("window.__buttonClicks")
+
+    # A button whose first click has an effect is not repeated.
+    page.execute_script(<<~JS)
+      window.__buttonClicks = 0;
+      document.getElementById("probe-button").addEventListener("click", () => { location.hash = "again"; });
+    JS
+    settled_click_button_until "Probe button"
+    assert_equal 1, page.evaluate_script("window.__buttonClicks")
+  end
+
+  test "settled_click_button_until with a block uses the block as the outcome and raises when the retry also has none" do
+    visit users_sign_in_path
+    page.execute_script(<<~JS)
+      document.body.insertAdjacentHTML("beforeend", '<button type="button" id="block-button">Block button</button>');
+      window.__blockClicks = 0;
+      document.getElementById("block-button").addEventListener("click", () => {
+        window.__blockClicks++;
+        if (window.__blockClicks > 1) document.body.setAttribute("data-done", "1");
+      });
+    JS
+    settled_click_button_until("Block button") { page.has_selector?("body[data-done]", wait: 0) }
+    assert_equal 2, page.evaluate_script("window.__blockClicks")
+
+    page.execute_script("document.body.removeAttribute('data-done'); window.__blockClicks = -100;")
+    error = assert_raises(RuntimeError) { settled_click_button_until("Block button") { page.has_selector?("body[data-done]", wait: 0) } }
+    assert_match(/button click had no effect after retry: Block button/, error.message)
+    assert_equal(-98, page.evaluate_script("window.__blockClicks"))
+  end
+
   test "click_took_effect? treats a driver error as no effect" do
     stub_page = Object.new
     stub_page.define_singleton_method(:evaluate_script) { |*| raise Selenium::WebDriver::Error::UnknownError, "boom" }
