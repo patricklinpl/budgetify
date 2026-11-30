@@ -9,6 +9,10 @@ class SavedView < ApplicationRecord
   MAX_NAME_LENGTH = 50
   NAME_TAKEN = "is already used by another view".freeze
 
+  # The built-in views YNAB lists in Manage Views (All and Overspent are not in it).
+  # [engineering] They are fixed rows here, kept only so their position can be saved.
+  BUILT_INS = { "underfunded" => "Underfunded", "overfunded" => "Overfunded", "money_available" => "Money Available", "snoozed" => "Snoozed" }.freeze
+
   belongs_to :budget
   has_many :saved_view_categories, dependent: :destroy
   has_many :categories, through: :saved_view_categories
@@ -23,6 +27,33 @@ class SavedView < ApplicationRecord
   def self.selectable_categories(budget)
     budget.categories.not_deleted.where(internal: false)
       .joins(:category_group).merge(CategoryGroup.where(deleted: false, internal: false))
+  end
+
+  # Manage Views rows in the plan's saved order: [key, label, saved_view or nil].
+  # A key is a built-in slug or a custom view's public id. Keys that no longer
+  # exist are dropped; new ones go last (built-ins first by default, then custom
+  # views oldest first), so a plan that was never reordered shows the default.
+  def self.ordered_rows(budget, views = budget.saved_views.to_a)
+    by_key = BUILT_INS.map { |key, label| [ key, [ key, label, nil ] ] }.to_h
+    views.each { |view| by_key[view.public_id] = [ view.public_id, view.name, view ] }
+    saved = Array(budget.view_order).map(&:to_s).select { |key| by_key.key?(key) }.uniq
+    (saved + (by_key.keys - saved)).map { |key| by_key.fetch(key) }
+  end
+
+  # Moves one row up or down by one place and saves the whole order. An unknown
+  # key or direction changes nothing. Returns true when the order was written.
+  def self.move(budget, key:, direction:)
+    keys = ordered_rows(budget).map(&:first)
+    index = keys.index(key.to_s)
+    delta = { "up" => -1, "down" => 1 }[direction.to_s]
+    return false if index.nil? || delta.nil?
+
+    target = index + delta
+    return false unless target.between?(0, keys.size - 1)
+
+    keys[index], keys[target] = keys[target], keys[index]
+    budget.update!(view_order: keys)
+    true
   end
 
   # Creates the view and its category links together, or nothing. Returns the

@@ -25,6 +25,13 @@ module Users
       end
     end
 
+    # Moves a Manage Views row one place up or down (VIEW-05). The order is saved
+    # for the plan and Manage Views opens again on arrival.
+    def move
+      SavedView.move(@budget, key: params[:key], direction: params[:direction])
+      redirect_to users_budget_path(@budget.public_id, { manage_views: 1, view: (return_params[:view]) }.compact)
+    end
+
     # Deletes the view and its category links only (VIEW-03). Never a category, a
     # group or an amount.
     def destroy
