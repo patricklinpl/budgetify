@@ -486,4 +486,39 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert_equal savings, scheduled.reload.transfer_account
   end
+
+  # SCHED-04 [reference, observed 2026-11-29]: editing a Monthly schedule to
+  # Nov 25 (five days back) posted one uncleared transaction dated Nov 25 and
+  # moved the schedule to Dec 25. Only that shape is allowed; the rest keeps
+  # the future-date rule.
+  test "SCHED-04 editing a schedule to a past date enters that one occurrence dated that day and advances one step" do
+    scheduled = create_schedule!(frequency: "monthly")
+    past = Date.current - 5
+    assert_difference -> { Transaction.count }, 1 do
+      patch sched_path(scheduled), params: valid_params(date: past.iso8601, frequency: "monthly"), headers: TURBO
+    end
+    assert_redirected_to register_path
+    scheduled.reload
+    assert_equal [ past, past.advance(months: 1) ], [ scheduled.date_first, scheduled.date_next ]
+    entered = @account.transactions.order(:created_at).last
+    assert_equal [ past, -10_000, "uncleared" ], [ entered.date, entered.amount, entered.cleared ]
+    assert_equal [ 0, -10_000, -10_000 ], [ @account.reload.cleared_balance, @account.uncleared_balance, @account.balance ]
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal 0, @account.reload.balance
+    assert_equal [ @date, @date ], [ scheduled.reload.date_first, scheduled.date_next ]
+  end
+
+  test "SCHED-04 a past date is still refused where the observed shape does not hold" do
+    @budget.accounts.create!(name: "Savings", type: "savings")
+    scheduled = create_schedule!(frequency: "monthly")
+    [ [ "never", Date.current - 5 ], [ "daily", Date.current - 5 ], [ "monthly", Date.current ], [ "monthly", Date.current - 5, "To/From Savings" ] ].each do |frequency, date, payee|
+      assert_no_difference -> { Transaction.count } do
+        patch sched_path(scheduled), params: valid_params(date: date.iso8601, frequency: frequency, payee: payee || "Landlord"), headers: TURBO
+      end
+      assert_response :unprocessable_entity
+      assert_equal @date, scheduled.reload.date_next
+    end
+    assert_equal 0, @account.reload.balance
+  end
 end
