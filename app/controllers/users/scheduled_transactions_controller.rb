@@ -73,10 +73,15 @@ module Users
         return
       end
       before = sched_image(@scheduled)
+      past = @date < Date.current
       ScheduledTransaction.transaction do
         return render_form(:edit) unless assign_and_save(@scheduled)
 
-        record_step(:edit_scheduled, before, sched_image(@scheduled.reload))
+        if past
+          ScheduledEntry.new(@budget, history: undo_history).enter_past_dated!(@scheduled, before)
+        else
+          record_step(:edit_scheduled, before, sched_image(@scheduled.reload))
+        end
       end
       announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction saved."
@@ -158,6 +163,19 @@ module Users
 
       # Field-level errors stay in @field_errors by key; the returned list is
       # for everything else. Nothing is saved while either has an entry.
+      # SCHED-04 [reference, observed 2026-11-29]: editing a schedule to a past
+      # date enters that occurrence at once. Only the observed shape is allowed:
+      # an edit (not a new schedule), a plain repeating schedule, a date before
+      # today whose next step lands after today. Everything else keeps the
+      # future-date rule.
+      def enterable_past_date?(form, date)
+        return false unless @scheduled&.persisted? && date < Date.current
+        return false if form[:payee].to_s.downcase.start_with?(TRANSFER_PREFIX.downcase)
+
+        following = ScheduledTransaction.step_after(form[:frequency], date, date) if ScheduledTransaction::FREQUENCIES.include?(form[:frequency])
+        following.present? && following > Date.current
+      end
+
       def validate(form)
         @field_errors = {}
         errors = []
@@ -172,7 +190,7 @@ module Users
           end
           if @date.nil?
             errors << "The date is not valid; use ISO format (e.g. 2016-12-01)."
-          elsif @date <= Date.current || @date > Date.current.advance(years: 5)
+          elsif @date > Date.current.advance(years: 5) || (@date <= Date.current && !enterable_past_date?(form, @date))
             errors << "The date must be in the future and no more than five years ahead."
           end
         end
@@ -225,7 +243,7 @@ module Users
             scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_by!(name: @form[:payee], budget: @budget) : nil
             scheduled.category = @form[:category_id].present? ? category_options.find { |category| category.public_id == @form[:category_id] } : nil
           end
-          scheduled.recompute_date_next!
+          @date < Date.current ? scheduled.date_next = scheduled.date_first : scheduled.recompute_date_next!
           unless scheduled.save
             @errors = [ scheduled.errors.full_messages.to_sentence ]
             raise ActiveRecord::Rollback
