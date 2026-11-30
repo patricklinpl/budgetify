@@ -114,7 +114,7 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     assert_no_button "Edit View"
     click_button "Manage Views"
     within("dialog#dlg-manage-views") do
-      assert_equal [ "Underfunded", "Overfunded", "Money Available", "Snoozed" ], all("[data-built-in-view]").map(&:text)
+      assert_equal [ "Underfunded", "Overfunded", "Money Available", "Snoozed" ], all("[data-built-in-view]").map { |n| n["data-built-in-view"] }
       assert_no_text "Overspent"
       assert_no_selector "summary"
     end
@@ -129,5 +129,24 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     within("dialog#dlg-manage-views") do
       assert_selector "details[open] input[name='saved_view[name]'][value='Food']"
     end
+  end
+
+  test "Manage Views: Move up reorders a built-in row, Manage Views reopens, and the order survives a reload and shapes the chips" do
+    visit users_budget_path(@plan.public_id)
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") { click_button "Move up", match: :first }
+    keys = -> { all("dialog#dlg-manage-views[open] [data-view-key]").map { |n| n["data-view-key"] } }
+    # The first row has no Move up, so the first Move up button belongs to the second row.
+    wait_for_keys = lambda do |expected|
+      page.document.synchronize { raise Capybara::ExpectationNotMet, keys.call.inspect unless keys.call == expected }
+    end
+    wait_for_keys.call(%w[overfunded underfunded money_available snoozed])
+    page.save_screenshot("/tmp/views_reorder.png") if ENV["SAVE_PROOF"]
+    visit users_budget_path(@plan.public_id)
+    assert_equal %w[Overfunded Underfunded], all("ul[aria-label=Filters] .shell-chip", minimum: 6).map(&:text).values_at(2, 3)
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    wait_for_keys.call(%w[overfunded underfunded money_available snoozed])
   end
 end
