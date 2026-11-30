@@ -14,22 +14,33 @@ module Users
     TYPE_OPTIONS = [
       [ "Checking", "checking" ], [ "Savings", "savings" ], [ "Cash", "cash" ],
       [ "Credit Card", "creditCard" ], [ "Line of Credit", "lineOfCredit" ],
-      [ "Asset (tracking)", "otherAsset" ], [ "Liability (tracking)", "otherLiability" ]
+      [ "Asset (tracking)", "otherAsset" ], [ "Liability (tracking)", "otherLiability" ],
+      [ "Auto Loan", "autoLoan" ]
     ].freeze
-    UNAVAILABLE_TYPES = [ "Mortgage", "Auto Loan", "Student Loan", "Personal Loan", "Medical Debt", "Other Debt" ].freeze
+    UNAVAILABLE_TYPES = [ "Mortgage", "Student Loan", "Personal Loan", "Medical Debt", "Other Debt" ].freeze
+    RATE_PATTERN = /\A\d{1,3}(\.\d{1,3})?\z/
+    PAIR_CHOICES = %w[none existing new].freeze
 
     def new
-      @form = { name: "", type: "", balance: "" }
+      @form = blank_form
       @errors = []
     end
 
     def create
       attrs = account_params
-      @form = { name: attrs[:name].to_s.strip, type: attrs[:type].to_s, balance: attrs[:balance].to_s.strip }
+      @form = blank_form.merge(attrs.to_h.symbolize_keys.transform_values { |v| v.to_s.strip }.slice(*blank_form.keys))
       @errors = validate_new(@form)
       return render(:new, status: :unprocessable_entity) if @errors.any?
 
-      account = Account.open!(budget: @budget, attributes: { "name" => @form[:name], "type" => @form[:type], "balance" => to_milliunits(@form[:balance]) })
+      account = nil
+      Account.transaction do
+        attributes = { "name" => @form[:name], "type" => @form[:type], "balance" => to_milliunits(@form[:balance]) }
+        if loan_type?(@form[:type])
+          attributes["balance"] = -attributes["balance"]
+          attributes.merge!(loan_attributes)
+        end
+        account = Account.open!(budget: @budget, attributes: attributes)
+      end
       redirect_to users_budget_path(@budget.public_id, account: account.public_id), notice: "Account added."
     rescue ActiveRecord::RecordInvalid => e
       @errors = [ e.record.errors.full_messages.to_sentence ]
@@ -105,23 +116,66 @@ module Users
 
       def account_params
         raw = params[:account]
-        raw.is_a?(ActionController::Parameters) ? raw.permit(:name, :type, :balance) : ActionController::Parameters.new.permit
+        raw.is_a?(ActionController::Parameters) ? raw.permit(:name, :type, :balance, :rate, :payment, :pair, :pair_category, :pair_name, :pair_group) : ActionController::Parameters.new.permit
+      end
+
+      def blank_form
+        { name: "", type: "", balance: "", rate: "", payment: "", pair: "none", pair_category: "", pair_name: "", pair_group: "" }
+      end
+
+      def loan_type?(type)
+        Account::LOAN_TYPES.include?(type)
       end
 
       def validate_new(form)
         errors = []
         errors << name_error unless PlanLifecycle.clean_name(form[:name])
-        errors << "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type])
+        errors << "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type]) || loan_type?(form[:type])
         errors << "Enter the current balance as a number such as 1000.00 or -50.25." unless form[:balance].match?(BALANCE_PATTERN)
+        errors.concat(validate_loan(form)) if loan_type?(form[:type]) && errors.none? { |e| e.include?("balance") }
         errors
       end
 
-      def name_error
-        "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters."
+      def validate_loan(form)
+        errors = []
+        errors << "Enter the loan balance as the amount you owe, not a negative number." if form[:balance].start_with?("-")
+        errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
+        errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+        errors << "Choose how to pair a category." unless PAIR_CHOICES.include?(form[:pair])
+        case form[:pair]
+        when "existing"
+          errors << "Choose a category to pair, or skip pairing." unless paired_category(form)
+        when "new"
+          errors << "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(form[:pair_name])
+          errors << "Choose a category group for the new category." unless pair_group(form)
+        end
+        errors
+      end
+
+      def paired_category(form)
+        @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).find_by(public_id: form[:pair_category])
+      end
+
+      def pair_group(form)
+        @budget.category_groups.not_deleted.where(internal: false).find_by(public_id: form[:pair_group])
+      end
+
+      # The new category is created inside the same transaction as the loan, so
+      # a failed setup leaves neither behind.
+      def loan_attributes
+        category = case @form[:pair]
+        when "existing" then paired_category(@form)
+        when "new" then @budget.categories.create!(category_group: pair_group(@form), name: PlanLifecycle.clean_name(@form[:pair_name]))
+        end
+        { "interest_rate" => BigDecimal(@form[:rate]), "minimum_payment" => to_milliunits(@form[:payment]), "paired_category_id" => category&.id }
       end
 
       def to_milliunits(text)
         (BigDecimal(text) * 1000).to_i
+      end
+
+      def name_error
+        "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters."
       end
   end
 end

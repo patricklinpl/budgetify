@@ -13,8 +13,15 @@ class Account < ApplicationRecord
   # carries as category debt instead of reducing next month's Ready to
   # Assign (spec: AccountType).
   CREDIT_TYPES = %w[creditCard lineOfCredit].freeze
+  # Loan types the web form can set up (#66 LOAN-01). Only Auto Loan has an
+  # observed setup so far; the other loan types stay unavailable.
+  LOAN_TYPES = %w[autoLoan].freeze
 
   belongs_to :budget
+  # The optional plan category a loan is paired with (#66 LOAN-01). Setup and
+  # a later category delete leave the pairing as plain data: nothing is
+  # assigned or moved by pairing.
+  belongs_to :paired_category, class_name: "Category", optional: true
   has_many :transactions, dependent: :destroy
   has_one :transfer_payee, -> { where(deleted: false) }, class_name: "Payee",
     foreign_key: :transfer_account_id, inverse_of: :transfer_account, dependent: :destroy
@@ -32,6 +39,8 @@ class Account < ApplicationRecord
   after_update :sync_payment_category_name, if: -> { credit? && saved_change_to_name? }
 
   validates :name, presence: true
+  validates :interest_rate, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }, allow_nil: true
+  validates :minimum_payment, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
   # Account POST records starting funds in the ledger atomically. Model
   # fixtures/imports can still create raw accounts without inventing
@@ -41,7 +50,9 @@ class Account < ApplicationRecord
       amount = attributes.fetch("balance")
       account = budget.accounts.create!(
         name: attributes["name"], type: attributes["type"],
-        on_budget: !%w[otherAsset otherLiability].include?(attributes["type"])
+        on_budget: !(%w[otherAsset otherLiability] + LOAN_TYPES).include?(attributes["type"]),
+        interest_rate: attributes["interest_rate"], minimum_payment: attributes["minimum_payment"],
+        paired_category_id: attributes["paired_category_id"]
       )
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", "starting balance").first ||
         budget.payees.create!(name: "Starting Balance")
@@ -62,6 +73,10 @@ class Account < ApplicationRecord
   # Tracking (off-budget) accounts are the only ones with a tested
   # adjustment/close reference (TRACK-01, TRACK-02). On-budget behavior
   # for these actions is untested, so it is refused rather than guessed.
+  def loan?
+    LOAN_TYPES.include?(type)
+  end
+
   def tracking?
     !on_budget?
   end
