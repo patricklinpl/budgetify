@@ -48,6 +48,23 @@ class ScheduledEntry
     raise
   end
 
+  # Saving an edit that moves a schedule to a past date enters that one
+  # occurrence at once, dated the schedule date, and advances one step
+  # [reference, observed 2026-11-29: a Monthly schedule edited to Nov 25 posted
+  # one uncleared transaction dated Nov 25 and moved to Dec 25]. Only called
+  # for a schedule whose single step lands after `on`; one Undo step.
+  def enter_past_dated!(scheduled, before_sched, on: Date.current)
+    due = scheduled.date_next
+    following = scheduled.next_date_after_entry
+    raise Unsupported, "That date is too far in the past to enter yet." if due >= on || following.nil? || following <= on
+
+    writer = TransactionWriter.new(@plan)
+    transaction = writer.persist_new!(writer.build(attributes(scheduled, due)))
+    scheduled.update!(date_next: following)
+    record!(transaction, scheduled, before_sched)
+    transaction
+  end
+
   private
     def check_supported!(scheduled, on)
       raise Unsupported, "That scheduled transaction is not in this plan." unless scheduled.budget_id == @plan.id && !scheduled.deleted
