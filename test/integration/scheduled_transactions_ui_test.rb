@@ -495,7 +495,7 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     scheduled = create_schedule!(frequency: "monthly")
     past = Date.current - 5
     assert_difference -> { Transaction.count }, 1 do
-      patch sched_path(scheduled), params: valid_params(date: past.iso8601, frequency: "monthly"), headers: TURBO
+      patch sched_path(scheduled), params: valid_params(date: past.iso8601, frequency: "monthly").merge(expected_date: @date.iso8601), headers: TURBO
     end
     assert_redirected_to register_path
     scheduled.reload
@@ -509,12 +509,54 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal [ @date, @date ], [ scheduled.reload.date_first, scheduled.date_next ]
   end
 
+  test "SCHED-04 a replayed identical past-date PATCH posts nothing the second time" do
+    scheduled = create_schedule!(frequency: "monthly")
+    params = valid_params(date: (Date.current - 5).iso8601, frequency: "monthly").merge(expected_date: @date.iso8601)
+    patch sched_path(scheduled), params: params, headers: TURBO
+    assert_redirected_to register_path
+    assert_no_difference [ -> { Transaction.count }, -> { @account.reload.balance }, -> { scheduled.reload.date_next } ] do
+      patch sched_path(scheduled), params: params, headers: TURBO
+    end
+    assert_redirected_to register_path
+    assert_match(/already entered or has changed/, flash[:alert])
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal 0, @account.reload.balance
+    assert_equal [ @date, @date ], [ scheduled.reload.date_first, scheduled.date_next ]
+  end
+
+  test "SCHED-04 a past-date PATCH without the loaded date is refused" do
+    scheduled = create_schedule!(frequency: "monthly")
+    assert_no_difference -> { Transaction.count } do
+      patch sched_path(scheduled), params: valid_params(date: (Date.current - 5).iso8601, frequency: "monthly"), headers: TURBO
+    end
+    assert_equal @date, scheduled.reload.date_next
+  end
+
+  test "SCHED-04 creating a schedule with a past date is refused and posts nothing" do
+    assert_no_difference [ -> { ScheduledTransaction.count }, -> { Transaction.count } ] do
+      post collection_path, params: valid_params(date: (Date.current - 5).iso8601, frequency: "monthly"), headers: TURBO
+    end
+    assert_response :unprocessable_entity
+  end
+
+  test "SCHED-04 redo re-applies the past-date entry after an undo" do
+    scheduled = create_schedule!(frequency: "monthly")
+    past = Date.current - 5
+    patch sched_path(scheduled), params: valid_params(date: past.iso8601, frequency: "monthly").merge(expected_date: @date.iso8601), headers: TURBO
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal 0, @account.reload.balance
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_equal(-10_000, @account.reload.balance)
+    assert_equal [ past, past.advance(months: 1) ], [ scheduled.reload.date_first, scheduled.date_next ]
+    assert_equal 1, @account.transactions.where(date: past).count
+  end
+
   test "SCHED-04 a past date is still refused where the observed shape does not hold" do
     @budget.accounts.create!(name: "Savings", type: "savings")
     scheduled = create_schedule!(frequency: "monthly")
     [ [ "never", Date.current - 5 ], [ "daily", Date.current - 5 ], [ "monthly", Date.current ], [ "monthly", Date.current - 5, "To/From Savings" ] ].each do |frequency, date, payee|
       assert_no_difference -> { Transaction.count } do
-        patch sched_path(scheduled), params: valid_params(date: date.iso8601, frequency: frequency, payee: payee || "Landlord"), headers: TURBO
+        patch sched_path(scheduled), params: valid_params(date: date.iso8601, frequency: frequency, payee: payee || "Landlord").merge(expected_date: @date.iso8601), headers: TURBO
       end
       assert_response :unprocessable_entity
       assert_equal @date, scheduled.reload.date_next
