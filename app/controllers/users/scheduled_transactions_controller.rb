@@ -72,9 +72,18 @@ module Users
         redirect_to register_path, alert: "Split scheduled transactions can't be edited here."
         return
       end
-      before = sched_image(@scheduled)
       past = @date < Date.current
       ScheduledTransaction.transaction do
+        # Lock and re-judge on the database row. A past-date edit enters an
+        # occurrence, so a replayed identical PATCH (double submit, second tab)
+        # must find the date the form was loaded with no longer current and
+        # change nothing: one request, one occurrence, one balance effect.
+        @scheduled.lock!
+        if past && params[:expected_date].to_s != @scheduled.date_next.iso8601
+          redirect_to register_path, alert: "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
+          return
+        end
+        before = sched_image(@scheduled)
         return render_form(:edit) unless assign_and_save(@scheduled)
 
         if past
