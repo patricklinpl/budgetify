@@ -580,6 +580,22 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     raise "link click had no effect after retry: #{name}" unless click_took_effect?
   end
 
+  # Buttons, only when the click has an outcome the test can observe. Without a
+  # block the outcome is a navigation or Turbo body swap (a submit or a link-like
+  # button), checked like a link click. With a block the outcome is whatever the
+  # block returns (for example a dialog closing). The click is repeated only
+  # when that outcome has NOT happened within CLICK_EFFECT_WAIT, so a submit that
+  # already went through is never sent twice; if the retry also has no effect the
+  # click raises. A button with no observable outcome keeps settled_click_button.
+  def settled_click_button_until(locator, name: locator, **options, &effect)
+    mark_document_for_click_effect unless effect
+    settled_click(:button, locator, name: name, **options)
+    return if click_took_effect?(&effect)
+
+    settled_click(:button, locator, name: "#{name} (retry: first click had no effect)", **options)
+    raise "button click had no effect after retry: #{name}" unless click_took_effect?(&effect)
+  end
+
   def assert_navigation_link!(locator, **options)
     href = find(:link, locator, **options).evaluate_script("this.getAttribute('href')")
     raise ArgumentError, "settled_click_link is for navigation links; #{locator.inspect} has href #{href.inspect}" if href.blank? || href == "#"
@@ -587,18 +603,19 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
   # A marker on <body> goes away with a Turbo body swap and with a full load,
   # so its absence (or a changed URL) is the observable effect of a link click.
-  # The marker is set again before the retry so the second check is fresh.
+  # The marker is set once, before the first click: a body swap or URL change
+  # stays visible to the check after the retry too.
   def mark_document_for_click_effect
     page.execute_script("document.body.setAttribute('data-click-mark', location.href)")
   end
 
   # A driver error while checking counts as no effect, so the retry or the
   # raise runs; the poll keeps trying until the deadline.
-  def click_took_effect?
+  def click_took_effect?(&effect)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CLICK_EFFECT_WAIT
     loop do
       begin
-        return true if page.evaluate_script("document.body.getAttribute('data-click-mark') !== location.href")
+        return true if effect ? effect.call : page.evaluate_script("document.body.getAttribute('data-click-mark') !== location.href")
       rescue Selenium::WebDriver::Error::WebDriverError
         nil
       end
