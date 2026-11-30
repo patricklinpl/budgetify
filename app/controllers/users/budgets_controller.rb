@@ -83,6 +83,8 @@ module Users
         @show_hidden = params[:hidden] == "1"
         @grid, @hidden_count = PlanGrid.build(@budget, show_hidden: @show_hidden)
         @saved_views = @budget.saved_views.to_a
+        @view_rows = SavedView.ordered_rows(@budget, @saved_views)
+        @saved_views = @view_rows.filter_map(&:third)
         @active_view = @budget.saved_views.find_by!(public_id: params[:view]) if params[:view].present?
         @plan_summary = PlanFigures.build(@budget, PlanGrid.build(@budget, show_hidden: true).first,
           view_category_ids: @active_view&.saved_view_categories&.pluck(:category_id))
