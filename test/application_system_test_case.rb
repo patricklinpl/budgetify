@@ -461,7 +461,14 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
         rect: [r.x, r.y, r.width, r.height].map(Math.round),
         center: [Math.round(cx), Math.round(cy)],
         top: top ? top.tagName + " '" + (top.textContent || "").trim().slice(0, 16) + "'" + (top === el || el.contains(top) ? " (same control)" : " (DIFFERENT element)") : "none",
-        connected: el.isConnected
+        connected: el.isConnected,
+        scroll: [Math.round(window.scrollX), Math.round(window.scrollY)],
+        inner: [window.innerWidth, window.innerHeight],
+        visual: window.visualViewport ? [Math.round(window.visualViewport.offsetLeft), Math.round(window.visualViewport.offsetTop), Math.round(window.visualViewport.width), Math.round(window.visualViewport.height), window.visualViewport.scale] : null,
+        dpr: window.devicePixelRatio,
+        hasFocus: document.hasFocus(),
+        visibility: document.visibilityState,
+        activeElement: document.activeElement ? document.activeElement.tagName : "none"
       });
     })(arguments[0])
   JS
@@ -576,8 +583,23 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     settled_click(:link, locator, name: name, **options)
     return if click_took_effect?
 
+    # Lost-click evidence: logged even when the retry works, so a passing run
+    # still leaves the data (control geometry, what sits at its center, viewport,
+    # focus, and the page's own input log) for the first lost click.
+    warn_lost_click(name, "first attempt")
     settled_click(:link, locator, name: "#{name} (retry: first click had no effect)", **options)
-    raise "link click had no effect after retry: #{name}" unless click_took_effect?
+    return if click_took_effect?
+
+    warn_lost_click(name, "after retry")
+    raise "link click had no effect after retry: #{name}\nClick trace: #{(@click_trace || []).to_json}"
+  end
+
+  # One CLICK_LOST line per lost click: what the page logged for input after the
+  # click was dispatched. Never raises and never clicks.
+  def warn_lost_click(name, stage)
+    warn "CLICK_LOST test=#{self.class}##{self.name} stage=#{stage} control=#{name} trace=#{(@click_trace || []).last(2).to_json} diagnostics=#{input_diagnostics(name)}"
+  rescue => e
+    warn "CLICK_LOST unavailable: #{e.class}"
   end
 
   # Buttons, only when the click has an outcome the test can observe. Without a
@@ -592,8 +614,12 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     settled_click(:button, locator, name: name, **options)
     return if click_took_effect?(&effect)
 
+    warn_lost_click(name, "first attempt")
     settled_click(:button, locator, name: "#{name} (retry: first click had no effect)", **options)
-    raise "button click had no effect after retry: #{name}" unless click_took_effect?(&effect)
+    return if click_took_effect?(&effect)
+
+    warn_lost_click(name, "after retry")
+    raise "button click had no effect after retry: #{name}\nClick trace: #{(@click_trace || []).to_json}"
   end
 
   def assert_navigation_link!(locator, **options)
