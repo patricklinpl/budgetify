@@ -66,6 +66,31 @@ class Account < ApplicationRecord
     end
   end
 
+  LOAN_ACTIVITY = { "fee" => -1, "credit" => 1, "interest" => -1 }.freeze
+
+  # Records a loan Interest, Fee or Credit (#66 LOAN-03). [reference, observed
+  # 2026-11-30] each moves only the loan balance: no category, no Ready to
+  # Assign. `amount` is a positive milliunit figure; the kind sets the sign.
+  # A repeat of the same request_id returns the first row and writes nothing.
+  def record_loan_activity!(kind:, amount:, date:, memo: nil, request_id: nil)
+    raise Blocked, "Interest, fees and credits can only be recorded on a loan." unless loan?
+    sign = LOAN_ACTIVITY.fetch(kind) { raise Blocked, "Choose interest, a fee or a credit." }
+    raise Blocked, "Enter an amount above zero." unless amount.positive?
+    raise Blocked, "The date cannot be in the future." if date > Date.current
+
+    transaction do
+      lock!
+      raise Blocked, "This account is closed. Reopen it before recording activity." if closed?
+      existing = request_id && transactions.find_by(loan_request_id: request_id)
+      next existing if existing
+
+      entry = budget.transactions.create!(account: self, date: date, amount: sign * amount,
+        cleared: "cleared", approved: true, memo: memo.presence, loan_kind: kind, loan_request_id: request_id)
+      entry.apply_amounts!(+1)
+      entry
+    end
+  end
+
   ADJUSTMENT_PAYEE_NAME = "Manual Balance Adjustment".freeze
 
   class Blocked < StandardError; end
