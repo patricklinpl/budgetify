@@ -85,6 +85,8 @@ module Users
         @plan_summary = PlanFigures.build(@budget, PlanGrid.build(@budget, show_hidden: true).first)
         @filter = PlanGrid::FILTERS.key?(params[:filter]) ? params[:filter] : "all"
         @saved_views = @budget.saved_views.to_a
+        @view_rows = SavedView.ordered_rows(@budget, @saved_views)
+        @saved_views = @view_rows.filter_map(&:third)
         @active_view = @budget.saved_views.find_by!(public_id: params[:view]) if params[:view].present?
         @view_hidden = 0
         @grid, @view_hidden = PlanGrid.restrict_to(@grid, @active_view.saved_view_categories.pluck(:category_id)) if @active_view
