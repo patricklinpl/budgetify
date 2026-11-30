@@ -501,4 +501,56 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     scoped = [ "Left Over from Last Month", "Assigned in", "Activity", "Available" ].map { |label| row.(label) }
     assert_equal [ "$0.00" ] * 4, scoped.map { |text| text[/-?\$[\d,.]+\z/] }
   end
+
+  def manage_keys = css_select("dialog#dlg-manage-views [data-view-key]").map { |n| n["data-view-key"] }
+
+  def move(key, direction) = patch(move_users_budget_saved_views_path(@budget.public_id), params: { key: key, direction: direction })
+
+  test "[reference] Manage Views order: built-ins then custom views by default, one-place moves are saved and reopen Manage Views" do
+    save_view(name: "Food", categories: [ @groceries ])
+    food = @budget.saved_views.find_by!(name: "Food")
+    get users_budget_path(@budget.public_id)
+    assert_equal %w[underfunded overfunded money_available snoozed] + [ food.public_id ], manage_keys
+    assert_select "dialog#dlg-manage-views [data-view-key=underfunded] button", text: "Move up", count: 0
+    assert_select "dialog#dlg-manage-views [data-view-key=?] button", food.public_id, text: "Move down", count: 0
+
+    move("snoozed", "up")
+    assert_redirected_to users_budget_path(@budget.public_id, manage_views: 1)
+    follow_redirect!
+    assert_equal %w[underfunded overfunded snoozed money_available] + [ food.public_id ], manage_keys
+    assert_equal %w[underfunded overfunded snoozed money_available], @budget.reload.view_order.first(4)
+
+    move(food.public_id, "up")
+    move(food.public_id, "up")
+    move(food.public_id, "up")
+    move(food.public_id, "up")
+    get users_budget_path(@budget.public_id)
+    assert_equal [ food.public_id, "underfunded", "overfunded", "snoozed", "money_available" ], manage_keys
+    assert_equal %w[Underfunded Overfunded Snoozed Money\ Available], css_select("ul[aria-label=Filters] .shell-chip").map { |n| n.text.strip }.drop(2)
+  end
+
+  test "an unknown key or direction, and a move past either end, change nothing; another user's plan is not reachable" do
+    before = @budget.reload.view_order
+    move("nope", "up")
+    move("snoozed", "sideways")
+    move("underfunded", "up")
+    move("snoozed", "down")
+    assert_equal before, @budget.reload.view_order
+    other = PlanLifecycle.create_plan(User.create!(email_address: "other-views@example.com", password: "password123"), name: "Other")
+    patch move_users_budget_saved_views_path(other.public_id), params: { key: "snoozed", direction: "up" }
+    assert_response :not_found
+    assert_equal [], other.reload.view_order
+  end
+
+  test "deleting a view drops it from the saved order and a new view goes last" do
+    save_view(name: "Food", categories: [ @groceries ])
+    food = @budget.saved_views.find_by!(name: "Food")
+    move(food.public_id, "up")
+    delete users_budget_saved_view_path(@budget.public_id, food.public_id)
+    get users_budget_path(@budget.public_id)
+    assert_equal %w[underfunded overfunded money_available snoozed], manage_keys
+    save_view(name: "Pair", categories: [ @rent, @dining ])
+    get users_budget_path(@budget.public_id)
+    assert_equal "Pair", @budget.saved_views.find_by!(public_id: manage_keys.last).name
+  end
 end
