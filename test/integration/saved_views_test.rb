@@ -404,10 +404,20 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_select "dialog#dlg-manage-views button", text: "Done"
   end
 
-  test "Manage Views is absent until there is a view" do
+  test "Manage Views is always offered and lists the built-in views, without edit or delete, until there is a custom view" do
     get users_budget_path(@budget.public_id)
-    assert_select "button", text: "Manage Views", count: 0
-    assert_select "dialog#dlg-manage-views", count: 0
+    assert_select "button", text: "Manage Views", count: 1
+    assert_select "dialog#dlg-manage-views [data-built-in-view]", count: 4
+    assert_select "dialog#dlg-manage-views [data-view-row]", count: 0
+    assert_select "dialog#dlg-manage-views summary", count: 0
+    assert_select "button", text: "Edit View", count: 0
+  end
+
+  test "an active custom view adds a toolbar Edit View button" do
+    save_view(name: "Food", categories: [ @groceries ])
+    food = @budget.saved_views.find_by!(name: "Food")
+    get users_budget_path(@budget.public_id, view: food.public_id)
+    assert_select "button[data-open-panel*=?]", food.public_id, text: "Edit View", count: 1
   end
 
   test "deleting a view removes the view and its links, restores the full grid, and never touches categories or amounts" do
@@ -417,8 +427,9 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     before = [ @budget.categories.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), @budget.category_groups.order(:id).map(&:attributes) ]
 
     delete users_budget_saved_view_path(@budget.public_id, food.public_id)
-    assert_redirected_to users_budget_path(@budget.public_id)
+    assert_redirected_to users_budget_path(@budget.public_id, manage_views: 1)
     follow_redirect!
+    assert_select "section[data-dialog-open-on-load=dlg-manage-views]", count: 1
     assert_select "[role=status]", text: /View "Food" deleted\./, count: 1
     assert_equal %w[Dining Groceries Rent], listed.sort
     assert_equal [ "Pair" ], @budget.saved_views.pluck(:name)
@@ -471,5 +482,23 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_select ".shell-panel-row", text: /Underfunded\s*\$20\.00/
     assert_equal whole_ready, css_select(".shell-pill-amount").first.text.strip
     assert_equal whole_targets, css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+  end
+
+  test "[reference] under a view Assigned, Activity, Available and Left Over are summed over the view's categories only" do
+    month = Date.current.beginning_of_month
+    MonthAssignment.set!(budget: @budget, category: @groceries, month: month.prev_month, amount: 10_000, user: @user)
+    account = @budget.accounts.create!(name: "Checking", type: "checking", balance: 0)
+    @budget.transactions.create!(account: account, date: month, amount: -5_000, category: @groceries).apply_amounts!(1)
+    save_view(name: "Rent only", categories: [ @rent ])
+    rent_only = @budget.saved_views.find_by!(name: "Rent only")
+    row = ->(label) { css_select(".shell-panel-row").find { |n| n.text.squish.start_with?(label) }.text.squish }
+
+    get users_budget_path(@budget.public_id)
+    whole = [ "Left Over from Last Month", "Assigned in", "Activity", "Available" ].map { |label| row.(label) }
+    assert_equal [ "$10.00", "$30.00", "-$5.00", "$35.00" ], whole.map { |text| text[/-?\$[\d,.]+\z/] }
+
+    get users_budget_path(@budget.public_id, view: rent_only.public_id)
+    scoped = [ "Left Over from Last Month", "Assigned in", "Activity", "Available" ].map { |label| row.(label) }
+    assert_equal [ "$0.00" ] * 4, scoped.map { |text| text[/-?\$[\d,.]+\z/] }
   end
 end
