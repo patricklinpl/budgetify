@@ -5,7 +5,7 @@ module Users
     layout "app_shell"
 
     before_action :set_budget
-    before_action :set_account, only: %i[edit update destroy close reopen adjust]
+    before_action :set_account, only: %i[edit update destroy close reopen adjust loan_activity]
 
     BALANCE_PATTERN = /\A-?\d{1,12}(\.\d{1,3})?\z/
 
@@ -90,6 +90,30 @@ module Users
 
       @account.adjust_balance!(to_milliunits(text))
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance adjusted."
+    rescue Account::Blocked => e
+      @form = { name: @account.name, note: @account.note.to_s }
+      @errors = [ e.message ]
+      render :edit, status: :unprocessable_entity
+    end
+
+    # Loan Interest, Fee or Credit (#66 LOAN-03). Balance-only records.
+    def loan_activity
+      raw = params[:activity].is_a?(ActionController::Parameters) ? params[:activity].permit(:kind, :amount, :date, :memo, :request_id) : ActionController::Parameters.new.permit
+      text = raw[:amount].to_s.strip
+      date = Date.iso8601(raw[:date].to_s) rescue nil
+      errors = []
+      errors << "Enter the amount as a number above zero, such as 20.00." unless text.match?(/\A\d{1,12}(\.\d{1,3})?\z/) && text.to_d.positive?
+      errors << "Enter a valid date." unless date
+      errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
+      if errors.any?
+        @form = { name: @account.name, note: @account.note.to_s }
+        @errors = errors
+        return render(:edit, status: :unprocessable_entity)
+      end
+
+      @account.record_loan_activity!(kind: raw[:kind].to_s, amount: to_milliunits(text), date: date,
+        memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
+      redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Loan #{raw[:kind]} recorded."
     rescue Account::Blocked => e
       @form = { name: @account.name, note: @account.note.to_s }
       @errors = [ e.message ]

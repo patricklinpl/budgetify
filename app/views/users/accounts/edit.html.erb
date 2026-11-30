@@ -24,6 +24,37 @@
     </div>
   <% end %>
 
+  <% if @account.loan? && !@account.closed %>
+    <section class="plan-settings__fresh" id="loan-activity">
+      <h2>Record interest, fee or credit</h2>
+      <p>Changes the loan balance only. It does not touch Ready to Assign or the paired category.</p>
+      <%= form_with url: loan_activity_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :activity, class: "plan-settings__form" do %>
+        <input type="hidden" name="activity[request_id]" value="<%= SecureRandom.uuid %>">
+        <div class="field">
+          <label class="field__label" for="activity_kind">Type</label>
+          <select class="field__input" id="activity_kind" name="activity[kind]">
+            <option value="interest">Interest</option>
+            <option value="fee">Fee or charge</option>
+            <option value="credit">Credit or refund</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="activity_amount">Amount</label>
+          <input class="field__input field__input--money" id="activity_amount" name="activity[amount]" inputmode="decimal" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="activity_date">Date</label>
+          <input class="field__input" id="activity_date" name="activity[date]" type="date" value="<%= Date.current.iso8601 %>" max="<%= Date.current.iso8601 %>" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="activity_memo">Memo</label>
+          <input class="field__input" id="activity_memo" name="activity[memo]" maxlength="200">
+        </div>
+        <button type="submit" class="btn btn--secondary">Record</button>
+      <% end %>
+    </section>
+  <% end %>
+
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
     <% if @account.tracking? && !@account.closed %>

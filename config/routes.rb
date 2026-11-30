@@ -59,6 +59,7 @@ Rails.application.routes.draw do
           post :close
           post :reopen
           post :adjust
+          post :loan_activity
         end
         resource :reconciliation, only: %i[show create]
         resource :import_preview, only: :create, path: "import/preview"
