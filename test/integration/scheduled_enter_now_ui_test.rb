@@ -58,7 +58,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
       travel_to Date.new(2026, 11, 23) do
         scheduled = create_schedule!(date_first: Date.parse(from), date_next: Date.parse(from))
         assert_difference -> { Transaction.count }, 1 do
-          post enter_path(scheduled), headers: TURBO
+          post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
         end
         assert_redirected_to register_path
         assert_equal Date.parse(to), scheduled.reload.date_next
@@ -73,7 +73,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     @account.update!(closed: true)
 
     assert_difference -> { Transaction.count }, 1 do
-      post enter_path(scheduled), headers: TURBO
+      post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
     end
     assert_redirected_to register_path
 
@@ -94,7 +94,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     assert_select "form[action=?]", enter_path(scheduled)
 
     assert_difference -> { Transaction.count }, 1 do
-      post enter_path(scheduled), headers: TURBO
+      post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
     end
     assert_redirected_to register_path
     follow_redirect!
@@ -120,7 +120,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
 
   test "Undo of Enter Now removes the posting and restores the schedule; Redo enters again" do
     scheduled = create_schedule!
-    post enter_path(scheduled), headers: TURBO
+    post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
     transaction = @budget.transactions.not_deleted.last
     advanced = scheduled.reload.date_next
 
@@ -144,7 +144,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     original = create_schedule!(date_first: dec20, date_next: dec20)
     duplicate = create_schedule!(date_first: dec20, date_next: dec20)
 
-    post enter_path(duplicate), headers: TURBO
+    post enter_path(duplicate), params: { expected_date: duplicate.date_next.iso8601 }, headers: TURBO
     assert_redirected_to register_path
     assert_equal ScheduledTransaction.next_twice_a_month(dec20), duplicate.reload.date_next
     assert_equal dec20, original.reload.date_next
@@ -171,7 +171,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     assert_equal [ 0, 0, 0 ], balances
     assert_equal 0, @budget.transactions.not_deleted.count
 
-    post enter_path(scheduled), headers: TURBO
+    post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
     assert_equal Date.new(year, 2, 28), scheduled.reload.date_next
     transaction = @budget.transactions.not_deleted.last
     assert_equal [ Date.current, -10_000 ], [ transaction.date, transaction.amount ]
@@ -193,7 +193,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     [ monthly, transfer, split, past ].each do |scheduled|
       date_next = scheduled.date_next
       assert_no_difference -> { Transaction.count } do
-        post enter_path(scheduled), headers: TURBO
+        post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
       end
       assert_redirected_to register_path
       follow_redirect!
@@ -234,5 +234,32 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_equal 0, @budget.transactions.count
     assert_equal @date, scheduled.reload.date_next
+  end
+
+  test "SCHED-04 [engineering]: a replayed Enter Now posts one transaction and advances once; the replay is refused with no change" do
+    scheduled = create_schedule!
+    shown = scheduled.date_next.iso8601
+    get register_path
+    assert_select "form[action=?] input[name=expected_date][value=?]", enter_path(scheduled), shown
+
+    assert_difference -> { Transaction.count }, 1 do
+      post enter_path(scheduled), params: { expected_date: shown }, headers: TURBO
+    end
+    after_first = [ scheduled.reload.date_next, balances ]
+    assert_no_difference -> { Transaction.count } do
+      post enter_path(scheduled), params: { expected_date: shown }, headers: TURBO
+    end
+    follow_redirect!
+    assert_select "[role=alert]", text: /already entered or has changed/
+    assert_equal after_first, [ scheduled.reload.date_next, balances ]
+  end
+
+  test "SCHED-04 [engineering]: a request with no expected date is refused and changes nothing" do
+    scheduled = create_schedule!
+    assert_no_difference -> { Transaction.count } do
+      post enter_path(scheduled), headers: TURBO
+    end
+    assert_equal @date, scheduled.reload.date_next
+    assert_equal [ 0, 0, 0 ], balances
   end
 end

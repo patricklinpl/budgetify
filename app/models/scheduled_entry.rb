@@ -23,13 +23,19 @@ class ScheduledEntry
     @history = history
   end
 
-  # Returns the created transaction.
-  def enter_now!(scheduled, on: Date.current)
+  # `expected` is the schedule date the caller was shown. A replayed request
+  # (double click, resubmit, a second tab) carries a date that is no longer the
+  # schedule's next date, so it is refused instead of posting the next occurrence:
+  # one request, one occurrence, one balance effect, one advance (SCHED-04,
+  # [engineering]: the audit did not observe automatic or repeated entry).
+  # The default skips the check for callers that hold the locked row themselves.
+  def enter_now!(scheduled, on: Date.current, expected: :unchecked)
     ScheduledTransaction.transaction do
       # lock! reloads the row, so every eligibility check below judges the
       # locked database state, not a copy the caller loaded earlier.
       scheduled.lock!
       check_supported!(scheduled, on)
+      check_expected!(scheduled, expected)
       before_sched = sched_image(scheduled)
       writer = TransactionWriter.new(@plan)
       transaction = writer.persist_new!(writer.build(attributes(scheduled, on)))
@@ -51,6 +57,13 @@ class ScheduledEntry
       raise Unsupported, "Split scheduled transactions cannot be entered yet." if scheduled.scheduled_sub_transactions.not_deleted.exists?
       raise Unsupported, "Transfer schedules cannot be entered yet." if scheduled.transfer_account_id
       raise Unsupported, "Only schedules dated after today can be entered yet." unless scheduled.date_next > on
+    end
+
+    def check_expected!(scheduled, expected)
+      return if expected == :unchecked
+      return if expected.to_s == scheduled.date_next.iso8601
+
+      raise Unsupported, "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
     end
 
     def attributes(scheduled, on)
