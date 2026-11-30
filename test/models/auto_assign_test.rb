@@ -360,15 +360,38 @@ class AutoAssignTest < ActiveSupport::TestCase
     assert_equal 0, MonthlyTarget.auto_need(util, @month)
   end
 
-  test "[engineering] weekly and dated needs fall by what is already assigned and never go below 0" do
+  test "[engineering] a weekly need falls by what is already assigned and never goes below 0" do
     @groceries.update!(goal_cadence: 2)
-    util = add_dated("Utilities", 200_000, @month.next_month)
     MonthAssignment.set!(budget: @budget, category: @groceries, month: @month, amount: 4_000, user: @user)
-    MonthAssignment.set!(budget: @budget, category: util, month: @month, amount: 30_000, user: @user)
     assert_equal 6_000, MonthlyTarget.auto_need(@groceries.reload, @month)
-    assert_equal 70_000, MonthlyTarget.auto_need(util.reload, @month)
     MonthAssignment.set!(budget: @budget, category: @groceries, month: @month, amount: 50_000, user: @user)
     assert_equal 0, MonthlyTarget.auto_need(@groceries.reload, @month)
+  end
+
+  test "[reference] a dated target counts what is assigned this month and what carried over from earlier months" do
+    util = add_dated("Utilities", 200_000, @month.next_month)
+    assert_equal 100_000, MonthlyTarget.auto_need(util, @month)
+    MonthAssignment.set!(budget: @budget, category: util, month: @month, amount: 90_000, user: @user)
+    assert_equal 10_000, MonthlyTarget.auto_need(util.reload, @month)
+    assert_equal 110_000, MonthlyTarget.auto_need(util, @month.next_month)
+    MonthAssignment.set!(budget: @budget, category: util, month: @month.next_month, amount: 110_000, user: @user)
+    assert_equal 0, MonthlyTarget.auto_need(util.reload, @month.next_month)
+    MonthAssignment.set!(budget: @budget, category: util, month: @month.next_month, amount: 150_000, user: @user)
+    assert_equal 0, MonthlyTarget.auto_need(util.reload, @month.next_month)
+  end
+
+  test "[engineering] a dated target with money carried over feeds Underfunded for the later month" do
+    util = add_dated("Utilities", 200_000, @month.next_month)
+    MonthAssignment.set!(budget: @budget, category: util, month: @month, amount: 90_000, user: @user)
+    later = @month.next_month
+    assert_equal 110_000, AutoAssign.send(:underfunded_needs, AutoAssign.send(:rows_for, @budget, later), later).to_h { |row, amt| [ row[:category].name, amt ] }.fetch("Utilities")
+  end
+
+  test "[engineering] a weekly target that repeats every N weeks is not built: it is skipped and counted" do
+    @groceries.update!(goal_cadence: 2, goal_cadence_frequency: 2)
+    assert_not MonthlyTarget.weekly?(@groceries)
+    assert_not_includes plan("underfunded").lines.map { |l| l.category.name }, "Groceries"
+    assert_equal 1, plan("underfunded").skipped
   end
 
   test "[engineering] weekly and dated targets are not counted as skipped, but a yearly one is" do
