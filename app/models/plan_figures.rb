@@ -4,9 +4,10 @@
 # [engineering] Assigned, Activity and Available are the sums of every category
 # row in the grid, hidden categories included (the caller passes the grid built
 # with show_hidden: true, so neither a chip filter nor the hidden toggle changes
-# them), and Left
-# Over is the remainder, so the four always add up. Ready to Assign is the same
-# figure the API reports for the month.
+# them), and Left Over is the remainder, so the four always add up. With an
+# active custom view (`view_category_ids`) those four and Underfunded are summed
+# over the view's categories only; see build. Ready to Assign is the same
+# figure the API reports for the month and never changes with a view.
 #
 # Cost to Be Me (this file's `targets`): [reference] the reference panel lists
 # the month's targets total under that heading. [engineering] Only the one
@@ -37,10 +38,16 @@
 # Average Assigned and Average Spent come from AutoAssignHistory, over the same
 # non-hidden categories. The other rows stay unbuilt.
 class PlanFigures
-  def self.build(budget, grid, month: Date.current.beginning_of_month)
-    assigned = grid.sum { |group| group[:assigned] }
-    activity = grid.sum { |group| group[:activity] }
-    available = grid.sum { |group| group[:available] }
+  # `view_category_ids` (an active custom view) scopes the figures that come from
+  # the grid: Assigned, Activity, Available, Left Over and Underfunded.
+  # [reference] YNAB: under a custom view Underfunded read $110 against $300 for
+  # the whole plan, and Activity and Available changed with the view; the target
+  # totals and Ready to Assign did not. The other rows stay whole-plan, unobserved.
+  def self.build(budget, grid, month: Date.current.beginning_of_month, view_category_ids: nil)
+    scoped = view_category_ids ? PlanGrid.restrict_to(grid, view_category_ids).first : grid
+    assigned = scoped.sum { |group| group[:assigned] }
+    activity = scoped.sum { |group| group[:activity] }
+    available = scoped.sum { |group| group[:available] }
     categories = grid.flat_map { |group| group[:rows].map { |row| row[:category] } }
     ids = categories.map(&:id)
     shown = grid.reject { |group| group[:group].hidden }.flat_map { |group| group[:rows].map { |row| row[:category] } }.reject(&:hidden)
@@ -55,7 +62,7 @@ class PlanFigures
       spent_last_month: -shown.sum { |category| CategorySerializer.as_json(category, month: month.prev_month).fetch(:activity) },
       average_assigned: averages[:assigned],
       average_spent: averages[:spent],
-      underfunded: AutoAssign.underfunded_total(budget, month: month, grid: grid),
+      underfunded: AutoAssign.underfunded_total(budget, month: month, grid: scoped),
       assigned_future: MonthCategory.where(category_id: ids).where("month > ?", month).sum(:budgeted),
       targets: grid.sum { |group| group[:rows].sum { |row| MonthlyTarget.monthly?(row[:category]) ? row[:category].goal_target.to_i : 0 } }
     }
