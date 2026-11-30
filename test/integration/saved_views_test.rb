@@ -309,6 +309,81 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_equal "FOOD", view.reload.name
   end
 
+  # #228 follow-ups. [engineering] The repeated Edit, Save and Delete controls name the view,
+  # a lost name race becomes the normal validation error, and a failed edit keeps the open view.
+  test "the repeated Edit View, Save and Delete controls name their view" do
+    save_view(name: "Food", categories: [ @groceries ])
+    save_view(name: "Home", categories: [ @rent ])
+    get users_budget_path(@budget.public_id)
+    %w[Food Home].each do |name|
+      row = "dialog#dlg-manage-views [data-view-row='#{@budget.saved_views.find_by!(name: name).public_id}']"
+      assert_select "#{row} summary[aria-label=?]", "Edit view #{name}", text: "Edit View"
+      assert_select "#{row} summary[aria-label=?]", "Delete view #{name}", text: "Delete"
+      assert_select "#{row} button[aria-label=?]", "Save view #{name}", text: "Save"
+      assert_select "#{row} button[aria-label=?]", "Confirm delete of view #{name}", text: "Delete"
+    end
+  end
+
+  test "a name taken between the check and the write gives the normal validation error, not a 500, and writes nothing" do
+    @budget.saved_views.create!(name: "Food")
+    skip_name_check do
+      view = SavedView.create_for(@budget, name: "food", category_public_ids: [ @groceries.public_id ])
+      assert_not view.persisted?
+      assert_includes view.errors.full_messages.to_sentence, "already used by another view"
+      assert_equal 1, @budget.saved_views.count
+
+      other = SavedView.create_for(@budget, name: "Home", category_public_ids: [ @rent.public_id ])
+      other.update_for(name: "FOOD", category_public_ids: [ @rent.public_id ])
+      assert_includes other.errors.full_messages.to_sentence, "already used by another view"
+      assert_equal [ "Home", [ "Rent" ] ], [ other.reload.name, other.categories.pluck(:name) ]
+    end
+  end
+
+  test "a failed create or edit goes back to the open view, not to the whole plan" do
+    save_view(name: "Food", categories: [ @groceries ])
+    save_view(name: "Home", categories: [ @rent ])
+    food = @budget.saved_views.find_by!(name: "Food")
+    home = @budget.saved_views.find_by!(name: "Home")
+
+    patch users_budget_saved_view_path(@budget.public_id, home.public_id),
+      params: { return_view: food.public_id, saved_view: { name: "food", category_ids: [ @rent.public_id ] } }
+    assert_redirected_to users_budget_path(@budget.public_id, view: food.public_id)
+    follow_redirect!
+    assert_select "[role=alert]", text: /already used/
+    assert_equal [ "Groceries" ], listed
+
+    post users_budget_saved_views_path(@budget.public_id),
+      params: { return_view: food.public_id, saved_view: { name: "", category_ids: [ @rent.public_id ] } }
+    assert_redirected_to users_budget_path(@budget.public_id, view: food.public_id)
+
+    # No open view, or a view id from another plan, goes back to the plan page as before.
+    other = PlanLifecycle.create_plan(@user, name: "Other plan")
+    foreign = other.saved_views.create!(name: "Away")
+    patch users_budget_saved_view_path(@budget.public_id, home.public_id),
+      params: { return_view: foreign.public_id, saved_view: { name: "food", category_ids: [ @rent.public_id ] } }
+    assert_redirected_to users_budget_path(@budget.public_id)
+    patch users_budget_saved_view_path(@budget.public_id, home.public_id), params: { saved_view: { name: "food", category_ids: [ @rent.public_id ] } }
+    assert_redirected_to users_budget_path(@budget.public_id)
+  end
+
+  test "the Edit form of the grid under an open view carries that view so a failed edit comes back to it" do
+    save_view(name: "Food", categories: [ @groceries ])
+    food = @budget.saved_views.sole
+    get users_budget_path(@budget.public_id, view: food.public_id)
+    assert_select "dialog#dlg-manage-views input[type=hidden][name=return_view][value=?]", food.public_id
+    get users_budget_path(@budget.public_id)
+    assert_select "dialog#dlg-manage-views input[name=return_view]", count: 0
+  end
+
+  def skip_name_check
+    SavedView.send(:alias_method, :__name_unique_in_plan, :name_unique_in_plan)
+    SavedView.send(:define_method, :name_unique_in_plan) { nil }
+    yield
+  ensure
+    SavedView.send(:alias_method, :name_unique_in_plan, :__name_unique_in_plan)
+    SavedView.send(:remove_method, :__name_unique_in_plan)
+  end
+
   test "Manage Views lists each view with Edit View (prefilled), an inline Cancel and Delete, and Done" do
     save_view(name: "Food", categories: [ @groceries ])
     view = @budget.saved_views.sole
