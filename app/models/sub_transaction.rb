@@ -12,6 +12,7 @@ class SubTransaction < ApplicationRecord
   before_save :assign_knowledge
 
   validates :amount, presence: true
+  validate { errors.add(:base, Transaction::LOAN_ROW_LOCKED) if parent_transaction&.loan_kind.present? }
 
   private
     def assign_public_id
