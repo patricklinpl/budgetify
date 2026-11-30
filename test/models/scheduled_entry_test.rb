@@ -211,9 +211,11 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     "every4Months" => [ Date.new(2027, 1, 31), Date.new(2027, 5, 31), Date.new(2027, 9, 30) ],
     "twiceAYear" => [ Date.new(2027, 1, 31), Date.new(2027, 7, 31), Date.new(2028, 1, 31) ],
     "yearly" => [ Date.new(2027, 1, 31), Date.new(2028, 1, 31), Date.new(2029, 1, 31) ],
-    "everyOtherYear" => [ Date.new(2027, 1, 31), Date.new(2029, 1, 31), Date.new(2031, 1, 31) ] }.each do |frequency, (first, second, third)|
+    "everyOtherYear" => [ Date.new(2027, 1, 31), Date.new(2029, 1, 31), Date.new(2031, 1, 31) ],
+    "monthly (15th anchor)" => [ Date.new(2027, 1, 15), Date.new(2027, 2, 15), Date.new(2027, 3, 15) ],
+    "yearly (Feb 29 anchor, [engineering] clamp, not observed)" => [ Date.new(2028, 2, 29), Date.new(2029, 2, 28), Date.new(2030, 2, 28) ] }.each do |frequency, (first, second, third)|
     test "#{frequency} schedule advances along its anchored cadence when entered twice [SCHED-04]" do
-      sched = schedule(frequency: frequency, date_first: first, date_next: first)
+      sched = schedule(frequency: frequency.split(" ").first, date_first: first, date_next: first)
       [ second, third ].each do |expected|
         assert_difference -> { counts.first }, 1 do
           @entry.enter_now!(sched, on: @today)

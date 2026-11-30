@@ -9,7 +9,7 @@ module UndoSnapshot
   # Scheduled-transaction fields an Enter Now step guards and restores (#61).
   # Every field the entry copies or relies on, so an edit of any of them after
   # the step makes Undo refuse instead of silently reverting around it.
-  SCHED_FIELDS = %w[account_id payee_id category_id transfer_account_id amount memo flag_color frequency date_next deleted].freeze
+  SCHED_FIELDS = %w[date_first account_id payee_id category_id transfer_account_id amount memo flag_color frequency date_next deleted].freeze
   # Reset Available Amount (#58): the figures a reset step relies on, guarded
   # but only "assigned" is ever written back. Available carries forward from
   # earlier months, so it is guarded as well as assigned and activity.

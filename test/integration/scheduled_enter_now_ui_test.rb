@@ -262,4 +262,17 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     assert_equal @date, scheduled.reload.date_next
     assert_equal [ 0, 0, 0 ], balances
   end
+
+  test "SCHED-04 Enter Now button and POST work for a non-twiceAMonth frequency" do
+    scheduled = create_schedule!(frequency: "monthly", date_first: @date, date_next: @date)
+    get register_path
+    assert_select "form[action=?]", enter_path(scheduled), count: 1
+
+    assert_difference -> { Transaction.count }, 1 do
+      post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
+    end
+    assert_redirected_to register_path
+    assert_equal @date.advance(months: 1), scheduled.reload.date_next
+    assert_equal [ 0, -10_000, -10_000 ], balances
+  end
 end

@@ -59,12 +59,16 @@ class ScheduledTransaction < ApplicationRecord
   # [reference, observed 2026-11-29: Monthly anchored Jan 31 entered to Feb 28,
   # then Mar 31]. Returns nil when there is no next occurrence ("never").
   def next_date_after_entry
+    self.class.step_after(frequency, date_first, date_next)
+  end
+
+  def self.step_after(frequency, first, current)
     return nil if frequency == "never"
-    return self.class.next_twice_a_month(date_next) if frequency == "twiceAMonth"
+    return next_twice_a_month(current) if frequency == "twiceAMonth"
 
     index = 0
-    index += 1 while self.class.occurrence(date_first, frequency, index) <= date_next
-    self.class.occurrence(date_first, frequency, index)
+    index += 1 while occurrence(first, frequency, index) <= current
+    occurrence(first, frequency, index)
   end
 
   def recompute_date_next!
