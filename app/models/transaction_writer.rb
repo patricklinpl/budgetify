@@ -102,7 +102,21 @@ class TransactionWriter
   # Assigns permitted save fields, resolving payee by id or creating by
   # payee_name, category by id, and transfer accounts via the transfer
   # payee (spec: NewTransaction / SaveTransaction).
+  #
+  # [engineering] "account_id" additionally MOVES an existing transaction to
+  # another account: update! reverses the old account's effects before this
+  # runs and applies the new account's after, inside the same tracked Undo
+  # step, and sync_transfer! re-links the mirror to the new account. Only the
+  # loan payment editor (#66 LOAN-08) moves rows; the API build path resolves
+  # the account before calling this, so it sets the same account twice.
   def assign(transaction, attributes)
+    if attributes["account_id"].present?
+      account = @plan.accounts.not_deleted.find_by(public_id: attributes["account_id"])
+      raise Invalid, "The account_id is not valid." if account.nil?
+
+      transaction.account = account
+    end
+
     transaction.date = attributes["date"] if attributes["date"].present?
     transaction.amount = attributes["amount"] if attributes.key?("amount") && !attributes["amount"].nil?
     transaction.memo = attributes["memo"] if attributes.key?("memo")
