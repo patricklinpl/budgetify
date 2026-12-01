@@ -53,9 +53,25 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
       assert_text "$20.00 Monthly Escrow Payment"
       assert_text "Dec 2027"
       assert_text "You have 13 payments remaining on your loan."
+      # [reference] the remaining total amortizes the net payment (100 - 20):
+      # round(80 * 12.864) = $1,029.12, not the gross $1,286.40
+      assert_text "$1,029.12"
     end
     assert_text "This loan has no paired category, so it cannot hold a debt payment target."
     save_screenshot("m1_mortgage_simulator.png")
+
+    # in-page recalculation keeps the same net semantics: payment 150 ->
+    # net 130 -> 8 payments, round(130 * 7.834558) = $1,018.49 -> Jul 2027
+    assert page.evaluate_script(
+      "!!window.Stimulus && !!window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('#loan-simulator'),'loan-simulator')"
+    )
+    fill_in "Monthly Payment", with: "150"
+    find("#simulator_payment").send_keys(:enter)
+    within "#loan-simulator" do
+      assert_text "Jul 2027"
+      assert_text "You have 8 payments remaining on your loan."
+      assert_text "$1,018.49"
+    end
 
     # the original auto loan is untouched
     assert_equal(-9_750_000, @car.reload.balance)
@@ -77,6 +93,9 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
     end
 
     # net 50 at 0% over $1000 -> 20 payments, first payment Dec 2026 -> Jul 2028
+    assert page.evaluate_script(
+      "!!window.Stimulus && !!window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('#loan-simulator'),'loan-simulator')"
+    )
     fill_in "Monthly Payment", with: "150"
     find("#simulator_payment").send_keys(:enter)
     within "#loan-simulator" do
@@ -84,6 +103,10 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
       assert_text "You have 20 payments remaining on your loan."
       assert_no_text "This payment does not pay the loan off."
       assert_text "Your original payment did not pay the loan off."
+      # net 50 over 20 payments: the remaining total is the net $1,000.00,
+      # not the gross $3,000.00
+      assert_text "$1,000.00"
+      assert_no_text "$3,000.00"
       assert_no_text "Paying"
     end
     save_screenshot("m2_never_note.png")
