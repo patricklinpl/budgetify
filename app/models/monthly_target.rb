@@ -13,6 +13,18 @@ class MonthlyTarget
     category.goal_type == "NEED" && category.goal_cadence == 1 && category.goal_target_date.nil? && category.goal_target.to_i.positive?
   end
 
+  # Debt Payment Target on a loan's paired category (#66 LOAN-06): a monthly
+  # payment amount. [reference] Creating it on the paired category and saving
+  # 400 monthly showed 400 needed / 0 assigned / 400 underfunded, and the
+  # earlier 300 payment stayed recorded (audit 2026-11-23). The YNAB API spec
+  # defaults goal_type to DEBT for categories paired to a loan account and
+  # does not support goal_target_date there, so a debt target is always a
+  # plain monthly amount here.
+
+  def self.debt?(category)
+    category.goal_type == "DEBT" && category.goal_cadence == 1 && category.goal_target_date.nil? && category.goal_target.to_i.positive?
+  end
+
   def self.any?(category)
     category.goal_type.present? || !category.goal_target.nil?
   end
@@ -22,7 +34,7 @@ class MonthlyTarget
   end
 
   def self.remaining(category, month)
-    return 0 unless monthly?(category)
+    return 0 unless monthly?(category) || debt?(category)
 
     [ category.goal_target.to_i - assigned(category, month), 0 ].max
   end
@@ -39,7 +51,7 @@ class MonthlyTarget
   end
 
   def self.auto_assignable?(category)
-    monthly?(category) || weekly?(category) || dated?(category)
+    monthly?(category) || weekly?(category) || dated?(category) || debt?(category)
   end
 
   # What Underfunded adds for this category's target this month.
@@ -53,7 +65,10 @@ class MonthlyTarget
   # [engineering] With something already assigned this month, a weekly need is
   # the week's amount minus Assigned, never below 0 (not observed).
   def self.auto_need(category, month)
-    return remaining(category, month) if monthly?(category)
+    # [reference] LOAN-06: a debt payment target needs its full monthly
+    # amount less Assigned (0 assigned, 400 monthly => 400 needed / 400
+    # underfunded); a payment made from the category does not reduce it.
+    return remaining(category, month) if monthly?(category) || debt?(category)
     return [ category.goal_target.to_i - assigned(category, month), 0 ].max if weekly?(category)
     return 0 unless dated?(category)
 
@@ -84,6 +99,15 @@ class MonthlyTarget
       goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month)
   end
 
+  def self.set_debt!(category, amount, month:)
+    raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
+    raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !debt?(category)
+    raise Refused, "A debt payment target belongs on a category paired with an open loan account." unless category.loan_paired?
+
+    category.update!(goal_type: "DEBT", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
+      goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month)
+  end
+
   def self.clear!(category)
     category.update!(goal_type: nil, goal_target: nil, goal_target_date: nil, goal_cadence: nil, goal_cadence_frequency: nil,
       goal_day: nil, goal_creation_month: nil, goal_needs_whole_amount: nil)
@@ -92,7 +116,7 @@ class MonthlyTarget
   # Assigns the remaining amount, bound to the amount the page showed so a
   # stale confirm is refused and nothing changes.
   def self.assign_remaining!(budget:, category:, month:, user:, expected_remaining:)
-    raise Refused, "This category has no monthly target." unless monthly?(category)
+    raise Refused, "This category has no monthly target." unless monthly?(category) || debt?(category)
 
     category.with_lock do
       remaining = self.remaining(category, month)
