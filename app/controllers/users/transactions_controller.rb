@@ -160,6 +160,15 @@ module Users
 
       def set_transaction
         @transaction = @budget.transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
+        # A loan charge is edited and deleted only through its own editor
+        # (#66): the ordinary form would let the sign and payee drift from the
+        # loan ledger.
+        if @transaction.loan_kind.present?
+          return head :not_found if action_name == "destroy"
+
+          return redirect_to edit_users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, @transaction.public_id)
+        end
+
         # A split opens its own editor; saving here would drop it. A linked transfer is edited here
         # through the writer, which keeps the other side in step.
         return unless @transaction.sub_transactions.exists? && action_name != "destroy"
