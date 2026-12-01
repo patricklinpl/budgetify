@@ -84,6 +84,9 @@
               <td><% if transaction.loan_kind.present? %>
                 <%# #66 LOAN-07: a recorded Interest/Fee/Credit opens Edit Charge. %>
                 <%= link_to "Edit", edit_users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit charge #{transaction.date.iso8601} #{transaction.loan_kind} #{transaction.memo}".strip %>
+              <% elsif @account.loan? && transaction.transfer_account_id.present? && transaction.transfer_transaction_id.present? %>
+                <%# #66 LOAN-08: a payment row on the loan register opens Edit Payment. %>
+                <%= link_to "Edit", edit_users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit payment #{transaction.date.iso8601} #{transaction.memo}".strip %>
               <% else %>
                 <%= link_to "Edit", edit_users_budget_account_transaction_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit transaction #{transaction.date.iso8601} #{transaction.payee&.name}" %>
               <% end %></td>
