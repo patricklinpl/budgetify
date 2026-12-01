@@ -107,6 +107,11 @@
           <p><strong data-debt-target-target="interestFigure"><%= shell_money(i_figure) %></strong> <span data-debt-target-target="interestLabel"><%= i_label %></span></p>
           <p><strong data-debt-target-target="timeFigure"><%= t_figure %></strong> <span data-debt-target-target="timeLabel"><%= t_label %></span></p>
         </section>
+        <%# #66 LOAN-08 Slice D spec item 5: the payoff simulator is one
+            click away. [engineering] the link's placement and label come
+            from the approved spec; the reference editor's own wording is
+            unobserved. %>
+        <p><%= link_to "Open Calculator", edit_users_budget_account_path(@budget.public_id, debt_setup[:account].public_id, anchor: "loan-simulator"), class: "btn btn--secondary" %></p>
       <% end %>
       <div class="plan-settings__actions">
         <button type="submit" class="btn btn--primary" data-form-target="submit"><%= editable ? "Save target" : "Create target" %></button>
