@@ -111,20 +111,24 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 2, @plan.transactions.not_deleted.where(transfer_account_id: [ @loan.id, @cash.id ]).count
   end
 
-  test "a resubmission after Undo records the payment again" do
+  test "a resubmission after Undo is a no-op; a fresh request id records again" do
     turbo = { "X-Turbo-Request-Id" => "t1" }
     id = SecureRandom.uuid
     record("300", headers: turbo, request_id: id)
     post "#{@base}/undo", headers: turbo
     assert_equal(-10_000_000, @loan.reload.balance)
+    # The consumed id is a no-op even after Undo: a stale or duplicate POST
+    # must not resurrect the undone payment, and the deleted row keeps the id
+    # as its audit trail.
     record("300", headers: turbo, request_id: id)
+    assert_equal(-10_000_000, @loan.reload.balance)
+    assert_equal 0, @cash.reload.balance
+    assert_equal 0, @cash.transactions.not_deleted.where(loan_request_id: id).count
+    assert_equal 1, @cash.transactions.where(loan_request_id: id).count
+    # A deliberate re-record arrives under the form's fresh request id.
+    record("300", headers: turbo)
     assert_equal(-9_700_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
-    assert_equal 1, @cash.transactions.not_deleted.where(loan_request_id: id).count
-    # A repeat without an intervening Undo still writes once.
-    record("300", headers: turbo, request_id: id)
-    assert_equal(-9_700_000, @loan.reload.balance)
-    assert_equal 1, @cash.transactions.not_deleted.where(loan_request_id: id).count
   end
 
   test "a refused source rolls back with no partial write" do
