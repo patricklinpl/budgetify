@@ -25,7 +25,10 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
     rta = MonthSerializer.new(@plan.reload, Date.current.beginning_of_month).as_json.fetch(:to_be_budgeted)
     record("300")
     # [reference, observed 2026-11-30] the loan balance drops by the FULL
-    # payment; no stored principal/interest split.
+    # payment; no stored principal/interest split. The observed loan was
+    # opened in the payment month (this setup's opening row is dated today),
+    # so the Slice B estimate is $0; the held-back case lives in
+    # loan_payment_execution_test.rb.
     assert_equal(-9_700_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     # [reference] the source row carries the paired category; its Activity
