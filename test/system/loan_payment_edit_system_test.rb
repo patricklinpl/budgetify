@@ -30,7 +30,7 @@ class LoanPaymentEditSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
-  test "editing a payment syncs both sides and Delete Payment removes it without a confirmation" do
+  test "editing a payment syncs both sides, Undo reverts the whole move, Delete removes it without a confirmation" do
     assert_equal(-9_950_000, @loan.balance)
     assert_equal(950_000, @cash.reload.balance)
 
@@ -55,7 +55,34 @@ class LoanPaymentEditSystemTest < ApplicationSystemTestCase
     assert_equal(@savings.id, @source.account_id)
     assert_equal(60_000, @mirror.reload.amount)
     assert_equal("first edited", @mirror.memo)
+    # The mirror followed the move: its transfer account and payee point at
+    # the new source account (review defect: a stale Cash link 404'd every
+    # later edit or delete of the moved payment).
+    assert_equal @savings.id, @mirror.transfer_account_id
+    assert_equal @savings.transfer_payee.id, @mirror.payee_id
     save_screenshot("d8_payment_saved.png")
+
+    # Undo reverts the whole save, including the account move (the save's
+    # redirect keeps the history; a fresh visit would drop it, by design).
+    click_button "Undo"
+    assert_text "Undid the transaction edit."
+    assert_equal(-9_950_000, @loan.reload.balance)
+    assert_equal(950_000, @cash.reload.balance)
+    assert_equal(2_000_000, @savings.reload.balance)
+    assert_equal(-50_000, @source.reload.amount)
+    assert_equal(@cash.id, @source.account_id)
+    assert_equal("first", @source.memo)
+    assert_equal @cash.id, @mirror.reload.transfer_account_id
+    save_screenshot("d8_payment_move_undone.png")
+
+    # Redo reapplies it, including the move.
+    click_button "Redo"
+    assert_text "Redid the transaction edit."
+    assert_equal(-9_940_000, @loan.reload.balance)
+    assert_equal(1_000_000, @cash.reload.balance)
+    assert_equal(1_940_000, @savings.reload.balance)
+    assert_equal(@savings.id, @source.reload.account_id)
+    assert_equal @savings.id, @mirror.reload.transfer_account_id
 
     # The counterpart moved to the savings register with the payment payee.
     visit users_budget_account_transactions_path(@plan.public_id, @savings.public_id)
@@ -63,30 +90,29 @@ class LoanPaymentEditSystemTest < ApplicationSystemTestCase
     assert_text "$60.00"
     save_screenshot("d8_savings_register.png")
 
-    # A disposable payment deletes immediately, no confirmation page, and
-    # both sides reverse.
-    @loan.record_loan_payment!(from_account: @cash, amount: 10_000, date: Date.current, memo: "disposable")
-    disposable = @loan.transactions.find_by!(memo: "disposable")
-    assert_equal(-9_930_000, @loan.reload.balance)
-    assert_equal(990_000, @cash.reload.balance)
+    # The moved payment still opens Edit Payment (was a 404 before the fix)
+    # and deletes immediately, no confirmation page, both sides reversing.
     visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
-    assert_text "$10.00"
+    assert_text "$60.00"
     save_screenshot("d8_payment_before_delete.png")
-    find("a[aria-label='Edit payment #{disposable.date.iso8601} disposable']").click
+    find("a[aria-label='Edit payment #{@mirror.date.iso8601} first edited']").click
+    assert_current_path %r{/loan_payments/#{@mirror.public_id}/edit}
+    assert_text "EDIT PAYMENT"
+    assert page.has_select?("From account", selected: "Savings")
     click_button "Delete Payment"
     assert_current_path %r{/accounts/#{@loan.public_id}/transactions}
     assert_text "Payment deleted."
-    assert_no_text "$10.00"
-    assert disposable.reload.deleted?
-    assert disposable.transfer_transaction.reload.deleted?
-    assert_equal(-9_940_000, @loan.reload.balance)
+    assert_no_text "$60.00"
+    assert @mirror.reload.deleted?
+    assert @source.reload.deleted?
+    assert_equal(-10_000_000, @loan.reload.balance)
     assert_equal(1_000_000, @cash.reload.balance)
+    assert_equal(2_000_000, @savings.reload.balance)
     save_screenshot("d8_payment_deleted.png")
 
-    # Reload confirms: the edited payment persists, the deleted row is gone.
+    # Reload confirms the delete persists.
     visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
-    assert_text "first edited"
-    assert_no_text "disposable"
+    assert_no_text "first edited"
     assert_equal "Savings", @source.reload.account.name
   end
 
