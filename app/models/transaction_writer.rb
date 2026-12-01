@@ -51,12 +51,24 @@ class TransactionWriter
   # Reverses the old effects, assigns the attributes, saves, re-syncs the
   # transfer pair and applies the new effects. Run it inside a database
   # transaction so a failure after the reversal leaves balances untouched.
-  def update!(transaction, attributes, rebuild_subs:)
+  #
+  # [engineering] move_to_account MOVES the transaction to another plan
+  # account: the reversal above undoes the old account's effects, the new
+  # ones apply below, and sync_transfer! re-links the mirror, all inside the
+  # same tracked Undo step. It is an internal-only option for the loan
+  # payment editor (#66 LOAN-08): it takes an Account record, which no API
+  # parameter can supply, so the public update path cannot move rows.
+  def update!(transaction, attributes, rebuild_subs:, move_to_account: nil)
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
 
     track(:edit, transaction) do
       apply_all_amounts!(transaction, -1)
+      if move_to_account
+        raise Invalid, "The account_id is not valid." unless @plan.accounts.not_deleted.exists?(move_to_account.id)
+
+        transaction.account = move_to_account
+      end
       assign(transaction, attributes)
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
@@ -102,21 +114,7 @@ class TransactionWriter
   # Assigns permitted save fields, resolving payee by id or creating by
   # payee_name, category by id, and transfer accounts via the transfer
   # payee (spec: NewTransaction / SaveTransaction).
-  #
-  # [engineering] "account_id" additionally MOVES an existing transaction to
-  # another account: update! reverses the old account's effects before this
-  # runs and applies the new account's after, inside the same tracked Undo
-  # step, and sync_transfer! re-links the mirror to the new account. Only the
-  # loan payment editor (#66 LOAN-08) moves rows; the API build path resolves
-  # the account before calling this, so it sets the same account twice.
   def assign(transaction, attributes)
-    if attributes["account_id"].present?
-      account = @plan.accounts.not_deleted.find_by(public_id: attributes["account_id"])
-      raise Invalid, "The account_id is not valid." if account.nil?
-
-      transaction.account = account
-    end
-
     transaction.date = attributes["date"] if attributes["date"].present?
     transaction.amount = attributes["amount"] if attributes.key?("amount") && !attributes["amount"].nil?
     transaction.memo = attributes["memo"] if attributes.key?("memo")
