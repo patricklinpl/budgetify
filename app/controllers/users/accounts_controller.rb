@@ -5,7 +5,7 @@ module Users
     layout "app_shell"
 
     before_action :set_budget
-    before_action :set_account, only: %i[edit update destroy close reopen adjust loan_activity]
+    before_action :set_account, only: %i[edit update destroy close reopen adjust loan_activity loan_payment]
 
     BALANCE_PATTERN = /\A-?\d{1,12}(\.\d{1,3})?\z/
 
@@ -114,6 +114,35 @@ module Users
       @account.record_loan_activity!(kind: raw[:kind].to_s, amount: to_milliunits(text), date: date,
         memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Loan #{raw[:kind]} recorded."
+    rescue Account::Blocked => e
+      @form = { name: @account.name, note: @account.note.to_s }
+      @errors = [ e.message ]
+      render :edit, status: :unprocessable_entity
+    end
+
+    # Records a loan payment from one of the plan's cash or credit accounts
+    # (#66 LOAN-04). [reference, observed 2026-11-30] the full amount moves;
+    # the paired category's Available can go negative; Ready to Assign is
+    # untouched. The source row carries payee "Payment: <loan name>".
+    def loan_payment
+      raw = params[:payment].is_a?(ActionController::Parameters) ? params[:payment].permit(:from_account_id, :amount, :date, :memo, :request_id) : ActionController::Parameters.new.permit
+      text = raw[:amount].to_s.strip
+      date = Date.iso8601(raw[:date].to_s) rescue nil
+      from = @budget.accounts.not_deleted.find_by(public_id: raw[:from_account_id].to_s)
+      errors = []
+      errors << "Choose an account to pay from." if from.nil?
+      errors << "Enter the amount as a number above zero, such as 20.00." unless text.match?(/\A\d{1,12}(\.\d{1,3})?\z/) && text.to_d.positive?
+      errors << "Enter a valid date." unless date
+      errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
+      if errors.any?
+        @form = { name: @account.name, note: @account.note.to_s }
+        @errors = errors
+        return render(:edit, status: :unprocessable_entity)
+      end
+
+      @account.record_loan_payment!(from_account: from, amount: to_milliunits(text), date: date,
+        memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
+      redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Payment recorded from #{from.name}."
     rescue Account::Blocked => e
       @form = { name: @account.name, note: @account.note.to_s }
       @errors = [ e.message ]
