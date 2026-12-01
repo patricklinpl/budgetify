@@ -13,9 +13,9 @@ class Account < ApplicationRecord
   # carries as category debt instead of reducing next month's Ready to
   # Assign (spec: AccountType).
   CREDIT_TYPES = %w[creditCard lineOfCredit].freeze
-  # Loan types the web form can set up (#66 LOAN-01). Only Auto Loan has an
-  # observed setup so far; the other loan types stay unavailable.
-  LOAN_TYPES = %w[autoLoan].freeze
+  # Loan types the web form can set up (#66 LOAN-01). Auto Loan and Mortgage
+  # have observed setups; the other loan types stay unavailable.
+  LOAN_TYPES = %w[autoLoan mortgage].freeze
 
   belongs_to :budget
   # The optional plan category a loan is paired with (#66 LOAN-01). Setup and
@@ -41,6 +41,7 @@ class Account < ApplicationRecord
   validates :name, presence: true
   validates :interest_rate, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }, allow_nil: true
   validates :minimum_payment, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :escrow, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
   # Account POST records starting funds in the ledger atomically. Model
   # fixtures/imports can still create raw accounts without inventing
@@ -52,7 +53,7 @@ class Account < ApplicationRecord
         name: attributes["name"], type: attributes["type"],
         on_budget: !(%w[otherAsset otherLiability] + LOAN_TYPES).include?(attributes["type"]),
         interest_rate: attributes["interest_rate"], minimum_payment: attributes["minimum_payment"],
-        paired_category_id: attributes["paired_category_id"]
+        escrow: attributes["escrow"], paired_category_id: attributes["paired_category_id"]
       )
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", "starting balance").first ||
         budget.payees.create!(name: "Starting Balance")
