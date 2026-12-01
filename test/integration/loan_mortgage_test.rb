@@ -112,4 +112,13 @@ class LoanMortgageTest < ActionDispatch::IntegrationTest
     assert_equal(-9_750_000, @car.reload.balance)
     assert_equal "Car", @plan.accounts.not_deleted.find_by!(type: "autoLoan").name
   end
+
+  test "escrow is a mortgage-only field: other loan types ignore it" do
+    # [reference, audit 2026-11-30] YNAB asks the escrow question in mortgage
+    # setup only; the server mirrors that gate for crafted posts.
+    post "#{@base}/accounts", params: { account: mortgage_params(type: "autoLoan", escrow_choice: "bogus", escrow: "not a number") }
+    car2 = @plan.accounts.find_by!(name: "Home")
+    assert_equal "autoLoan", car2.type
+    assert_nil car2.escrow
+  end
 end
