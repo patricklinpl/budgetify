@@ -55,6 +55,37 @@
     </section>
   <% end %>
 
+  <% if @account.loan? && !@account.closed %>
+    <section class="plan-settings__fresh" id="loan-payment">
+      <h2>Record payment</h2>
+      <p>Pays the full amount toward this loan. It comes out of the account you pick, counts against this loan's paired category and does not touch Ready to Assign.</p>
+      <%= form_with url: loan_payment_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :payment, class: "plan-settings__form" do %>
+        <input type="hidden" name="payment[request_id]" value="<%= SecureRandom.uuid %>">
+        <div class="field">
+          <label class="field__label" for="payment_amount">Amount</label>
+          <input class="field__input field__input--money" id="payment_amount" name="payment[amount]" inputmode="decimal" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="payment_from_account_id">From account</label>
+          <select class="field__input" id="payment_from_account_id" name="payment[from_account_id]">
+            <% @budget.accounts.not_deleted.where(type: Account::LOAN_PAYMENT_SOURCES, closed: false).where.not(id: @account.id).order(:name).each do |source| %>
+              <option value="<%= source.public_id %>"><%= source.name %></option>
+            <% end %>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="payment_date">Date</label>
+          <input class="field__input" id="payment_date" name="payment[date]" type="date" value="<%= Date.current.iso8601 %>" max="<%= Date.current.iso8601 %>" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="payment_memo">Memo</label>
+          <input class="field__input" id="payment_memo" name="payment[memo]" maxlength="200">
+        </div>
+        <button type="submit" class="btn btn--secondary">Record payment</button>
+      <% end %>
+    </section>
+  <% end %>
+
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
     <% if @account.tracking? && !@account.closed %>

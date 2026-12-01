@@ -91,6 +91,54 @@ class Account < ApplicationRecord
     end
   end
 
+  # Accounts a loan payment can come from (#66 LOAN-04). [reference, observed
+  # 2026-11-30] the From Account picker offers cash and credit accounts.
+  LOAN_PAYMENT_SOURCES = %w[checking savings cash creditCard].freeze
+
+  # Records a loan payment (#66 LOAN-04). [reference, observed 2026-11-30] the
+  # FULL amount moves: the loan balance drops by the whole payment and the
+  # register and loan page show it as one row (no principal/interest split
+  # appears per payment; YNAB's estimate copy belongs to its payoff
+  # simulator, which stays out of scope). The source register row carries payee
+  # "Payment: <loan name>" and the paired category, so the category's
+  # Available can go negative; Ready to Assign does not move. The loan side
+  # is the transfer mirror (inflow, category-less). A repeat of the same
+  # request_id returns the first row and writes nothing.
+  def record_loan_payment!(from_account:, amount:, date:, memo: nil, request_id: nil, history: nil)
+    raise Blocked, "Payments can only be recorded on a loan." unless loan?
+    raise Blocked, "Enter an amount above zero." unless amount.to_i.positive?
+    raise Blocked, "The date cannot be in the future." if date > Date.current
+    raise Blocked, "Choose an account to pay from." if from_account.nil?
+
+    transaction do
+      lock!
+      raise Blocked, "This account is closed. Reopen it before recording a payment." if closed?
+      if from_account.id == id || from_account.budget_id != budget_id || !LOAN_PAYMENT_SOURCES.include?(from_account.type) || from_account.deleted?
+        raise Blocked, "Payments come from one of this plan's cash or credit accounts."
+      end
+      raise Blocked, "The account you pay from is closed." if from_account.closed?
+      # A consumed request id stays consumed: a match is returned unwritten
+      # whether its row is live or soft-deleted by Undo, so a stale or
+      # duplicate POST can never resurrect an undone payment, and Redo of the
+      # original step stays the only writer of that pair. A deliberate
+      # re-record arrives under the form's fresh per-render request id.
+      existing = request_id && from_account.transactions.find_by(loan_request_id: request_id)
+      next existing if existing
+
+      entry = budget.transactions.new(account: from_account, date: date, amount: -amount.to_i,
+        payee: budget.payees.not_deleted.find_or_create_by!(name: "Payment: #{name}"),
+        category: paired_category, transfer_account: self,
+        cleared: "cleared", approved: true, memo: memo.presence, loan_request_id: request_id)
+      begin
+        TransactionWriter.new(budget, history: history).persist_new!(entry)
+      rescue ActiveRecord::RecordNotUnique
+        # [engineering] A concurrent same-id submission won the insert between
+        # the replay check and the write; its row is the consumed record.
+        from_account.transactions.find_by!(loan_request_id: request_id)
+      end
+    end
+  end
+
   ADJUSTMENT_PAYEE_NAME = "Manual Balance Adjustment".freeze
 
   class Blocked < StandardError; end
