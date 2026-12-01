@@ -36,12 +36,12 @@ module Users
       new_from = @budget.accounts.not_deleted.find_by(public_id: @form[:from_account_id])
       begin
         Transaction.transaction do
-          # The account move rides inside the writer's tracked step: update!
-          # reverses the old account's effects, assign moves the row,
+          # The account move rides inside the writer's tracked step:
+          # update! reverses the old account's effects, moves the row,
           # sync_transfer! re-links the mirror (transfer_account and payee)
           # and the new effects apply, all inside one Undo step.
           writer.update!(@source, { "date" => @form[:date], "amount" => -(BigDecimal(@form[:amount]) * 1000).to_i,
-            "memo" => @form[:memo].presence, "account_id" => new_from.public_id }, rebuild_subs: false)
+            "memo" => @form[:memo].presence }, rebuild_subs: false, move_to_account: new_from)
         end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
