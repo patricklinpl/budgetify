@@ -1,0 +1,40 @@
+<% content_for :title, "Edit charge" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow">Edit charge</p>
+    <h1 class="app-shell-page-title"><%= @account.name %>: <%= @charge.loan_kind.capitalize %></h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <% if @errors.any? %>
+    <div class="form-errors" role="alert">
+      <p>The charge was not changed.</p>
+      <ul><% @errors.each do |error| %><li><%= error %></li><% end %></ul>
+    </div>
+  <% end %>
+  <%= form_with url: users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, @charge.public_id), method: :patch, scope: :charge, class: "plan-settings__form" do %>
+    <div class="field">
+      <label class="field__label" for="charge_amount">Amount</label>
+      <input class="field__input field__input--money" id="charge_amount" name="charge[amount]" inputmode="decimal" value="<%= @form[:amount] %>" required>
+    </div>
+    <div class="field">
+      <label class="field__label" for="charge_date">Date</label>
+      <input class="field__input" id="charge_date" name="charge[date]" type="date" value="<%= @form[:date] %>" max="<%= Date.current.iso8601 %>" required>
+    </div>
+    <div class="field">
+      <label class="field__label" for="charge_memo">Memo</label>
+      <input class="field__input" id="charge_memo" name="charge[memo]" value="<%= @form[:memo] %>" maxlength="200">
+    </div>
+    <div class="plan-settings__actions">
+      <button type="submit" class="btn btn--primary">Save</button>
+      <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
+    </div>
+  <% end %>
+
+  <section class="plan-settings__fresh">
+    <%# [reference, audit 2026-11-23] Delete Charge removes the row
+        immediately, without a second confirmation. %>
+    <%= button_to "Delete Charge", users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, @charge.public_id), method: :delete, class: "btn btn--destructive" %>
+  </section>
+</section>
