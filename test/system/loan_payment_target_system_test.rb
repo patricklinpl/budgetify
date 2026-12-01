@@ -93,4 +93,36 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     assert_equal @plan.currency_format.format_milliunits(expected), find("#target_amount").value
     save_screenshot("d_editor_reopened.png")
   end
+
+  # #66 LOAN-08 parity fix: a payment below the monthly interest shows the
+  # reference's warning verbatim, degenerates the summary, clears the payoff
+  # date and still saves; the register then carries the persistent warning
+  # [reference, captured 2026-12-01]. Synthetic figures.
+  test "a below-interest target warns, degenerates the summary and still saves [reference]" do
+    @loan.update!(interest_rate: 6, minimum_payment: 300_000)
+    # back-date the opening row so the register's month-start interest
+    # estimate sees the loan's balance ($50.00 at 10,000 @ 6%).
+    @loan.transactions.update_all(date: Date.current.prev_month)
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_selector "[data-controller~=field][data-field-ready=true]"
+    # leaving the field commits it, and this form auto-saves a clean commit
+    # (field:commit -> submit#submit), so the asserted state is the editor
+    # re-rendered for the saved below-interest target.
+    fill_in "Monthly Payment", with: "40"
+    find_field("Monthly Payment").native.send_keys(:tab)
+    assert_text "Target saved."
+    assert_equal 40_000, @cat.reload.goal_target
+    assert_nil @cat.goal_target_date
+    assert_selector "[data-debt-target-target=warning]",
+      text: "The 6% interest rate on your loan will increase your debt by $50.00 per month. Paying less than this amount means your loan will never be fully paid."
+    within("section[aria-label='Summary']") do
+      assert_text "-1 months"
+    end
+    assert_selector "[data-debt-target-target=payoffField][value='']", visible: :all
+    save_screenshot("pf_below_interest_editor.png")
+
+    visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    assert_text "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.00, or to the account minimum of $300.00"
+    save_screenshot("pf_below_interest_register.png")
+  end
 end

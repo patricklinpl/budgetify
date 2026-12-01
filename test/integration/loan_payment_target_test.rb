@@ -230,6 +230,62 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     assert_equal payoff.beginning_of_month, @cat.goal_target_date
   end
 
+  test "a below-interest target warns but saves with no payoff month [reference]" do
+    # [reference, captured 2026-12-01] the reference editor warns verbatim
+    # and ACCEPTS the save; no payoff date is stored, the summary
+    # degenerates to Time Remaining "-1 months" with zeroed figures, and
+    # the comparison lines vanish. The warning's estimate here is $48.50
+    # (9700 @ 6% after this month's $300 payment); the capture's $48.76
+    # where our formula yields $48.75 at 9750 @ 6% is a one-cent deviation
+    # pending the next capture session [engineering]. This reverses
+    # Slice D's deliberate refusal (#266) on capture evidence.
+    patch @target_path, params: { target: { amount: "40" } }
+    assert_redirected_to @target_path
+    @cat.reload
+    assert_equal 40_000, @cat.goal_target
+    assert_nil @cat.goal_target_date
+
+    get @target_path
+    assert_select "[data-debt-target-target=warning]:not([hidden])",
+      text: "The 6% interest rate on your loan will increase your debt by $48.50 per month. Paying less than this amount means your loan will never be fully paid."
+    assert_select "[data-debt-target-target=summaryTime]", text: "-1 months"
+    assert_select "[data-debt-target-target=summaryRemaining]", text: "$0.00"
+    assert_select "[data-debt-target-target=summaryPrincipal]", text: "$0.00"
+    assert_select "[data-debt-target-target=summaryInterest]", text: "$0.00"
+    assert_select "[data-debt-target-target=comparisonBlock][hidden]"
+    assert_select "[data-debt-target-target=payoffField][value='']"
+    assert_select "[data-debt-target-target=dateLabel]", text: ""
+  end
+
+  test "a crafted below-interest pair saves with the payoff month dropped [reference]" do
+    # [reference, captured 2026-12-01] YNAB accepts a below-interest target
+    # and stores no payoff date; the pair is not refused.
+    crafted = Date.current.next_month.beginning_of_month.advance(months: 12).strftime("%Y-%m")
+    patch @target_path, params: { target: { amount: "40", payoff_month: crafted } }
+    assert_redirected_to @target_path
+    @cat.reload
+    assert_equal 40_000, @cat.goal_target
+    assert_nil @cat.goal_target_date
+  end
+
+  test "the register warns while the paired target is below the estimated interest [reference]" do
+    # [reference, captured 2026-12-01] the account page carries the warning
+    # verbatim. The estimate is the month-start balance x rate/12
+    # ($50.00 at 10,000 @ 6% here; $48.75/$48.76 deviation pending capture).
+    # Back-date the opening row so the loan predates the month, like the
+    # reference loan.
+    @loan.transactions.where("amount < 0").update_all(date: Date.current.prev_month)
+    patch @target_path, params: { target: { amount: "40" } }
+    get "#{@base}/accounts/#{@loan.public_id}/transactions"
+    assert_response :success
+    assert_select "p.plan-settings__warning",
+      text: "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.00, or to the account minimum of $300.00"
+
+    patch @target_path, params: { target: { amount: "400" } }
+    get "#{@base}/accounts/#{@loan.public_id}/transactions"
+    assert_select "p.plan-settings__warning", count: 0
+  end
+
   test "the debt editor links to the payoff simulator (spec item 5) [engineering]" do
     get @target_path
     assert_select "a[href=?]", "#{@base}/accounts/#{@loan.public_id}/edit#loan-simulator", text: "Open Calculator"

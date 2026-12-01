@@ -36,20 +36,20 @@ class LoanPayoffTest < ActiveSupport::TestCase
     assert_equal 27, at400.payments_remaining
 
     savings = LoanPayoff.savings(neutral: at300, plan: at400)
-    assert_equal 257_424, savings[:interest]
+    assert_equal 257_420, savings[:interest]
     assert_equal 10, savings[:months]
   end
 
   test "9700 at 6% matches the audit savings figure" do
     neutral = LoanPayoff.project(principal: 9_700_000, rate_percent: 6, payment: 300_000)
     plan = LoanPayoff.project(principal: 9_700_000, rate_percent: 6, payment: 400_000)
-    assert_equal 240_582, LoanPayoff.savings(neutral: neutral, plan: plan)[:interest]
+    assert_equal 240_580, LoanPayoff.savings(neutral: neutral, plan: plan)[:interest]
   end
 
   test "9750 at 6% savings between 300 and 400 matches the live simulator" do
     neutral = LoanPayoff.project(principal: 9_750_000, rate_percent: 6, payment: 300_000)
     plan = LoanPayoff.project(principal: 9_750_000, rate_percent: 6, payment: 400_000)
-    assert_equal({ interest: 243_341, months: 9 }, LoanPayoff.savings(neutral: neutral, plan: plan))
+    assert_equal({ interest: 243_340, months: 9 }, LoanPayoff.savings(neutral: neutral, plan: plan))
   end
 
   test "edge cases from the reference solver" do

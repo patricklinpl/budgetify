@@ -64,14 +64,42 @@ class LoanEditLoanFieldsTest < ActionDispatch::IntegrationTest
 
     # [reference] after the same edits in YNAB the Payoff Date tracked the
     # paired $400 target and stayed Feb 2029, and the savings gap was 4
-    # months. The captured interest-savings figure was $123.61; the solver's
-    # closed form yields $123.618 here, shown as $123.62 - a sub-cent
-    # rounding-method edge inside YNAB's unobservable arithmetic, not a
-    # behavioral difference (at 6% the figures match to the cent).
+    # months. The savings figure is the difference of the per-plan-rounded
+    # interests ($921.04 - $797.43 = $123.61), exactly the captured value.
     get @edit_path
     assert_select "[data-loan-simulator-target=payoffDate]", text: "Feb 2029"
-    assert_select "[data-loan-simulator-target=interestFigure]", text: "$123.62"
+    assert_select "[data-loan-simulator-target=interestFigure]", text: "$123.61"
     assert_select "[data-loan-simulator-target=timeFigure]", text: "4 months"
+  end
+
+  test "a below-interest paired target gates the simulator's payable block on first paint (#254) [engineering]" do
+    # #254 item 2: the first paint must gate the payoff date and show the
+    # never-note, not correct only after a browser recalculate.
+    MonthlyTarget.set_debt!(@cat, 40_000, month: Date.new(2026, 12, 1))
+    get @edit_path
+    assert_response :success
+    assert_select "[data-loan-simulator-target=payableBlock][hidden]"
+    assert_select "[data-loan-simulator-target=neverNote]:not([hidden])", text: "This payment does not pay the loan off."
+  end
+
+  test "a minimum that never pays off hides the simulator comparison on first paint (#254) [engineering]" do
+    # #254 item 3: with a never-paying neutral (minimum) plan the savings
+    # comparison is meaningless and starts hidden.
+    @loan.update!(minimum_payment: 40_000)
+    MonthlyTarget.clear!(@cat)
+    get @edit_path
+    assert_response :success
+    assert_select "[data-loan-simulator-target=comparisonBlock][hidden]"
+    assert_select "[data-loan-simulator-target=neverNote]:not([hidden])"
+  end
+
+  test "a zero rate with a zero minimum renders the edit page (#254) [engineering]" do
+    # #254 item 1: the zero-payment guard keeps the page from 500ing.
+    @loan.update!(interest_rate: 0, minimum_payment: 0)
+    MonthlyTarget.clear!(@cat)
+    get @edit_path
+    assert_response :success
+    assert_select "[data-loan-simulator-target=neverNote]:not([hidden])"
   end
 
   test "invalid loan input re-renders with the error and keeps the values" do

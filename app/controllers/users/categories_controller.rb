@@ -84,8 +84,14 @@ module Users
           # the editor submits an amount and a payoff month that agree by
           # construction (each edit recomputes the other); a crafted POST
           # that disagrees is refused, checking both directions of the
-          # editor's own rounding.
-          if payoff_month && !debt_amount_matches_payoff?(@category, parsed.milliunits, payoff_month)
+          # editor's own rounding. [reference, captured 2026-12-01] a target
+          # below the monthly interest never pays the loan off: the
+          # reference editor WARNS but ACCEPTS it and stores no payoff date,
+          # so a never-paying pair saves with the payoff month dropped
+          # rather than refused.
+          if payoff_month && debt_projection_never_pays?(@category, parsed.milliunits)
+            payoff_month = nil
+          elsif payoff_month && !debt_amount_matches_payoff?(@category, parsed.milliunits, payoff_month)
             return render_target_error("The amount and the payoff month don't agree; pick one of them again.", field: true)
           end
           MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
@@ -190,6 +196,18 @@ module Users
 
         projected = LoanPayoff.project(principal: principal, rate_percent: account.interest_rate, payment: amount - account.escrow.to_i)
         projected.status == :paid_off && projected.payoff_month(first) == payoff_month.beginning_of_month
+      end
+
+      # True when the amount (net of escrow) never pays the paired loan
+      # off: below the first interest (:infinite) or exactly covering it
+      # (:constant, the balance never moves; unobserved in the reference,
+      # same family [engineering]).
+      def debt_projection_never_pays?(category, amount)
+        account = category.paired_loan_account
+        return false unless account&.interest_rate && account&.minimum_payment
+
+        LoanPayoff.project(principal: [ -account.balance, 0 ].max, rate_percent: account.interest_rate,
+          payment: amount - account.escrow.to_i).status != :paid_off
       end
 
       def render_target_error(message, field: false)

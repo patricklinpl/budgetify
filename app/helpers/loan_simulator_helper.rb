@@ -55,6 +55,12 @@ module LoanSimulatorHelper
     amount = MonthlyTarget.debt?(category) ? category.goal_target.to_i : account.minimum_payment
     net = amount - account.escrow.to_i
     projected = LoanPayoff.project(principal: principal, rate_percent: account.interest_rate, payment: net)
+    # [reference, captured 2026-12-01] a target below the monthly interest
+    # is WARNED about but accepted, and the editor degenerates: the payoff
+    # date clears, the summary shows Time Remaining "-1 months" with
+    # Remaining to Pay / Principal / Interest all $0.00, and the
+    # extra/savings/time lines vanish.
+    never_pays = projected.status != :paid_off
     # [engineering] a payment that never pays off shows no date; fall back
     # to the first payment month so the picker has a value (unobserved).
     shown_month = category.goal_target_date ||
@@ -73,12 +79,36 @@ module LoanSimulatorHelper
       first_payment_month: first,
       payoff_month: shown_month.beginning_of_month,
       due_day: category.goal_day,
-      time_remaining: LoanPayoff.editor_time_span(months_remaining),
-      remaining_to_pay: projected.total_payment,
-      interest: projected.interest_accrued,
+      never_pays: never_pays,
+      monthly_interest: LoanPayoff.cent((principal * account.interest_rate.to_f / 100 / 12).round),
+      time_remaining: never_pays ? "-1 months" : LoanPayoff.editor_time_span(months_remaining),
+      remaining_to_pay: never_pays ? 0 : projected.total_payment,
+      summary_principal: never_pays ? 0 : principal,
+      interest: never_pays ? 0 : projected.interest_accrued,
       plan: projected,
       neutral: neutral,
       savings: LoanPayoff.savings(neutral: neutral, plan: projected)
     }
+  end
+
+  # [reference, captured 2026-12-01] a loan whose paired Debt Payment
+  # Target is below the estimated monthly interest carries a persistent
+  # warning on the account page: "We estimate the interest charges for
+  # this loan will be greater than your monthly target. Increase your
+  # target to at least $X, or to the account minimum of $Y". X is the
+  # month-start-balance interest estimate; the capture showed $48.76 where
+  # that formula yields $48.75 (9750 @ 6%), a one-cent deviation pending
+  # the next capture session [engineering]. The equality case is
+  # unobserved; only a strictly-greater estimate warns [engineering].
+  def loan_below_interest_warning(account, fmt)
+    return nil unless account.loan? && !account.closed? && account.interest_rate && account.minimum_payment
+
+    category = account.paired_category
+    return nil unless category && MonthlyTarget.debt?(category)
+
+    estimate = account.estimated_month_interest(Date.current)
+    return nil unless estimate > category.goal_target.to_i
+
+    "We estimate the interest charges for this loan will be greater than your monthly target. "       "Increase your target to at least #{money_with_exact(fmt, estimate)}, "       "or to the account minimum of #{money_with_exact(fmt, account.minimum_payment)}"
   end
 end

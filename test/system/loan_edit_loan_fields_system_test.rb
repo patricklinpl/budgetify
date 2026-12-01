@@ -47,8 +47,8 @@ class LoanEditLoanFieldsSystemTest < ApplicationSystemTestCase
     assert_field "Minimum monthly payment", with: "350.00"
     # [reference] Payoff Date tracks the paired $400 target: Feb 2029 both
     # before and after; the savings figures recompute to 4 months sooner
-    # (capture read $123.61; the closed form yields $123.62, a sub-cent
-    # rounding-method edge - see the integration test).
+    # and the per-plan-rounded difference matches the captured $123.61
+    # exactly (see the integration test).
     assert_text "Feb 2029"
     within("#loan-simulator") { assert_text "4 months" }
     save_screenshot("c1_recomputed_after_edit.png")

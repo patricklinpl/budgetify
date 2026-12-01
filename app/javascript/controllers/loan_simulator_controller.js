@@ -61,7 +61,7 @@ export default class extends Controller {
       } else if (payment >= this.minimumValue) {
         this.comparisonHeadingTarget.textContent =
           `Paying +${this.money(payment - this.minimumValue)} extra every month`
-        this.interestFigureTarget.textContent = this.money(neutral.interest - result.interest)
+        this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
         this.interestLabelTarget.textContent = "Interest Savings"
         this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
         this.timeLabelTarget.textContent = "Time Savings"
@@ -71,7 +71,7 @@ export default class extends Controller {
         // negative.
         this.comparisonHeadingTarget.textContent =
           `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
-        this.interestFigureTarget.textContent = this.money(neutral.interest - result.interest)
+        this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
         this.interestLabelTarget.textContent = "Interest Savings"
         this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
         this.timeLabelTarget.textContent = "Time Savings"
@@ -128,6 +128,13 @@ export default class extends Controller {
     const cleaned = text.replace(/[^0-9.\-]/g, "")
     if (cleaned === "" || isNaN(Number(cleaned))) return null
     return Math.round(Number(cleaned) * 1000)
+  }
+
+  // [reference, captured 2026-12-01] each plan's interest rounds to the
+  // cent before the savings difference ($921.04 - $797.43 = $123.61, not
+  // the round-after-subtract $123.62).
+  cent(milliunits) {
+    return Math.round(milliunits / 10) * 10
   }
 
   money(milliunits) {
