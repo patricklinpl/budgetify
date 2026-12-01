@@ -476,12 +476,12 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     get users_budget_path(@budget.public_id)
     assert_select ".shell-panel-row", text: /Underfunded\s*\$90\.00/
     whole_ready = css_select(".shell-pill-amount").first.text.strip
-    whole_targets = css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+    whole_targets = css_select(".shell-panel-row").find { |n| n.text.include?(Date.current.strftime("%B")) && n.text.include?("Targets") }&.text&.squish
 
     get users_budget_path(@budget.public_id, view: food.public_id)
     assert_select ".shell-panel-row", text: /Underfunded\s*\$20\.00/
     assert_equal whole_ready, css_select(".shell-pill-amount").first.text.strip
-    assert_equal whole_targets, css_select(".shell-panel-row").find { |n| n.text.include?("November") && n.text.include?("Targets") }&.text&.squish
+    assert_equal whole_targets, css_select(".shell-panel-row").find { |n| n.text.include?(Date.current.strftime("%B")) && n.text.include?("Targets") }&.text&.squish
   end
 
   test "[reference] under a view Assigned, Activity, Available and Left Over are summed over the view's categories only" do
