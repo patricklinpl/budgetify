@@ -233,9 +233,12 @@ class Account < ApplicationRecord
 
   # Close zeroes a tracking balance with an adjustment and keeps history.
   def close!
-    raise Blocked, "Only tracking accounts with a nonzero balance can be closed with a zeroing adjustment; this account is on budget." if !tracking? && !balance.zero?
+    raise Blocked, "Only tracking and loan accounts with a nonzero balance can be closed with a zeroing adjustment; this account is on budget." if !(tracking? || loan?) && !balance.zero?
     transaction do
-      adjust_balance!(0) if tracking?
+      # [reference, captured 2026-12-01] closing a balanced loan zeroes it via
+      # an automatic adjustment ("Adjust Balance & Close"); the adjustment
+      # stays after reopening.
+      adjust_balance!(0) if tracking? || loan?
       update!(closed: true)
     end
     self
