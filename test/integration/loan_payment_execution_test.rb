@@ -74,6 +74,83 @@ class LoanPaymentExecutionTest < ActionDispatch::IntegrationTest
     assert_equal(-48_750, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
   end
 
+  # Side rows are owned by the payment editor: the register must not offer
+  # the charge editor for them (#260 review: the link 404'd).
+  test "side rows carry no register edit link" do
+    record("50")
+    get "#{@base}/accounts/#{@loan.public_id}/transactions"
+    assert_response :success
+    side = @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated")
+    assert_no_match "loan_charges/#{side.public_id}", response.body
+    assert_match "Estimated interest", response.body
+  end
+
+  # [engineering] a second edit must find the side rows the first edit
+  # generated (they carry "#g2" request ids — #260 review).
+  test "a second edit replaces the re-generated side rows in one Undo step" do
+    record("50")
+    mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)
+    url = "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{mirror.public_id}"
+    patch url, params: { payment: { amount: "30", date: Date.current.iso8601, memo: "memo", from_account_id: @cash.public_id } }
+    assert_response :redirect
+    patch url, params: { payment: { amount: "40", date: Date.current.iso8601, memo: "memo", from_account_id: @cash.public_id } }
+    assert_response :redirect
+
+    live = @loan.transactions.not_deleted.where(loan_kind: "interest_estimated")
+    assert_equal 1, live.count
+    assert_equal(-40_000, live.first.amount)
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal(-40_000, @cash.reload.balance)
+
+    post "#{@base}/undo"
+    assert_equal(-30_000, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+    assert_equal(-30_000, @cash.reload.balance)
+  end
+
+  # [engineering] delete after an edit must take the re-generated side rows
+  # too ("#g2" ids — #260 review).
+  test "deleting after an edit takes the re-generated side rows and Undo restores them" do
+    record("50")
+    mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)
+    url = "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{mirror.public_id}"
+    patch url, params: { payment: { amount: "30", date: Date.current.iso8601, memo: "memo", from_account_id: @cash.public_id } }
+    assert_response :redirect
+
+    delete url
+    assert_response :redirect
+    assert_nil @loan.transactions.not_deleted.find_by(loan_kind: "interest_estimated")
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal(0, @cash.reload.balance)
+
+    post "#{@base}/undo"
+    assert_equal(-30_000, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+    assert_equal(-30_000, @cash.reload.balance)
+  end
+
+  # [engineering] moving a payment across a month boundary re-derives the
+  # estimate against the new month with the moved payment and its replaced
+  # side rows backed out of the month-start balance (#260 review): without
+  # the back-out the estimate would come out a cent low ($48.74).
+  test "a cross-month edit re-derives against the true new month-start balance" do
+    @loan.transactions.update_all(date: Date.new(2026, 10, 15))
+    travel_to Date.new(2026, 11, 20) do
+      record("50")
+      assert_equal(-48_750, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+    end
+    assert_equal(-9_748_750, @loan.reload.balance)
+
+    mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)
+    patch "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{mirror.public_id}",
+      params: { payment: { amount: "50", date: Date.current.iso8601, memo: "memo", from_account_id: @cash.public_id } }
+    assert_response :redirect
+
+    live = @loan.transactions.not_deleted.where(loan_kind: "interest_estimated")
+    assert_equal 1, live.count
+    assert_equal Date.current, live.first.date
+    assert_equal(-48_750, live.first.amount)
+    assert_equal(-9_748_750, @loan.reload.balance)
+  end
+
   test "deleting a payment takes its side rows and Undo restores them" do
     record("50")
     mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)
