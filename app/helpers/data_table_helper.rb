@@ -26,6 +26,10 @@ module DataTableHelper
   # Payment Target (MonthlyTarget.debt?, #66 LOAN-06). It states two existing
   # facts and makes no claim about funding, carryover or the target mode. The
   # meter value is clamped for display; assigned is the actual amount.
+  # #66 LOAN-08 due-day display slice: YNAB's grid row reads "$400.00
+  # needed by the 31st" / "by the 15th" [reference, captured 2026-12-01],
+  # but the funded-state row text is not yet captured, so the row keeps
+  # the assigned-of text until that capture lands (next-capture list).
   def target_need(category, assigned, format)
     return unless MonthlyTarget.monthly?(category) || MonthlyTarget.debt?(category)
 
