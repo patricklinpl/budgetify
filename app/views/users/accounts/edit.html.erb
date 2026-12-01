@@ -99,6 +99,8 @@
     </section>
   <% end %>
 
+  <%= render "users/accounts/loan_simulator" %>
+
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
     <% if @account.tracking? && !@account.closed %>
