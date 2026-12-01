@@ -20,7 +20,7 @@ export default class extends Controller {
     "totalsBlock", "remainingTotal", "interestFigureTotal", "reset"
   ]
   static values = {
-    principal: Number, rate: Number, minimum: Number,
+    principal: Number, rate: Number, minimum: Number, escrow: Number,
     defaultPayment: Number, firstMonth: String
   }
 
@@ -36,7 +36,10 @@ export default class extends Controller {
     const extraApplied = Math.min(extra, this.principalValue)
     const t = this.principalValue - extraApplied
     const e = this.rateValue / 100 / 12
-    const result = this.project(t, e, payment)
+    // [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
+    // paymentAmount - escrowAmount; the payment input stays the full lender
+    // amount.
+    const result = this.project(t, e, payment - this.escrowValue)
 
     if (result.status === "paid_off") {
       const count = Math.ceil(result.c)
@@ -47,7 +50,7 @@ export default class extends Controller {
       this.payableBlockTarget.hidden = false
       this.neverNoteTarget.hidden = true
 
-      const neutral = this.project(this.principalValue, e, this.minimumValue)
+      const neutral = this.project(this.principalValue, e, this.minimumValue - this.escrowValue)
       const neutralCount = Math.ceil(neutral.c)
       if (payment === this.minimumValue && extraApplied === 0) {
         this.comparisonHeadingTarget.textContent = "Paying the minimum every month"
