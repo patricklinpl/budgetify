@@ -32,21 +32,54 @@ module InputTrace
   def dir = ENV["INPUT_TRACE_DIR"].presence
   def enabled? = !dir.nil?
 
+  # INPUT_TRACE_MODE=ring: one trace per browser, recorded into a ring buffer
+  # (RING_KB) for the whole run. A passing test costs only the recording, with no
+  # stop and no flush; the trace is read only when a test fails (then tracing
+  # restarts) and, with INPUT_TRACE_CONTROL=1, once at the end of the run.
+  RING_KB = 30_000
+  RING_LEAD_US = 1_000_000 # a failed test's trace starts this long before its setup
+
+  def ring? = ENV["INPUT_TRACE_MODE"] == "ring"
+
+  # Trace timestamps are CLOCK_MONOTONIC microseconds on Linux, the same clock as this.
+  def now_us = (Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1_000_000).to_i
+
   def start(browser)
     return unless enabled?
 
+    @test_start_us = now_us
+    return if ring? && @conn && @ring_browser.equal?(browser)
+
+    close_conn
     @conn = connect(browser)
-    @started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    cmd("Tracing.start", transferMode: "ReturnAsStream", streamFormat: "json",
-        traceConfig: { recordMode: "recordAsMuchAsPossible", includedCategories: CATEGORIES })
+    @ring_browser = browser
+    begin_trace
     @start_error = nil
   rescue StandardError => e
     @conn = nil
     @start_error = e.class.name
   end
 
-  # Returns the events of the finished trace, or nil. Always closes the connection.
-  def stop
+  def begin_trace
+    config = { recordMode: ring? ? "recordContinuously" : "recordAsMuchAsPossible", includedCategories: CATEGORIES }
+    config[:traceBufferSizeInKb] = RING_KB if ring?
+    cmd("Tracing.start", transferMode: "ReturnAsStream", streamFormat: "json", traceConfig: config)
+  end
+
+  # Events of the failed test (ring mode): from RING_LEAD_US before its setup.
+  def since_test_start(events) = events.select { |e| e["ts"].to_i >= @test_start_us - RING_LEAD_US }
+
+  def close_conn
+    @conn&.close
+  rescue StandardError
+    nil
+  ensure
+    @conn = nil
+  end
+
+  # Returns the events of the finished trace, or nil. Closes the connection, except in
+  # ring mode with restart: true, where tracing starts again for the rest of the run.
+  def stop(restart: false)
     return unless @conn
 
     done = Queue.new
@@ -55,17 +88,15 @@ module InputTrace
     cmd("Tracing.end")
     params = Timeout.timeout(20) { done.pop }
     @stop_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000).round
-    read_stream(params["stream"])
+    events = read_stream(params["stream"])
+    begin_trace if restart && ring?
+    events
   rescue StandardError => e
     @start_error = e.class.name
+    close_conn
     nil
   ensure
-    begin
-      @conn&.close
-    rescue StandardError
-      nil
-    end
-    @conn = nil
+    close_conn unless restart && ring? && @conn && @start_error.nil?
   end
 
   def start_error = @start_error
