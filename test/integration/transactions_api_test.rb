@@ -174,6 +174,51 @@ class TransactionsApiTest < ActionDispatch::IntegrationTest
     assert_equal(-50000, response.parsed_body.fetch("data").fetch("account").fetch("balance"))
   end
 
+  # [engineering] Moving a transaction between accounts is internal-only
+  # (the loan payment editor, #66 LOAN-08): the API ignores account_id on
+  # update, exactly as it did before the move existed.
+  test "PUT ignores account_id and never moves a transaction" do
+    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    post "/v1/plans/#{@plan.public_id}/transactions",
+      params: { transaction: { account_id: @account.public_id, date: @current.iso8601, amount: -45000, category_id: @groceries.public_id } },
+      headers: auth_headers, as: :json
+    id = response.parsed_body.fetch("data").fetch("transaction").fetch("id")
+
+    put "/v1/plans/#{@plan.public_id}/transactions/#{id}",
+      params: { transaction: { account_id: savings.public_id, memo: "updated" } },
+      headers: auth_headers, as: :json
+
+    assert_response :ok
+    transaction = response.parsed_body.fetch("data").fetch("transaction")
+    assert_equal @account.public_id, transaction.fetch("account_id")
+
+    get "/v1/plans/#{@plan.public_id}/accounts/#{@account.public_id}", headers: auth_headers
+    assert_equal(-45000, response.parsed_body.fetch("data").fetch("account").fetch("balance"))
+    get "/v1/plans/#{@plan.public_id}/accounts/#{savings.public_id}", headers: auth_headers
+    assert_equal 0, response.parsed_body.fetch("data").fetch("account").fetch("balance")
+  end
+
+  test "PATCH bulk ignores account_id and never moves a transaction" do
+    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    post "/v1/plans/#{@plan.public_id}/transactions",
+      params: { transactions: [ { account_id: @account.public_id, date: @current.iso8601, amount: -2000 } ] },
+      headers: auth_headers, as: :json
+    id = response.parsed_body.fetch("data").fetch("transaction_ids").first
+
+    patch "/v1/plans/#{@plan.public_id}/transactions",
+      params: { transactions: [ { id: id, account_id: savings.public_id, approved: true } ] },
+      headers: auth_headers, as: :json
+
+    assert_response :ok
+    transaction = response.parsed_body.fetch("data").fetch("transactions").first
+    assert_equal @account.public_id, transaction.fetch("account_id")
+
+    get "/v1/plans/#{@plan.public_id}/accounts/#{@account.public_id}", headers: auth_headers
+    assert_equal(-2000, response.parsed_body.fetch("data").fetch("account").fetch("balance"))
+    get "/v1/plans/#{@plan.public_id}/accounts/#{savings.public_id}", headers: auth_headers
+    assert_equal 0, response.parsed_body.fetch("data").fetch("account").fetch("balance")
+  end
+
   test "PATCH bulk updates by id and import_id" do
     post "/v1/plans/#{@plan.public_id}/transactions",
       params: { transactions: [
