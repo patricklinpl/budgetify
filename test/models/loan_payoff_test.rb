@@ -102,3 +102,64 @@ class LoanPayoffTest < ActiveSupport::TestCase
     assert_equal "1 year", LoanPayoff.time_span(12)
   end
 end
+
+# #66 LOAN-08 Slice D: the payoff-date inverse (payment_for_months) and the
+# editor's Time Remaining phrasing (editor_time_span), against the Debt
+# Payment Target editor capture (live 2026-12-01, test plan, restored).
+class LoanPayoffSliceDTest < ActiveSupport::TestCase
+  test "payment_for_months inverts the closed form at the captured oracle points [reference]" do
+    # 9750 @ 6%, first payment Dec 2026: Jun 2029 is 31 payments away and
+    # the editor solved $340.31; Dec 2028 is 25 away and solved $415.86.
+    assert_equal 340_310, LoanPayoff.payment_for_months(principal: 9_750_000, rate_percent: 6, months: 31)
+    assert_equal 415_860, LoanPayoff.payment_for_months(principal: 9_750_000, rate_percent: 6, months: 25)
+  end
+
+  test "the solved payment projects forward to the captured totals [reference]" do
+    first = Date.new(2026, 12, 1)
+
+    jun = LoanPayoff.project(principal: 9_750_000, rate_percent: 6, payment: 340_310)
+    assert_equal :paid_off, jun.status
+    assert_equal 31, jun.payments_remaining
+    assert_equal Date.new(2029, 6, 1), jun.payoff_month(first)
+    assert_equal 799_430, jun.interest_accrued
+    assert_equal 10_549_430, jun.total_payment
+
+    dec = LoanPayoff.project(principal: 9_750_000, rate_percent: 6, payment: 415_860)
+    assert_equal 25, dec.payments_remaining
+    assert_equal Date.new(2028, 12, 1), dec.payoff_month(first)
+    # The editor showed $646.38 and $10,396.38; the closed form lands a
+    # half-cent below on the exact milliunit and rounds to the same display.
+    assert_equal 646_383, dec.interest_accrued
+    assert_equal 10_396_383, dec.total_payment
+  end
+
+  test "payment_for_months at a zero rate divides straight [engineering]" do
+    assert_equal 100_000, LoanPayoff.payment_for_months(principal: 1_200_000, rate_percent: 0, months: 12)
+    # straight division can land under the cent; it still rounds up
+    assert_equal 83_340, LoanPayoff.payment_for_months(principal: 1_000_000, rate_percent: 0, months: 12)
+  end
+
+  test "payment_for_months guards a non-positive principal or count [engineering]" do
+    assert_equal 0, LoanPayoff.payment_for_months(principal: 0, rate_percent: 6, months: 31)
+    assert_equal 0, LoanPayoff.payment_for_months(principal: -5_000, rate_percent: 6, months: 31)
+    assert_equal 0, LoanPayoff.payment_for_months(principal: 9_750_000, rate_percent: 6, months: 0)
+    assert_equal 0, LoanPayoff.payment_for_months(principal: 9_750_000, rate_percent: 6, months: -3)
+  end
+
+  test "editor_time_span phrases the summary Time Remaining [reference]" do
+    # Captured 2026-12-01: whole years "2 years" (Dec 2028), mixed "2 yrs,
+    # 6 mos" (Jun 2029) and "2 yrs, 2 mos" ($400 -> Feb 2029). Months count
+    # excludes the first payment month (31 payments -> 30 remaining).
+    assert_equal "2 years", LoanPayoff.editor_time_span(24)
+    assert_equal "2 yrs, 6 mos", LoanPayoff.editor_time_span(30)
+    assert_equal "2 yrs, 2 mos", LoanPayoff.editor_time_span(26)
+    assert_equal "1 year", LoanPayoff.editor_time_span(12)
+    # [engineering] singulars and under-a-year spans are unobserved and
+    # follow the same pattern.
+    assert_equal "1 yr, 1 mo", LoanPayoff.editor_time_span(13)
+    assert_equal "1 yr, 11 mos", LoanPayoff.editor_time_span(23)
+    assert_equal "11 mos", LoanPayoff.editor_time_span(11)
+    assert_equal "1 mo", LoanPayoff.editor_time_span(1)
+    assert_equal "0 mos", LoanPayoff.editor_time_span(0)
+  end
+end

@@ -69,6 +69,47 @@ class LoanPayoff
     Result.new(status: :paid_off, fractional_count: c, interest_accrued: (c * n - (t - i)).round, payment: n)
   end
 
+  # The monthly payment that pays the principal off in exactly `months`
+  # payments (#66 LOAN-08 Slice D, the Debt Payment Target editor's payoff
+  # date). This is the inverse of the closed form above: at i = 0,
+  # n = e*t / (1 - (1+e)^-months); at a zero rate, n = t / months.
+  # [reference, captured 2026-12-01] the reference editor rounds the solved
+  # payment UP to the cent and then projects forward with that rounded
+  # payment: 9750 @ 6% solved $340.3046 for Jun 2029 (31 payments from Dec
+  # 2026) and showed $340.31 with interest $799.43 and remaining $10,549.43
+  # (exactly the forward projection of 340310 milliunits), and $415.8556 for
+  # Dec 2028 (25 payments) showed $415.86 with $646.38 / $10,396.38.
+  def self.payment_for_months(principal:, rate_percent:, months:)
+    t = principal.to_i
+    count = months.to_i
+    return 0 if t <= 0 || count <= 0
+
+    e = rate_percent.to_f / 100 / 12
+    n = if e.zero?
+      t.to_f / count
+    else
+      e * t / (1 - (1 + e)**-count)
+    end
+    (n / 10.0).ceil * 10
+  end
+
+  # [reference, captured 2026-12-01] whole-year spans show as "2 years";
+  # mixed spans show as "2 yrs, 6 mos" / "2 yrs, 2 mos". [engineering]
+  # singulars ("1 yr, 1 mo") and under-a-year spans ("6 mos") are
+  # unobserved and follow the same pattern.
+  def self.editor_time_span(months)
+    months = months.to_i
+    if months >= 12 && (months % 12).zero?
+      "#{months / 12} #{(months / 12) == 1 ? "year" : "years"}"
+    elsif months >= 12
+      years = months / 12
+      rest = months % 12
+      "#{years} #{years == 1 ? "yr" : "yrs"}, #{rest} #{rest == 1 ? "mo" : "mos"}"
+    else
+      "#{months} #{months == 1 ? "mo" : "mos"}"
+    end
+  end
+
   # [reference] interest savings = the neutral (minimum-payment) plan's
   # interest minus the simulated plan's interest; time savings is the gap
   # between the two payoff months, which with a shared first-payment month

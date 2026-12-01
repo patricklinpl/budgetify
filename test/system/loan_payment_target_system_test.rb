@@ -35,7 +35,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     # wait for the field controller before typing: the submit stays disabled
     # until it has wired the input events (same sync as the target system test)
     assert_selector "[data-controller~=field][data-field-ready=true]"
-    fill_in "Pay every month", with: "400"
+    fill_in "Monthly Payment", with: "400"
     assert_button "Create target", disabled: false
     settled_click_button_until "Create target"
     assert_text "Target saved."
@@ -46,5 +46,51 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     assert_text "$0.00 assigned of $400.00 monthly payment"
     assert_text "$400.00 more needed this month"
     save_screenshot("c6_grid_need.png")
+  end
+
+  # #66 LOAN-08 Slice D: pick a payoff date in the editor and the amount
+  # recomputes; save persists the date and the due day and the editor
+  # reopens on them [reference, captured 2026-12-01]. Synthetic figures.
+  test "picking a payoff date recomputes the amount and the save keeps the date and due day [reference]" do
+    @loan.update!(interest_rate: 6, minimum_payment: 300_000)
+    first = Date.current.next_month.beginning_of_month
+    picked = first.advance(months: 5) # 6 payments out
+    expected = LoanPayoff.payment_for_months(principal: 10_000_000, rate_percent: 6, months: 6)
+
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_text "DEBT PAYMENT TARGET"
+    assert_selector "[data-controller~=debt-target]"
+    find("[data-debt-target-target=dateButton]").click
+    assert_selector ".debt-target__picker:not([hidden])"
+    save_screenshot("d_picker_open.png")
+    # the picker opens on the projected payoff year (36 months out); step
+    # the year nav to the picked month whatever the calendar month is
+    open_year = first.advance(months: 36).year
+    (open_year - picked.year).times { find("button[aria-label='Previous year']").click }
+    find(".debt-target__month", text: picked.strftime("%b")).click
+    assert_no_selector ".debt-target__picker:not([hidden])"
+
+    # [reference] the amount recomputes from the picked date and the
+    # summary follows
+    assert_equal format("%.2f", expected / 1000.0), find("#target_amount").value
+    assert_selector "[data-debt-target-target=dateLabel]", text: picked.strftime("%b %Y")
+    assert_selector "[data-debt-target-target=summaryTime]", text: LoanPayoff.editor_time_span(5)
+    select "15th", from: "target_due_day"
+    save_screenshot("d_editor_picked.png")
+
+    assert_button "Create target", disabled: false
+    settled_click_button_until "Create target"
+    assert_text "Target saved."
+    @cat.reload
+    assert_equal picked.beginning_of_month, @cat.goal_target_date
+    assert_equal 15, @cat.goal_day
+    assert_equal expected, @cat.goal_target
+
+    # [reference] the editor reopens on the saved date and day
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_selector "[data-debt-target-target=dateLabel]", text: picked.strftime("%b %Y")
+    assert page.has_select?("target_due_day", selected: "15th")
+    assert_equal @plan.currency_format.format_milliunits(expected), find("#target_amount").value
+    save_screenshot("d_editor_reopened.png")
   end
 end

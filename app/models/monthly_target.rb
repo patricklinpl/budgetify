@@ -17,12 +17,16 @@ class MonthlyTarget
   # payment amount. [reference] Creating it on the paired category and saving
   # 400 monthly showed 400 needed / 0 assigned / 400 underfunded, and the
   # earlier 300 payment stayed recorded (audit 2026-11-23). The YNAB API spec
-  # defaults goal_type to DEBT for categories paired to a loan account and
-  # does not support goal_target_date there, so a debt target is always a
-  # plain monthly amount here.
+  # defaults goal_type to DEBT for categories paired to a loan account.
+  # #66 LOAN-08 Slice D: the target can also carry a payoff month
+  # (goal_target_date) and a due day (goal_day): [reference, captured
+  # 2026-12-01] saving payoff Jun 2029 (recomputed amount $340.31) kept the
+  # date when the editor was reopened, and "Every 15th" saved as "by the
+  # 15th". A nil goal_day is the last day of the month. The "By the 15th of
+  # the Month" display text arrives with the panel display slice.
 
   def self.debt?(category)
-    category.goal_type == "DEBT" && category.goal_cadence == 1 && category.goal_target_date.nil? && category.goal_target.to_i.positive?
+    category.goal_type == "DEBT" && category.goal_cadence == 1 && category.goal_target.to_i.positive?
   end
 
   def self.any?(category)
@@ -99,13 +103,20 @@ class MonthlyTarget
       goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month)
   end
 
-  def self.set_debt!(category, amount, month:)
+  def self.set_debt!(category, amount, month:, payoff_month: nil, due_day: nil)
     raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !debt?(category)
     raise Refused, "A debt payment target belongs on a category paired with an open loan account." unless category.loan_paired?
+    unless due_day.nil? || (due_day.is_a?(Integer) && due_day.between?(1, 31))
+      raise Refused, "Choose a day of the month from 1 to 31."
+    end
+    if payoff_month && payoff_month < month.beginning_of_month
+      raise Refused, "Choose a payoff month from this month on."
+    end
 
     category.update!(goal_type: "DEBT", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
-      goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month)
+      goal_target_date: payoff_month&.beginning_of_month, goal_day: due_day,
+      goal_creation_month: category.goal_creation_month || month)
   end
 
   def self.clear!(category)

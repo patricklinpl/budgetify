@@ -1,0 +1,209 @@
+import { Controller } from "@hotwired/stimulus"
+
+// Debt Payment Target editor (#66 LOAN-08 Slice D): the payoff date and the
+// monthly payment recompute each other in-page, and the summary block and
+// the comparison line follow either change. Nothing persists until Save
+// Target submits the form.
+// [reference, captured 2026-12-01] the math is YNAB's closed-form
+// fractional-count formula, identical to LoanPayoff on the server and to
+// the payoff simulator: date -> amount solves n = e*t/(1-(1+e)^-N) at N =
+// months from the first payment month to the payoff month inclusive and
+// rounds UP to the cent (Jun 2029 -> $340.31, Dec 2028 -> $415.86 at 9750 @
+// 6%); amount -> date projects forward and ceils ($400 -> Feb 2029).
+export default class extends Controller {
+  static targets = [
+    "amount", "dateButton", "dateLabel", "picker", "yearLabel", "payoffField",
+    "summaryMinimum", "summaryTime", "summaryRemaining", "summaryPrincipal",
+    "summaryInterest", "comparisonHeading", "interestFigure", "interestLabel",
+    "timeFigure", "timeLabel"
+  ]
+  static values = {
+    principal: Number, rate: Number, minimum: Number, escrow: Number,
+    firstMonth: String, payoffMonth: String
+  }
+
+  connect() {
+    this.pickerYear = Number(this.payoffMonthValue.slice(0, 4))
+    this.updateSummary()
+  }
+
+  togglePicker() {
+    this.pickerYear = Number(this.payoffMonthValue.slice(0, 4))
+    this.renderYear()
+    this.pickerTarget.hidden = !this.pickerTarget.hidden
+  }
+
+  prevYear() { this.pickerYear -= 1; this.renderYear() }
+  nextYear() { this.pickerYear += 1; this.renderYear() }
+
+  renderYear() {
+    this.yearLabelTarget.textContent = this.pickerYear
+    const first = new Date(this.firstMonthValue + "T00:00:00")
+    this.pickerTarget.querySelectorAll("[data-debt-target-month-param]").forEach((button) => {
+      const month = Number(button.dataset.debtTargetMonthParam)
+      const disabled = this.pickerYear < first.getFullYear() ||
+        (this.pickerYear === first.getFullYear() && month < first.getMonth() + 1)
+      button.disabled = disabled
+      button.classList.toggle("debt-target__month--selected",
+        `${this.pickerYear}-${String(month).padStart(2, "0")}` === this.payoffMonthValue)
+    })
+  }
+
+  pickMonth(event) {
+    const month = String(event.params.month).padStart(2, "0")
+    this.payoffMonthValue = `${this.pickerYear}-${month}`
+    this.pickerTarget.hidden = true
+    this.dateLabelTarget.textContent = this.monthYear(this.payoffDate())
+    this.payoffFieldTarget.value = this.payoffMonthValue
+    // [reference, captured 2026-12-01] picking a date recomputes the amount.
+    const n = this.paymentForMonths(this.monthsToPayoff())
+    if (n > 0) this.amountTarget.value = (n / 1000).toFixed(2)
+    this.updateSummary()
+  }
+
+  amountChanged() {
+    const payment = this.parseMoney(this.amountTarget.value)
+    if (payment === null || payment <= 0) return
+    // [reference] editing the amount recomputes the payoff date.
+    const result = this.project(this.principalValue, this.rateValue / 100 / 12, payment - this.escrowValue)
+    if (result.status !== "paid_off") return
+    const first = new Date(this.firstMonthValue + "T00:00:00")
+    const payoff = new Date(first.getFullYear(), first.getMonth() + Math.ceil(result.c) - 1, 1)
+    this.payoffMonthValue = this.yearMonth(payoff)
+    this.dateLabelTarget.textContent = this.monthYear(payoff)
+    this.payoffFieldTarget.value = this.payoffMonthValue
+    this.updateSummary()
+  }
+
+  monthsToPayoff() {
+    const first = new Date(this.firstMonthValue + "T00:00:00")
+    const payoff = this.payoffDate()
+    return (payoff.getFullYear() - first.getFullYear()) * 12 +
+      (payoff.getMonth() - first.getMonth()) + 1
+  }
+
+  payoffDate() {
+    return new Date(this.payoffMonthValue + "-01T00:00:00")
+  }
+
+  updateSummary() {
+    const payment = this.parseMoney(this.amountTarget.value)
+    if (payment === null || payment <= 0) return
+    const e = this.rateValue / 100 / 12
+    const result = this.project(this.principalValue, e, payment - this.escrowValue)
+    if (result.status !== "paid_off") return
+
+    this.summaryMinimumTarget.textContent = this.money(this.minimumValue)
+    this.summaryTimeTarget.textContent = this.editorTimeSpan(this.monthsToPayoff() - 1)
+    this.summaryRemainingTarget.textContent = this.money(Math.round((payment - this.escrowValue) * result.c))
+    this.summaryPrincipalTarget.textContent = this.money(this.principalValue)
+    this.summaryInterestTarget.textContent = this.money(result.interest)
+
+    // [reference] header comparison against the minimum: "Paying +$100.00
+    // extra every month / $243.34 Interest Savings / 9 months Time Savings"
+    // (400 vs 300 at 9750 @ 6%). [engineering] the at-minimum and
+    // below-minimum wordings mirror the payoff simulator (unobserved here).
+    const neutral = this.project(this.principalValue, e, this.minimumValue - this.escrowValue)
+    if (neutral.status !== "paid_off") return
+    const neutralCount = Math.ceil(neutral.c)
+    const count = Math.ceil(result.c)
+    if (payment === this.minimumValue) {
+      this.comparisonHeadingTarget.textContent = "Paying the minimum every month"
+      this.interestFigureTarget.textContent = this.money(neutral.interest)
+      this.interestLabelTarget.textContent = "Interest Remaining"
+      this.timeFigureTarget.textContent = this.timeSpan(neutralCount)
+      this.timeLabelTarget.textContent = "Time Remaining"
+    } else if (payment > this.minimumValue) {
+      this.comparisonHeadingTarget.textContent =
+        `Paying +${this.money(payment - this.minimumValue)} extra every month`
+      this.interestFigureTarget.textContent = this.money(neutral.interest - result.interest)
+      this.interestLabelTarget.textContent = "Interest Savings"
+      this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
+      this.timeLabelTarget.textContent = "Time Savings"
+    } else {
+      this.comparisonHeadingTarget.textContent =
+        `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
+      this.interestFigureTarget.textContent = this.money(neutral.interest - result.interest)
+      this.interestLabelTarget.textContent = "Interest Savings"
+      this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
+      this.timeLabelTarget.textContent = "Time Savings"
+    }
+  }
+
+  // The reference solver: exact fractional count, no iteration. t
+  // principal, e monthly rate, n payment, i final balance (0).
+  project(t, e, n) {
+    const i = 0
+    if (i === t) return { status: "paid_off", c: 0, interest: 0 }
+    const r = Math.round(t * e)
+    if (n >= t + r) return { status: "paid_off", c: 1, interest: r }
+    if (n <= 0) return { status: "infinite", c: 0, interest: 0 }
+    if (e === 0) return { status: "paid_off", c: (t - i) / n, interest: 0 }
+    const o = n - i * e, a = n - t * e
+    if (a === 0) return { status: "constant", c: 0, interest: 0 }
+    if (a < 0) return { status: "infinite", c: 0, interest: 0 }
+    const c = Math.log(o / a) / Math.log(1 + e)
+    return { status: "paid_off", c: c, interest: Math.round(c * n - (t - i)) }
+  }
+
+  // [reference, captured 2026-12-01] the solved payment rounds UP to the
+  // cent; the forward projection of the rounded payment reproduces the
+  // reference's interest and remaining totals exactly.
+  paymentForMonths(months) {
+    const t = this.principalValue
+    if (t <= 0 || months <= 0) return 0
+    const e = this.rateValue / 100 / 12
+    const n = e === 0 ? t / months : e * t / (1 - Math.pow(1 + e, -months))
+    return Math.ceil(n / 10) * 10
+  }
+
+  parseMoney(text) {
+    const cleaned = text.replace(/[^0-9.\-]/g, "")
+    if (cleaned === "" || isNaN(Number(cleaned))) return null
+    return Math.round(Number(cleaned) * 1000)
+  }
+
+  money(milliunits) {
+    const negative = milliunits < 0
+    const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+      .format(Math.abs(milliunits) / 1000)
+    return negative ? `-${formatted}` : formatted
+  }
+
+  monthYear(date) {
+    return date.toLocaleString("en-US", { month: "short", year: "numeric" })
+  }
+
+  yearMonth(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+  }
+
+  // [engineering] whole-year spans of a year or more show as years,
+  // everything else as months (same rule as the payoff simulator).
+  timeSpan(months) {
+    const sign = months < 0 ? "-" : ""
+    const abs = Math.abs(months)
+    if (abs >= 12 && abs % 12 === 0) {
+      const years = abs / 12
+      return `${sign}${years} ${years === 1 ? "year" : "years"}`
+    }
+    return `${sign}${abs} ${abs === 1 ? "month" : "months"}`
+  }
+
+  // [reference, captured 2026-12-01] the summary's Time Remaining shows
+  // whole-year spans as "2 years" and mixed spans as "2 yrs, 6 mos".
+  // [engineering] singulars and under-a-year spans follow the same
+  // pattern (unobserved).
+  editorTimeSpan(months) {
+    if (months >= 12 && months % 12 === 0) {
+      const years = months / 12
+      return `${years} ${years === 1 ? "year" : "years"}`
+    }
+    if (months >= 12) {
+      const years = Math.floor(months / 12)
+      const rest = months % 12
+      return `${years} ${years === 1 ? "yr" : "yrs"}, ${rest} ${rest === 1 ? "mo" : "mos"}`
+    }
+    return `${months} ${months === 1 ? "mo" : "mos"}`
+  }
+}
