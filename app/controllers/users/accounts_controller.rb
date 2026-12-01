@@ -54,7 +54,7 @@ module Users
     end
 
     def update
-      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :rate, :payment, :escrow) : ActionController::Parameters.new.permit
+      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :rate, :payment, :escrow, :pair_category) : ActionController::Parameters.new.permit
       @form = { name: attrs[:name].to_s.strip, note: attrs[:note].to_s }
       # [reference, captured 2026-12-01] Edit Account on a loan also takes the
       # interest rate, minimum monthly payment and (mortgages only) the
@@ -65,7 +65,8 @@ module Users
         current = edit_form
         @form.merge!(rate: attrs.key?(:rate) ? attrs[:rate].to_s.strip : current[:rate],
           payment: attrs.key?(:payment) ? attrs[:payment].to_s.strip : current[:payment],
-          escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow])
+          escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow],
+          pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
       end
       @errors = []
       @errors << name_error unless PlanLifecycle.clean_name(@form[:name])
@@ -77,6 +78,9 @@ module Users
       if @account.loan?
         updates[:interest_rate] = BigDecimal(@form[:rate])
         updates[:minimum_payment] = to_milliunits(@form[:payment])
+        # Pair/Unpair (#66 LOAN-08 Slice C3): [reference, captured 2026-12-01]
+        # pairing is plain data - no transactions, assignments or targets move.
+        updates[:paired_category_id] = pair_category_for(@form[:pair_category])&.id
         # [engineering] a blank escrow field clears the amount (the reference
         # shows a single amount input; the empty-save path was not captured).
         updates[:escrow] = @form[:escrow].present? ? to_milliunits(@form[:escrow]) : nil if @account.type == "mortgage" && attrs.key?(:escrow)
@@ -284,9 +288,22 @@ module Users
           form[:rate] = @account.interest_rate ? @account.interest_rate.to_s("F").sub(/\.0+\z/, "") : ""
           form[:payment] = @account.minimum_payment ? from_milliunits(@account.minimum_payment) : ""
           form[:escrow] = @account.escrow ? from_milliunits(@account.escrow) : ""
+          form[:pair_category] = @account.paired_category&.public_id.to_s
         end
         form
       end
+
+      # Pair targets match setup eligibility: live, non-internal categories
+      # that are not a credit card's payment category. Blank means unpaired.
+      def pair_category_for(public_id)
+        return nil if public_id.blank?
+        @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).find_by(public_id: public_id)
+      end
+
+      def pair_categories
+        @pair_categories ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name)
+      end
+      helper_method :pair_categories
 
       def validate_loan_edit(form)
         errors = []
@@ -294,6 +311,9 @@ module Users
         errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
         if @account.type == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
           errors << "Enter the monthly escrow amount as a number such as 20.00."
+        end
+        if form.key?(:pair_category) && form[:pair_category].present? && pair_category_for(form[:pair_category]).nil?
+          errors << "Choose a category to pair, or leave the loan unpaired."
         end
         errors
       end
