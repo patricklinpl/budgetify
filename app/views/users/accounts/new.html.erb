@@ -28,11 +28,11 @@
     <div class="field">
       <label class="field__label" for="account_balance">Current balance</label>
       <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance_hint">
-      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for an Auto Loan, enter a positive amount owed. Recorded today as a Starting Balance.</span>
+      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for an Auto Loan or Mortgage, enter a positive amount owed. Recorded today as a Starting Balance.</span>
     </div>
     <fieldset class="plan-settings__loan">
-      <legend class="field__label">Loan details (Auto Loan only)</legend>
-      <p class="field__hint">For an Auto Loan, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
+      <legend class="field__label">Loan details (Auto Loan or Mortgage)</legend>
+      <p class="field__hint">For an Auto Loan or Mortgage, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
       <div class="field">
         <label class="field__label" for="account_rate">Interest rate (%)</label>
         <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off">
@@ -40,6 +40,21 @@
       <div class="field">
         <label class="field__label" for="account_payment">Monthly payment required by your lender</label>
         <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off">
+      </div>
+      <%# [reference, audit 2026-11-30] a mortgage setup asks whether the loan
+          has an escrow or impound account; Yes takes the monthly amount.
+          [engineering] the choice is a select alongside the other loan
+          fields rather than YNAB's yes/no step. %>
+      <div class="field">
+        <label class="field__label" for="account_escrow_choice">Escrow or impound account?</label>
+        <select class="field__input" id="account_escrow_choice" name="account[escrow_choice]">
+          <option value="no" <%= "selected" if @form[:escrow_choice] == "no" %>>No</option>
+          <option value="yes" <%= "selected" if @form[:escrow_choice] == "yes" %>>Yes</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_escrow">Monthly escrow amount</label>
+        <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
       </div>
       <div class="field">
         <label class="field__label" for="account_pair">Pair a category (optional)</label>
