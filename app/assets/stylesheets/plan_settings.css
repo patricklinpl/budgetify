@@ -63,3 +63,12 @@
     min-height: 44px;
   }
 }
+
+/* LOAN-08 Slice D (#66): debt-target payoff month picker. The twelve month
+   cells sit in a 3-column grid under the year stepper; the selected month is
+   highlighted with the same accent as the active view chip. */
+.debt-target__picker { border: 1px solid var(--color-border-input); border-radius: var(--radius-sm); padding: var(--space-2); margin-top: var(--space-2); background: var(--color-surface-raised); }
+.debt-target__picker-year { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; margin-bottom: var(--space-2); }
+.debt-target__months { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
+.debt-target__month { box-sizing: border-box; min-height: 44px; min-width: 44px; }
+.debt-target__month[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
