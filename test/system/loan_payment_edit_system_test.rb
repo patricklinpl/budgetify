@@ -35,7 +35,7 @@ class LoanPaymentEditSystemTest < ApplicationSystemTestCase
     assert_equal(950_000, @cash.reload.balance)
 
     visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
-    find("a[aria-label='Edit payment #{@mirror.date.iso8601} first']").click
+    within("tr", text: "first") { settled_click_link "Edit", name: "Edit payment link" }
     assert_current_path %r{/loan_payments/#{@mirror.public_id}/edit}
     assert_text "EDIT PAYMENT"
     assert_field "Amount", with: "50.00"
@@ -95,7 +95,7 @@ class LoanPaymentEditSystemTest < ApplicationSystemTestCase
     visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
     assert_text "$60.00"
     save_screenshot("d8_payment_before_delete.png")
-    find("a[aria-label='Edit payment #{@mirror.date.iso8601} first edited']").click
+    within("tr", text: "first edited") { settled_click_link "Edit", name: "Edit payment link" }
     assert_current_path %r{/loan_payments/#{@mirror.public_id}/edit}
     assert_text "EDIT PAYMENT"
     assert page.has_select?("From account", selected: "Savings")
@@ -118,7 +118,7 @@ class LoanPaymentEditSystemTest < ApplicationSystemTestCase
 
   test "an invalid amount keeps the editor and changes nothing" do
     visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
-    find("a[aria-label='Edit payment #{@mirror.date.iso8601} first']").click
+    within("tr", text: "first") { settled_click_link "Edit", name: "Edit payment link" }
     fill_in "Amount", with: "abc"
     click_button "Save"
     assert_text "The payment was not changed."
