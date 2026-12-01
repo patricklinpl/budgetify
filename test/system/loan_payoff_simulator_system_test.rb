@@ -1,0 +1,86 @@
+require "application_system_test_case"
+
+# #66 LOAN-02: the payoff simulator in a real browser, normal user
+# interaction only. [reference] oracle values observed in YNAB's own
+# simulator (audit 2026-11-23): at 300 Dec 2029 / 37 payments / interest
+# $966.62 / total $10,966.62; at 400 Feb 2029 / interest $709.20 / savings
+# $257.42 / 10 months saved; Reset All preserves the original minimum and
+# debt and nothing persists. Synthetic data; the date is frozen so the
+# payoff months are deterministic.
+class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
+  setup do
+    travel_to Date.new(2026, 11, 30)
+    @user = users(:one)
+    visit users_sign_in_path
+    fill_in "Email", with: @user.email_address
+    fill_in "Password", with: "password"
+    click_button "Log in"
+    assert_no_current_path users_sign_in_path
+    @plan = @user.budgets.create!(name: "Pay plan")
+    group = @plan.category_groups.create!(name: "Wants")
+    @cat = group.categories.create!(budget: @plan, name: "Car Cat")
+    @loan = Account.open!(budget: @plan, attributes: { "name" => "Car", "type" => "autoLoan", "balance" => -10_000_000 })
+    @loan.update!(interest_rate: 6, minimum_payment: 300_000, paired_category: @cat)
+  end
+
+  teardown { travel_back }
+
+  test "simulating a higher payment recomputes the projection and Reset All restores the defaults" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+
+    # default is the required minimum (no paired target): the audit's 300 figures
+    within "#loan-simulator" do
+      assert_text "$300.00 Required Minimum Payment"
+      assert_field "Monthly Payment", with: "$300.00"
+      assert_text "Dec 2029"
+      assert_text "You have 37 payments remaining on your loan."
+      assert_text "Paying the minimum every month"
+      assert_text "$966.62 Interest Remaining"
+      assert_text "37 months Time Remaining"
+      assert_text "Remaining to Pay $10,966.62"
+      assert_text "Principal $10,000.00"
+      assert_no_button "Reset All"
+    end
+    save_screenshot("c2_simulator_default.png")
+
+    # the audit's 400 figures
+    fill_in "Monthly Payment", with: "400"
+    find("#simulator_payment").send_keys(:enter)
+    within "#loan-simulator" do
+      assert_text "Feb 2029"
+      assert_text "You have 27 payments remaining on your loan."
+      assert_text "Paying +$100.00 extra every month"
+      assert_text "$257.42 Interest Savings"
+      assert_text "10 months Time Savings"
+      assert_text "Your original payoff date is Dec 2029"
+      assert_text "Remaining to Pay $10,709.20"
+      assert_text "Interest $709.20"
+      assert_button "Reset All"
+    end
+    save_screenshot("c2_simulator_at_400.png")
+
+    click_button "Reset All"
+    within "#loan-simulator" do
+      assert_field "Monthly Payment", with: "$300.00"
+      assert_text "Dec 2029"
+      assert_text "Paying the minimum every month"
+      assert_text "$966.62 Interest Remaining"
+      assert_no_text "Your original payoff date"
+      assert_no_button "Reset All"
+    end
+    save_screenshot("c2_simulator_reset.png")
+
+    # nothing persists: a reload shows the same defaults and the loan is untouched
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    within "#loan-simulator" do
+      assert_field "Monthly Payment", with: "$300.00"
+      assert_text "$966.62 Interest Remaining"
+    end
+    @loan.reload
+    assert_equal(-10_000_000, @loan.balance)
+    assert_equal 300_000, @loan.minimum_payment
+    assert_equal 6, @loan.interest_rate
+    assert_equal 1, @loan.transactions.not_deleted.count
+  end
+end
