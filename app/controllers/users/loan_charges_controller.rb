@@ -54,8 +54,9 @@ module Users
       end
 
       def set_charge
-        @charge = @budget.transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
-        raise ActiveRecord::RecordNotFound if @charge.loan_kind.blank?
+        # Recorded charges only: a payment's estimated-interest and escrow
+        # side rows (#66 LOAN-08) are not editable here.
+        @charge = @budget.transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id, loan_kind: Account::LOAN_ACTIVITY.keys)
       end
 
       def writer
