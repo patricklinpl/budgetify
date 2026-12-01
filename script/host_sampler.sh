@@ -6,6 +6,7 @@
 # memory, any process >=50% CPU) and LOGPREFIX.pids (the sampler's own pids,
 # so the caller can stop it: kill $(cat LOGPREFIX.pids)).
 out="${1:?usage: host_sampler.sh LOGPREFIX}"
+mkdir -p "$(dirname "$out")"
 vmstat -n 1 > "${out}.vmstat" 2>&1 &
 VMPID=$!
 ( while true; do
