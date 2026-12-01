@@ -8,14 +8,14 @@
 
 <section class="plan-settings">
   <%= render "users/accounts/errors", heading: "The account was not added." %>
-  <%= form_with url: users_budget_accounts_path(@budget.public_id), method: :post, scope: :account, class: "plan-settings__form" do %>
+  <%= form_with url: users_budget_accounts_path(@budget.public_id), method: :post, scope: :account, class: "plan-settings__form", data: { controller: "escrow-gate" } do %>
     <div class="field">
       <label class="field__label" for="account_name">Account nickname</label>
       <input class="field__input" id="account_name" name="account[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
     </div>
     <div class="field">
       <label class="field__label" for="account_type">Account type</label>
-      <select class="field__input" id="account_type" name="account[type]" required>
+      <select class="field__input" id="account_type" name="account[type]" required data-escrow-gate-target="type" data-action="escrow-gate#toggle">
         <option value="">Choose a type</option>
         <% Users::AccountsController::TYPE_OPTIONS.each do |label, value| %>
           <option value="<%= value %>" <%= "selected" if value == @form[:type] %>><%= label %></option>
@@ -45,6 +45,7 @@
           has an escrow or impound account; Yes takes the monthly amount.
           [engineering] the choice is a select alongside the other loan
           fields rather than YNAB's yes/no step. %>
+      <div data-escrow-gate-target="escrow">
       <div class="field">
         <label class="field__label" for="account_escrow_choice">Escrow or impound account?</label>
         <select class="field__input" id="account_escrow_choice" name="account[escrow_choice]">
@@ -55,6 +56,7 @@
       <div class="field">
         <label class="field__label" for="account_escrow">Monthly escrow amount</label>
         <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
+      </div>
       </div>
       <div class="field">
         <label class="field__label" for="account_pair">Pair a category (optional)</label>

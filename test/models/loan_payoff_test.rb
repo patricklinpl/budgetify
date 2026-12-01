@@ -77,6 +77,18 @@ class LoanPayoffTest < ActiveSupport::TestCase
     assert_equal :infinite, infinite.status
   end
 
+  test "a net payment of zero or less never pays off, even at a zero rate" do
+    # [engineering] the escrow-eats-payment corner: at a zero rate the old
+    # guard divided by the net payment (Infinity/negative counts, a 500 on
+    # the edit page); the net is guarded before the division.
+    assert_equal :infinite, LoanPayoff.project(principal: 10_000_000, rate_percent: 0, payment: 0).status
+    assert_equal :infinite, LoanPayoff.project(principal: 10_000_000, rate_percent: 0, payment: -20_000).status
+    # a net payment that is positive still pays off by straight division
+    free = LoanPayoff.project(principal: 10_000_000, rate_percent: 0, payment: 50_000)
+    assert_equal :paid_off, free.status
+    assert_equal 200, free.payments_remaining
+  end
+
   test "payoff month starts from the month after the current period" do
     result = LoanPayoff.project(principal: 10_000_000, rate_percent: 6, payment: 300_000)
     first = Date.new(2026, 12, 1)

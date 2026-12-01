@@ -197,10 +197,14 @@ module Users
         errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
         errors << "Choose how to pair a category." unless PAIR_CHOICES.include?(form[:pair])
         # [reference, audit 2026-11-30] a mortgage setup asks whether the loan
-        # has an escrow or impound account; Yes takes the monthly amount.
-        errors << "Choose whether the loan has an escrow account." unless ESCROW_CHOICES.include?(form[:escrow_choice])
-        if form[:escrow_choice] == "yes" && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
-          errors << "Enter the monthly escrow amount as a number such as 20.00."
+        # has an escrow or impound account; Yes takes the monthly amount. The
+        # question is mortgage-only: other loan types neither validate nor
+        # store it, matching the gated form fields.
+        if form[:type] == "mortgage"
+          errors << "Choose whether the loan has an escrow account." unless ESCROW_CHOICES.include?(form[:escrow_choice])
+          if form[:escrow_choice] == "yes" && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+            errors << "Enter the monthly escrow amount as a number such as 20.00."
+          end
         end
         case form[:pair]
         when "existing"
@@ -228,7 +232,7 @@ module Users
         when "new" then @budget.categories.create!(category_group: pair_group(@form), name: PlanLifecycle.clean_name(@form[:pair_name]))
         end
         { "interest_rate" => BigDecimal(@form[:rate]), "minimum_payment" => to_milliunits(@form[:payment]),
-          "escrow" => (@form[:escrow_choice] == "yes" ? to_milliunits(@form[:escrow]) : nil),
+          "escrow" => (@form[:type] == "mortgage" && @form[:escrow_choice] == "yes" ? to_milliunits(@form[:escrow]) : nil),
           "paired_category_id" => category&.id }
       end
 

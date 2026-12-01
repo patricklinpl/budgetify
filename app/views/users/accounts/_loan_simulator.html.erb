@@ -44,13 +44,23 @@
       <p class="field__hint">Extra one-off payments can have a large impact on your loan.</p>
     </div>
 
-    <div data-loan-simulator-target="payableBlock">
+    <%# [engineering] an initially non-paying plan (payment not covering
+        escrow, even at a zero rate) starts on the never-note, the same state
+        the JS shows for a non-paying simulation. %>
+    <% paying = plan.status == :paid_off %>
+    <div data-loan-simulator-target="payableBlock"<%= " hidden" unless paying %>>
       <p>Payoff Date <strong data-loan-simulator-target="payoffDate"><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") %></strong></p>
       <p>You have <strong data-loan-simulator-target="paymentsRemaining"><%= plan.payments_remaining %></strong> payments remaining on your loan.</p>
     </div>
-    <p data-loan-simulator-target="neverNote" hidden>This payment does not pay the loan off.</p>
-    <p data-loan-simulator-target="originalPayoff" hidden>Your original payoff date is
-      <strong><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") %></strong></p>
+    <p data-loan-simulator-target="neverNote"<%= " hidden" if paying %>>This payment does not pay the loan off.</p>
+    <p data-loan-simulator-target="originalPayoff" hidden>
+      <% if paying %>
+        Your original payoff date is
+        <strong><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") %></strong>
+      <% else %>
+        Your original payment did not pay the loan off.
+      <% end %>
+    </p>
 
     <% if sim[:payment] == sim[:minimum] %>
       <% heading = "Paying the minimum every month"; i_label = "Interest Remaining"; i_figure = neutral.interest_accrued
@@ -65,7 +75,9 @@
       <% heading = "Paying #{shell_money(sim[:minimum] - sim[:payment])} less than the minimum every month"; i_label = "Interest Savings"; i_figure = savings[:interest]
          t_label = "Time Savings"; t_figure = LoanPayoff.time_span(savings[:months]) %>
     <% end %>
-    <div class="plan-settings__fresh" data-loan-simulator-target="comparisonBlock">
+    <%# [engineering] the comparison needs a paying neutral (minimum) plan;
+        against a never-paying one the savings figures are meaningless. %>
+    <div class="plan-settings__fresh" data-loan-simulator-target="comparisonBlock"<%= " hidden" unless paying && neutral.status == :paid_off %>>
       <p><strong data-loan-simulator-target="comparisonHeading"><%= heading %></strong></p>
       <p><strong data-loan-simulator-target="interestFigure"><%= shell_money(i_figure) %></strong>
          <span data-loan-simulator-target="interestLabel"><%= i_label %></span></p>
@@ -73,7 +85,7 @@
          <span data-loan-simulator-target="timeLabel"><%= t_label %></span></p>
     </div>
 
-    <div data-loan-simulator-target="totalsBlock">
+    <div data-loan-simulator-target="totalsBlock"<%= " hidden" unless paying %>>
       <p>Remaining to Pay <strong data-loan-simulator-target="remainingTotal"><%= shell_money(plan.total_payment) %></strong></p>
       <p>Principal <strong data-loan-simulator-target="principalFigure"><%= shell_money(sim[:principal]) %></strong></p>
       <p>Interest <strong data-loan-simulator-target="interestFigureTotal"><%= shell_money(plan.interest_accrued) %></strong></p>
