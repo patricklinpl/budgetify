@@ -58,4 +58,4 @@ module UndoSnapshot
     after["sub"].each_key { |id| before["sub"][id] = nil unless before["sub"].key?(id) }
     before
   end
-  end
+end
