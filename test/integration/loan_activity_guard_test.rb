@@ -30,27 +30,38 @@ class LoanActivityGuardTest < ActionDispatch::IntegrationTest
     { transaction: { date: Date.current.iso8601, payee: "", category_id: "", memo: "fee", outflow: "20", inflow: "" }.merge(extra) }
   end
 
-  test "register edit cannot assign a category" do
+  # [engineering] reviewer follow-up (#255): a charge row reached through
+  # the ordinary register editor's URL is bounced to the charge editor (or
+  # 404 for delete) before the form can drift the ledger; the charge editor
+  # owns corrections (test/integration/loan_charge_edit_test.rb).
+  test "register edit with a category is bounced to the charge editor" do
     patch @base, params: register_params(category_id: @cat.public_id)
-    assert_response :unprocessable_entity
+    assert_redirected_to charge_edit_path
     assert_untouched
   end
 
-  test "register edit cannot turn the row into a transfer" do
+  test "register edit with a transfer payee is bounced to the charge editor" do
     patch @base, params: register_params(payee: "To/From Cash")
-    assert_response :unprocessable_entity
+    assert_redirected_to charge_edit_path
     assert_untouched
   end
 
-  test "register edit can still correct amount, memo and date, and delete" do
-    patch @base, params: register_params(memo: "fixed", outflow: "30", date: (Date.current - 1).iso8601)
-    assert_response :redirect
-    assert_equal(-10_030_000, @loan.reload.balance)
-    assert_equal [ "fixed", "fee", "g1" ], [ @row.reload.memo, @row.loan_kind, @row.loan_request_id ]
-    assert_nil @row.category_id
+  test "register corrections and delete move to the charge editor" do
+    get "#{@base}/edit"
+    assert_redirected_to charge_edit_path
+
+    patch @base, params: register_params(memo: "fixed", outflow: "30")
+    assert_redirected_to charge_edit_path
+    assert_untouched
+
     delete @base
-    assert_equal(-10_000_000, @loan.reload.balance)
-    assert_equal 0, @cat.month_categories.sum(:activity)
+    assert_response :not_found
+    assert_untouched
+    assert_equal "g1", @row.reload.loan_request_id
+  end
+
+  def charge_edit_path
+    "/users/budgets/#{@plan.public_id}/accounts/#{@loan.public_id}/loan_charges/#{@row.public_id}/edit"
   end
 
   test "API single and bulk updates cannot assign a category" do
