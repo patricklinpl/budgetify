@@ -125,6 +125,9 @@ module Users
     # (#66 LOAN-04). [reference, observed 2026-11-30] the full amount moves;
     # the paired category's Available can go negative; Ready to Assign is
     # untouched. The source row carries payee "Payment: <loan name>".
+    # That loan was opened in the payment month, so the estimate was $0;
+    # LOAN-08 Slice B holds estimated interest and escrow back when the
+    # month has a start balance (Account#record_loan_payment!).
     def loan_payment
       raw = params[:payment].is_a?(ActionController::Parameters) ? params[:payment].permit(:from_account_id, :amount, :date, :memo, :request_id) : ActionController::Parameters.new.permit
       text = raw[:amount].to_s.strip

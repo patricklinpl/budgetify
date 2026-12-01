@@ -81,9 +81,13 @@
               <td data-label="Memo"><%= transaction.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -amount) if amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, amount) if amount.positive? %></td>
-              <td><% if transaction.loan_kind.present? %>
+              <td><% if transaction.loan_kind.present? && Account::LOAN_ACTIVITY.key?(transaction.loan_kind) %>
                 <%# #66 LOAN-07: a recorded Interest/Fee/Credit opens Edit Charge. %>
                 <%= link_to "Edit", edit_users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit charge #{transaction.date.iso8601} #{transaction.loan_kind} #{transaction.memo}".strip %>
+              <% elsif transaction.loan_kind.present? %>
+                <%# #66 LOAN-08 Slice B: estimated-interest/escrow side rows are
+                    owned by the payment editor; no direct edit (the charge
+                    editor refuses them). (#260 review) %>
               <% elsif @account.loan? && transaction.transfer_account_id.present? && transaction.transfer_transaction_id.present? %>
                 <%# #66 LOAN-08: a payment row on the loan register opens Edit Payment. %>
                 <%= link_to "Edit", edit_users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit payment #{transaction.date.iso8601} #{transaction.memo}".strip %>

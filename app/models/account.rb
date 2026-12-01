@@ -87,24 +87,20 @@ class Account < ApplicationRecord
 
       entry = budget.transactions.new(account: self, date: date, amount: sign * amount,
         cleared: "cleared", approved: true, memo: memo.presence, loan_kind: kind, loan_request_id: request_id)
+      # [engineering] recording the month's actual interest supersedes its
+      # estimated rows (the only reading that does not double-count; the
+      # estimate is balance-effective at payment time) — one tracked step.
+      replacing = kind == "interest" ? transactions.not_deleted.where(loan_kind: "interest_estimated", date: date.all_month).to_a : []
       # Through the writer so the step is recorded for Undo and Redo.
-      TransactionWriter.new(budget, history: history).persist_new!(entry)
+      TransactionWriter.new(budget, history: history).persist_new!(entry, replacing: replacing)
     end
   end
 
-  # Accounts a loan payment can come from (#66 LOAN-04). [reference, observed
-  # 2026-11-30] the From Account picker offers cash and credit accounts.
-  LOAN_PAYMENT_SOURCES = %w[checking savings cash creditCard].freeze
+  # #66 LOAN-08 Slice B side-row kinds: written only by record_loan_payment!,
+  # never accepted by the loan activity dialog (LOAN_ACTIVITY keys only).
+  LOAN_PAYMENT_SIDE_KINDS = %w[interest_estimated escrow].freeze
 
-  # Records a loan payment (#66 LOAN-04). [reference, observed 2026-11-30] the
-  # FULL amount moves: the loan balance drops by the whole payment and the
-  # register and loan page show it as one row (no principal/interest split
-  # appears per payment; YNAB's estimate copy belongs to its payoff
-  # simulator, which stays out of scope). The source register row carries payee
-  # "Payment: <loan name>" and the paired category, so the category's
-  # Available can go negative; Ready to Assign does not move. The loan side
-  # is the transfer mirror (inflow, category-less). A repeat of the same
-  # request_id returns the first row and writes nothing.
+  # A repeat of the same request_id returns the first row and writes nothing.
   def record_loan_payment!(from_account:, amount:, date:, memo: nil, request_id: nil, history: nil)
     raise Blocked, "Payments can only be recorded on a loan." unless loan?
     raise Blocked, "Enter an amount above zero." unless amount.to_i.positive?
@@ -131,7 +127,13 @@ class Account < ApplicationRecord
         category: paired_category, transfer_account: self,
         cleared: "cleared", approved: true, memo: memo.presence, loan_request_id: request_id)
       begin
-        TransactionWriter.new(budget, history: history).persist_new!(entry)
+        # [reference, audit 2026-12-01] interest-first month rule: while the
+        # month's interest is unrecorded, the estimated interest and escrow
+        # are held from the payment as loan-side rows; only the rest reduces
+        # principal. Once the month's interest is recorded the full amount
+        # moves ([reference] November LOAN-03/04 case).
+        side_rows = loan_payment_side_rows(amount.to_i, date, request_id)
+        TransactionWriter.new(budget, history: history).persist_new!(entry, extra_rows: side_rows)
       rescue ActiveRecord::RecordNotUnique
         # [engineering] A concurrent same-id submission won the insert between
         # the replay check and the write; its row is the consumed record.
@@ -298,7 +300,122 @@ class Account < ApplicationRecord
   end
   validates :type, inclusion: { in: TYPES }
 
+  # The side rows linked to a recorded payment, by its request id
+  # suffixes. Payments without a request id predate Slice B and have none.
+  # The side rows linked to a recorded payment, by its request id
+  # suffixes (an edit re-generates them as "<rid>#<kind>", "<rid>#<kind>#g2",
+  # ... because the unique request-id index counts deleted rows). Payments
+  # without a request id predate Slice B and have none.
+  def loan_payment_side_rows_for(source)
+    return transactions.none if source.loan_request_id.blank?
+
+    transactions.not_deleted.where(loan_kind: LOAN_PAYMENT_SIDE_KINDS)
+      .where(LOAN_PAYMENT_SIDE_KINDS.map { "loan_request_id LIKE ?" }.join(" OR "),
+        *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{source.loan_request_id}##{kind}%" })
+  end
+
+  # [engineering] editing a payment replaces its side rows outright: the
+  # old rows go, fresh ones derive from the new amount and date (a date
+  # move re-derives against the new month), inside the edit's tracked step.
+  def revised_loan_payment_side_rows(source, new_amount, new_date)
+    old = loan_payment_side_rows_for(source).to_a
+    return [ old, [] ] if month_interest_recorded?(new_date)
+
+    # The editor hands over the cash-side row; what moves this account's
+    # month-start balance is the loan-side mirror.
+    moved = source.account_id == id ? source : source.transfer_transaction
+    interest = estimated_interest_portion(new_amount, new_date, excluding: old,
+      month_start_excluding: old + [ moved ].compact)
+    [ old, build_loan_payment_side_rows(interest, new_amount, new_date, source.loan_request_id) ]
+  end
+
+
   private
+
+
+    # The estimated-interest and escrow rows a payment holds back
+    # ([reference, audit 2026-12-01]: "Interest Charges This Month — Estimated"
+    # and "Escrow Held" lines; the balance moves by exactly payment minus
+    # both). Empty when the month's interest is already recorded.
+    def loan_payment_side_rows(amount, date, request_id)
+      return [] if month_interest_recorded?(date)
+
+      build_loan_payment_side_rows(estimated_interest_portion(amount, date), amount, date, request_id)
+    end
+
+    def build_loan_payment_side_rows(interest, amount, date, request_id)
+      held = [ amount - interest, escrow.to_i ].min
+      rows = []
+      if interest.positive?
+        rows << budget.transactions.new(account: self, date: date, amount: -interest,
+          cleared: "cleared", approved: true, memo: "Estimated interest",
+          loan_kind: "interest_estimated", loan_request_id: request_id && unique_side_row_rid("#{request_id}#interest_estimated"))
+      end
+      if held.positive?
+        rows << budget.transactions.new(account: self, date: date, amount: -held,
+          cleared: "cleared", approved: true, memo: "Escrow held",
+          loan_kind: "escrow", loan_request_id: request_id && unique_side_row_rid("#{request_id}#escrow"))
+      end
+      rows
+    end
+
+    # Deleted rows keep their request id (the unique index counts them), so a
+    # re-derived side row takes the next free generation of its base id.
+    def unique_side_row_rid(base)
+      rid = base
+      n = 2
+      while transactions.where(loan_request_id: rid).exists?
+        rid = "#{base}#g#{n}"
+        n += 1
+      end
+      rid
+    end
+
+    def month_interest_recorded?(date)
+      transactions.not_deleted.exists?(loan_kind: "interest", date: date.all_month)
+    end
+
+    # Interest covered by earlier payments this month, then the new payment's
+    # portion: interest first, then escrow, then principal ([engineering] the
+    # payment-smaller-than-both case is uncaptured; YNAB's line order).
+    def estimated_interest_portion(amount, date, excluding: [], month_start_excluding: [])
+      total = estimated_month_interest(date, excluding: month_start_excluding)
+      return 0 unless total.positive?
+
+      covered = transactions.not_deleted.where(loan_kind: "interest_estimated", date: date.all_month).where.not(id: excluding.map(&:id)).sum(:amount).abs
+      [ amount, [ total - covered, 0 ].max ].min
+    end
+
+    # [engineering] the month's estimated total is derived from the balance at
+    # the start of the payment's month (current balance minus every row dated
+    # in or after that month): the only reading consistent with both reference
+    # figures ($48.75 total before AND after the balance moved). Milliunits,
+    # half-up at the cent (YNAB money has no sub-cent precision):
+    # 1,000,000 x 5%/12 = 4166.67 milli -> $4.17 = 4170; 9,750,000 x 6%/12 = 48,750.
+    # Month-start balance = current balance minus this month's rows; an edit
+    # that MOVES a payment across a month boundary also backs the moved row
+    # and its replaced side rows out of the pre-month balance (#260 review).
+    def estimated_month_interest(date, excluding: [])
+      return 0 if interest_rate.nil? || interest_rate <= 0
+
+      carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
+      month_start_balance = balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month).sum(:amount)
+      (BigDecimal(month_start_balance.abs.to_s) * interest_rate / 100 / 12 / 10).round(0).to_i * 10
+    end
+
+    # Accounts a loan payment can come from (#66 LOAN-04). [reference, observed
+    # 2026-11-30] the From Account picker offers cash and credit accounts.
+    LOAN_PAYMENT_SOURCES = %w[checking savings cash creditCard].freeze
+
+    # Records a loan payment (#66 LOAN-04). [reference, observed 2026-11-30] the
+    # FULL amount moves: the loan balance drops by the whole payment and the
+    # register and loan page show it as one row (no principal/interest split
+    # appears per payment; YNAB's estimate copy belongs to its payoff
+    # simulator, which stays out of scope). The source register row carries payee
+    # "Payment: <loan name>" and the paired category, so the category's
+    # Available can go negative; Ready to Assign does not move. The loan side
+    # is the transfer mirror (inflow, category-less). A repeat of the same
+
     def create_payment_category
       ensure_payment_category!
     end

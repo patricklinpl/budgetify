@@ -27,7 +27,8 @@ module UndoSnapshot
     return Ids.new([], []) if transaction.nil?
 
     txs = [ transaction, transaction.transfer_transaction ].compact
-    Ids.new(txs.map(&:id).sort, SubTransaction.where(transaction_id: txs.map(&:id)).pluck(:id).sort)
+    # An unsaved row contributes no id yet; track unions again after the save.
+    Ids.new(txs.map(&:id).compact.sort, SubTransaction.where(transaction_id: txs.map(&:id).compact).pluck(:id).sort)
   end
 
   def take(budget, ids)
