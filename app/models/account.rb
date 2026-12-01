@@ -160,7 +160,7 @@ class Account < ApplicationRecord
   # Records an auditable, category-less Manual Balance Adjustment so the
   # balance equals target without rewriting history.
   def adjust_balance!(target)
-    raise Blocked, "Only tracking accounts can have their balance adjusted here." unless tracking?
+    raise Blocked, "Only tracking and loan accounts can have their balance adjusted here." unless tracking? || loan?
     raise Blocked, "This account is closed. Reopen it before changing its balance." if closed?
     delta = target - balance
     return nil if delta.zero?

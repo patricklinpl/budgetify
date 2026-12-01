@@ -119,14 +119,25 @@
 
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
-    <% if @account.tracking? && !@account.closed %>
-      <p>Records a Manual Balance Adjustment so the balance matches your statement. It stays outside Ready to Assign and keeps history.</p>
-      <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
-        <div class="field">
-          <label class="field__label" for="adjustment_balance">New balance (currently <%= shell_money(@account.balance) %>)</label>
-          <input class="field__input" id="adjustment_balance" name="adjustment[balance]" inputmode="decimal" required>
-        </div>
-        <button type="submit" class="btn btn--secondary">Adjust balance</button>
+    <% if (@account.tracking? || @account.loan?) && !@account.closed %>
+      <% if @account.loan? %>
+        <p>An adjustment transaction will be created automatically if you change this amount. It stays outside Ready to Assign and the paired category.</p>
+        <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
+          <div class="field">
+            <label class="field__label" for="adjustment_balance">Today's balance (the amount you owe)</label>
+            <input class="field__input field__input--money" id="adjustment_balance" name="adjustment[balance]" value="<%= shell_money(-@account.balance) %>" inputmode="decimal" required>
+          </div>
+          <button type="submit" class="btn btn--secondary">Adjust balance</button>
+        <% end %>
+      <% else %>
+        <p>Records a Manual Balance Adjustment so the balance matches your statement. It stays outside Ready to Assign and keeps history.</p>
+        <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
+          <div class="field">
+            <label class="field__label" for="adjustment_balance">New balance (currently <%= shell_money(@account.balance) %>)</label>
+            <input class="field__input" id="adjustment_balance" name="adjustment[balance]" inputmode="decimal" required>
+          </div>
+          <button type="submit" class="btn btn--secondary">Adjust balance</button>
+        <% end %>
       <% end %>
     <% elsif @account.closed %>
       <p>This account is closed. Reopen it before adjusting its balance.</p>

@@ -99,17 +99,30 @@ module Users
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account reopened at zero."
     end
 
-    # Manual Balance Adjustment (TRACK-01): tracking accounts only. On-budget
-    # adjustment has no tested reference behavior and is refused with a reason.
+    # Manual Balance Adjustment (TRACK-01): tracking accounts, and loans
+    # (#66 LOAN-08 Slice C2). Other on-budget adjustment has no tested
+    # reference behavior and is refused with a reason.
     def adjust
-      text = params.dig(:adjustment, :balance).to_s.strip
+      # Accept a prefilled or pasted currency value ("$9,750.00").
+      text = params.dig(:adjustment, :balance).to_s.strip.gsub(/[$,]/, "")
       unless text.match?(BALANCE_PATTERN)
         @form = edit_form
         @errors = [ "Enter the new balance as a number such as 1000.00 or -50.25." ]
         return render(:edit, status: :unprocessable_entity)
       end
 
-      @account.adjust_balance!(to_milliunits(text))
+      # [reference, captured 2026-12-01] a loan's Today's Balance takes the
+      # amount owed as a positive number; the automatic adjustment lands on
+      # the same side as the opening row.
+      if @account.loan? && text.start_with?("-")
+        @form = edit_form
+        @errors = [ "Enter the loan balance as the amount you owe, not a negative number." ]
+        return render(:edit, status: :unprocessable_entity)
+      end
+      target = to_milliunits(text)
+      target = -target if @account.loan?
+
+      @account.adjust_balance!(target)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance adjusted."
     rescue Account::Blocked => e
       @form = edit_form
