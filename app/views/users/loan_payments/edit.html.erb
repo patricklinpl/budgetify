@@ -1,0 +1,51 @@
+<% content_for :title, "Edit payment" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow">Edit payment</p>
+    <h1 class="app-shell-page-title"><%= @account.name %>: Payment</h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <% if @errors.any? %>
+    <div class="form-errors" role="alert">
+      <p>The payment was not changed.</p>
+      <ul><% @errors.each do |error| %><li><%= error %></li><% end %></ul>
+    </div>
+  <% end %>
+  <%# [reference, audit 2026-12-01] "Editing it here will change it in both
+      places.": saving syncs the counterpart row in the source register. %>
+  <p>Editing it here will change it in both places.</p>
+  <%= form_with url: users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, @mirror.public_id), method: :patch, scope: :payment, class: "plan-settings__form" do %>
+    <div class="field">
+      <label class="field__label" for="payment_amount">Amount</label>
+      <input class="field__input field__input--money" id="payment_amount" name="payment[amount]" inputmode="decimal" value="<%= @form[:amount] %>" required>
+    </div>
+    <div class="field">
+      <label class="field__label" for="payment_from_account_id">From account</label>
+      <select class="field__input" id="payment_from_account_id" name="payment[from_account_id]">
+        <% from_accounts.each do |source| %>
+          <option value="<%= source.public_id %>"<%= " selected" if source.public_id == @form[:from_account_id] %>><%= source.name %></option>
+        <% end %>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="payment_date">Date</label>
+      <input class="field__input" id="payment_date" name="payment[date]" type="date" value="<%= @form[:date] %>" max="<%= Date.current.iso8601 %>" required>
+    </div>
+    <div class="field">
+      <label class="field__label" for="payment_memo">Memo</label>
+      <input class="field__input" id="payment_memo" name="payment[memo]" value="<%= @form[:memo] %>" maxlength="200">
+    </div>
+    <div class="plan-settings__actions">
+      <button type="submit" class="btn btn--primary">Save</button>
+      <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
+    </div>
+  <% end %>
+
+  <section class="plan-settings__fresh">
+    <%# [reference, audit 2026-12-01] Delete Payment removes the payment
+        immediately, without a second confirmation. %>
+    <%= button_to "Delete Payment", users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, @mirror.public_id), method: :delete, class: "btn btn--destructive" %>
+  </section>
+</section>
