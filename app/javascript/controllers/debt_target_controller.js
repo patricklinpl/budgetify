@@ -13,8 +13,8 @@ import { Controller } from "@hotwired/stimulus"
 export default class extends Controller {
   static targets = [
     "amount", "dateButton", "dateLabel", "picker", "yearLabel", "payoffField",
-    "summaryMinimum", "summaryTime", "summaryRemaining", "summaryPrincipal",
-    "summaryInterest", "comparisonHeading", "interestFigure", "interestLabel",
+    "warning", "summaryMinimum", "summaryTime", "summaryRemaining", "summaryPrincipal",
+    "summaryInterest", "comparisonBlock", "comparisonHeading", "interestFigure", "interestLabel",
     "timeFigure", "timeLabel"
   ]
   static values = {
@@ -66,7 +66,15 @@ export default class extends Controller {
     if (payment === null || payment <= 0) return
     // [reference] editing the amount recomputes the payoff date.
     const result = this.project(this.principalValue, this.rateValue / 100 / 12, payment - this.escrowValue)
-    if (result.status !== "paid_off") return
+    if (result.status !== "paid_off") {
+      // [reference, captured 2026-12-01] a payment below the monthly
+      // interest clears the payoff date; the save stores no date and the
+      // editor warns (see updateSummary).
+      this.dateLabelTarget.textContent = ""
+      this.payoffFieldTarget.value = ""
+      this.updateSummary()
+      return
+    }
     const first = new Date(this.firstMonthValue + "T00:00:00")
     const payoff = new Date(first.getFullYear(), first.getMonth() + Math.ceil(result.c) - 1, 1)
     this.payoffMonthValue = this.yearMonth(payoff)
@@ -91,7 +99,29 @@ export default class extends Controller {
     if (payment === null || payment <= 0) return
     const e = this.rateValue / 100 / 12
     const result = this.project(this.principalValue, e, payment - this.escrowValue)
-    if (result.status !== "paid_off") return
+    if (result.status !== "paid_off") {
+      // [reference, captured 2026-12-01] a payment below the monthly
+      // interest shows the warning verbatim and the summary degenerates:
+      // Time Remaining "-1 months", Remaining to Pay / Principal /
+      // Interest $0.00, the comparison lines vanish, and Save still
+      // submits. Our estimate is the naive month formula rounded half-up
+      // at the cent ($48.75 at 9750 @ 6% where the capture showed $48.76,
+      // a one-cent deviation pending the next capture session
+      // [engineering]).
+      this.warningTarget.textContent =
+        `The ${this.rateValue}% interest rate on your loan will increase your debt by ` +
+        `${this.money(this.cent(Math.round(this.principalValue * e)))} per month. ` +
+        `Paying less than this amount means your loan will never be fully paid.`
+      this.warningTarget.hidden = false
+      this.summaryMinimumTarget.textContent = this.money(this.minimumValue)
+      this.summaryTimeTarget.textContent = "-1 months"
+      this.summaryRemainingTarget.textContent = this.money(0)
+      this.summaryPrincipalTarget.textContent = this.money(0)
+      this.summaryInterestTarget.textContent = this.money(0)
+      this.comparisonBlockTarget.hidden = true
+      return
+    }
+    this.warningTarget.hidden = true
 
     this.summaryMinimumTarget.textContent = this.money(this.minimumValue)
     this.summaryTimeTarget.textContent = this.editorTimeSpan(this.monthsToPayoff() - 1)
@@ -104,6 +134,10 @@ export default class extends Controller {
     // (400 vs 300 at 9750 @ 6%). [engineering] the at-minimum and
     // below-minimum wordings mirror the payoff simulator (unobserved here).
     const neutral = this.project(this.principalValue, e, this.minimumValue - this.escrowValue)
+    // [engineering] the comparison needs a paying neutral (minimum) plan;
+    // against a never-paying one the savings figures are meaningless
+    // (mirrors the payoff simulator).
+    this.comparisonBlockTarget.hidden = neutral.status !== "paid_off"
     if (neutral.status !== "paid_off") return
     const neutralCount = Math.ceil(neutral.c)
     const count = Math.ceil(result.c)
@@ -116,14 +150,14 @@ export default class extends Controller {
     } else if (payment > this.minimumValue) {
       this.comparisonHeadingTarget.textContent =
         `Paying +${this.money(payment - this.minimumValue)} extra every month`
-      this.interestFigureTarget.textContent = this.money(neutral.interest - result.interest)
+      this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
       this.interestLabelTarget.textContent = "Interest Savings"
       this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
       this.timeLabelTarget.textContent = "Time Savings"
     } else {
       this.comparisonHeadingTarget.textContent =
         `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
-      this.interestFigureTarget.textContent = this.money(neutral.interest - result.interest)
+      this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
       this.interestLabelTarget.textContent = "Interest Savings"
       this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
       this.timeLabelTarget.textContent = "Time Savings"
@@ -161,6 +195,13 @@ export default class extends Controller {
     const cleaned = text.replace(/[^0-9.\-]/g, "")
     if (cleaned === "" || isNaN(Number(cleaned))) return null
     return Math.round(Number(cleaned) * 1000)
+  }
+
+  // [reference, captured 2026-12-01] each plan's interest rounds to the
+  // cent before the savings difference ($921.04 - $797.43 = $123.61, not
+  // the round-after-subtract $123.62).
+  cent(milliunits) {
+    return Math.round(milliunits / 10) * 10
   }
 
   money(milliunits) {
