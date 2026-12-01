@@ -9,15 +9,19 @@ module Users
 
     BALANCE_PATTERN = /\A-?\d{1,12}(\.\d{1,3})?\z/
 
-    # Types offered on the form. Loan types have no tested setup yet, so they
-    # are listed as unavailable instead of silently missing.
+    # Types offered on the form. [reference, captured 2026-12-01] the loan
+    # types follow YNAB's "Mortgages and Loans" order: Mortgage, Auto Loan,
+    # Student Loan, Personal Loan, Medical Debt, Other Debt (#66 LOAN-08
+    # Slice F).
     TYPE_OPTIONS = [
       [ "Checking", "checking" ], [ "Savings", "savings" ], [ "Cash", "cash" ],
       [ "Credit Card", "creditCard" ], [ "Line of Credit", "lineOfCredit" ],
       [ "Asset (tracking)", "otherAsset" ], [ "Liability (tracking)", "otherLiability" ],
-      [ "Auto Loan", "autoLoan" ], [ "Mortgage", "mortgage" ]
+      [ "Mortgage", "mortgage" ], [ "Auto Loan", "autoLoan" ],
+      [ "Student Loan", "studentLoan" ], [ "Personal Loan", "personalLoan" ],
+      [ "Medical Debt", "medicalDebt" ], [ "Other Debt", "otherDebt" ]
     ].freeze
-    UNAVAILABLE_TYPES = [ "Student Loan", "Personal Loan", "Medical Debt", "Other Debt" ].freeze
+    UNAVAILABLE_TYPES = [].freeze
     RATE_PATTERN = /\A\d{1,3}(\.\d{1,3})?\z/
     PAIR_CHOICES = %w[none existing new].freeze
     ESCROW_CHOICES = %w[no yes].freeze
@@ -54,7 +58,7 @@ module Users
     end
 
     def update
-      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :rate, :payment, :escrow, :pair_category) : ActionController::Parameters.new.permit
+      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :type, :rate, :payment, :escrow, :pair_category) : ActionController::Parameters.new.permit
       @form = { name: attrs[:name].to_s.strip, note: attrs[:note].to_s }
       # [reference, captured 2026-12-01] Edit Account on a loan also takes the
       # interest rate, minimum monthly payment and (mortgages only) the
@@ -63,6 +67,13 @@ module Users
       # its current value; the edit form always submits all three.
       if @account.loan?
         current = edit_form
+        # #66 LOAN-08 Slice F: [reference, captured 2026-12-01] the Edit
+        # Account dialog's Loan Type select offers all six subtypes and the
+        # subtype is changeable in place. [engineering] the switch is
+        # relabel-only: rate, minimum, escrow, pairing and every projection
+        # carry over unchanged (the reference's own effect is unobserved -
+        # next-capture list).
+        @form[:type] = attrs.key?(:type) ? attrs[:type].to_s : @account.type
         @form.merge!(rate: attrs.key?(:rate) ? attrs[:rate].to_s.strip : current[:rate],
           payment: attrs.key?(:payment) ? attrs[:payment].to_s.strip : current[:payment],
           escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow],
@@ -76,6 +87,7 @@ module Users
 
       updates = { name: @form[:name], note: @form[:note].presence }
       if @account.loan?
+        updates[:type] = @form[:type]
         updates[:interest_rate] = BigDecimal(@form[:rate])
         updates[:minimum_payment] = to_milliunits(@form[:payment])
         # Pair/Unpair (#66 LOAN-08 Slice C3): [reference, captured 2026-12-01]
@@ -285,6 +297,7 @@ module Users
       def edit_form
         form = { name: @account.name, note: @account.note.to_s }
         if @account.loan?
+          form[:type] = @account.type
           form[:rate] = @account.interest_rate ? @account.interest_rate.to_s("F").sub(/\.0+\z/, "") : ""
           form[:payment] = @account.minimum_payment ? from_milliunits(@account.minimum_payment) : ""
           form[:escrow] = @account.escrow ? from_milliunits(@account.escrow) : ""
@@ -307,6 +320,7 @@ module Users
 
       def validate_loan_edit(form)
         errors = []
+        errors << "Choose a loan type." unless Account::LOAN_TYPES.include?(form[:type])
         errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
         errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
         if @account.type == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)

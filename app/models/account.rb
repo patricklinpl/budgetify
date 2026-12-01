@@ -15,7 +15,9 @@ class Account < ApplicationRecord
   CREDIT_TYPES = %w[creditCard lineOfCredit].freeze
   # Loan types the web form can set up (#66 LOAN-01). Auto Loan and Mortgage
   # have observed setups; the other loan types stay unavailable.
-  LOAN_TYPES = %w[autoLoan mortgage].freeze
+  # [reference, captured 2026-12-01] YNAB's "Mortgages and Loans" group
+  # offers exactly these six types, in this order.
+  LOAN_TYPES = %w[mortgage autoLoan studentLoan personalLoan medicalDebt otherDebt].freeze
 
   belongs_to :budget
   # The optional plan category a loan is paired with (#66 LOAN-01). Setup and

@@ -19,6 +19,18 @@
       <textarea class="field__input" id="account_note" name="account[note]" rows="4" maxlength="2000"><%= @form[:note] %></textarea>
     </div>
     <% if @account.loan? %>
+      <%# #66 LOAN-08 Slice F: [reference, captured 2026-12-01] the Loan
+          Type select lists all six subtypes and switches in place.
+          [engineering] the switch is relabel-only (unobserved in the
+          reference - next-capture list). %>
+      <div class="field">
+        <label class="field__label" for="account_type">Loan Type</label>
+        <select class="field__input" id="account_type" name="account[type]">
+          <% [ [ "Mortgage", "mortgage" ], [ "Auto Loan", "autoLoan" ], [ "Student Loan", "studentLoan" ], [ "Personal Loan", "personalLoan" ], [ "Medical Debt", "medicalDebt" ], [ "Other Debt", "otherDebt" ] ].each do |label, value| %>
+            <option value="<%= value %>" <%= "selected" if value == @form[:type] %>><%= label %></option>
+          <% end %>
+        </select>
+      </div>
       <div class="field">
         <label class="field__label" for="account_rate">Interest rate (%)</label>
         <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off" required>

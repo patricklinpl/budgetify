@@ -11,17 +11,24 @@ class AccountUiTest < ActionDispatch::IntegrationTest
 
   teardown { Rails.cache.clear }
 
-  test "add account form lists available types and marks loan types unavailable" do
+  test "add account form lists all types, including the six loan subtypes [reference]" do
     get "#{@base}/accounts/new"
     assert_response :ok
     assert_select "label[for=account_name]", "Account nickname"
     assert_select "select#account_type option[value=creditCard]"
     assert_select "select#account_type option[value=lineOfCredit]"
-    assert_select "select#account_type option[disabled]", text: /Student Loan \(not available yet\)/
-    assert_select "select#account_type option[disabled]", text: /Mortgage/, count: 0
-    assert_select "select#account_type option[value=autoLoan]", text: "Auto Loan"
+    assert_select "select#account_type option[disabled]", count: 0
+    # [reference, captured 2026-12-01] YNAB's Mortgages and Loans order.
     assert_select "select#account_type option[value=mortgage]", text: "Mortgage"
-    assert_select "#account_balance_hint", text: /Exception: for an Auto Loan or Mortgage, enter a positive amount owed/
+    assert_select "select#account_type option[value=autoLoan]", text: "Auto Loan"
+    assert_select "select#account_type option[value=studentLoan]", text: "Student Loan"
+    assert_select "select#account_type option[value=personalLoan]", text: "Personal Loan"
+    assert_select "select#account_type option[value=medicalDebt]", text: "Medical Debt"
+    assert_select "select#account_type option[value=otherDebt]", text: "Other Debt"
+    assert_select "#account_balance_hint", text: /Exception: for a loan, enter a positive amount owed/
+    # [reference, captured 2026-12-01] the same payment help text shows for
+    # every subtype, verbatim.
+    assert_select "#account_payment_hint", text: "Enter the total amount you are required to pay your lender each month, including principal, interest, escrow, fees, etc. You can add extra payments as a target in your plan later."
     assert_select "fieldset.plan-settings__loan .field__hint", text: /positive amount you owe.*not negative/
     assert_select ".app-shell-sidebar a[href=?]", "#{@base}/accounts/new"
   end
@@ -42,7 +49,6 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     cases = {
       { name: "", type: "checking", balance: "1" } => /account name/,
       { name: "x", type: "", balance: "1" } => /account type/,
-      { name: "x", type: "studentLoan", balance: "1" } => /account type/,
       { name: "x", type: "checking", balance: "" } => /balance/,
       { name: "x", type: "checking", balance: "abc" } => /balance/,
       { name: "x", type: "checking", balance: "1e3" } => /balance/,

@@ -28,18 +28,21 @@
     <div class="field">
       <label class="field__label" for="account_balance">Current balance</label>
       <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance_hint">
-      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for an Auto Loan or Mortgage, enter a positive amount owed. Recorded today as a Starting Balance.</span>
+      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for a loan, enter a positive amount owed. Recorded today as a Starting Balance.</span>
     </div>
     <fieldset class="plan-settings__loan">
-      <legend class="field__label">Loan details (Auto Loan or Mortgage)</legend>
-      <p class="field__hint">For an Auto Loan or Mortgage, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
+      <legend class="field__label">Loan details</legend>
+      <p class="field__hint">For a loan, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
       <div class="field">
         <label class="field__label" for="account_rate">Interest rate (%)</label>
         <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off">
       </div>
       <div class="field">
         <label class="field__label" for="account_payment">Monthly payment required by your lender</label>
-        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off">
+        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" aria-describedby="account_payment_hint">
+        <%# [reference, captured 2026-12-01] the same help text shows for
+            every loan subtype, verbatim. %>
+        <span class="field__hint" id="account_payment_hint">Enter the total amount you are required to pay your lender each month, including principal, interest, escrow, fees, etc. You can add extra payments as a target in your plan later.</span>
       </div>
       <%# [reference, audit 2026-11-30] a mortgage setup asks whether the loan
           has an escrow or impound account; Yes takes the monthly amount.
