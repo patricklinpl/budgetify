@@ -20,6 +20,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
 
   test "creating a debt payment target from the loan page opens the paired category and the grid shows the need" do
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    page.execute_script("document.querySelector('#loan-payment-target').scrollIntoView({ block: 'center' })")
     save_screenshot("c6_loan_edit_target_section.png")
     # The link is the last control on a page barely taller than the viewport,
     # so it always rests at the viewport's bottom edge, where CDP coordinate
