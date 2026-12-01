@@ -76,7 +76,9 @@ export default class extends Controller {
         this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
         this.timeLabelTarget.textContent = "Time Savings"
       }
-      this.comparisonBlockTarget.hidden = false
+      // [engineering] the comparison needs a paying neutral (minimum) plan;
+      // against a never-paying one the savings figures are meaningless.
+      this.comparisonBlockTarget.hidden = neutral.status !== "paid_off"
 
       this.remainingTotalTarget.textContent = this.money(extraApplied + Math.round(payment * result.c))
       this.interestFigureTotalTarget.textContent = this.money(result.interest)
@@ -107,6 +109,10 @@ export default class extends Controller {
     if (i === t) return { status: "paid_off", c: 0, interest: 0 }
     const r = Math.round(t * e)
     if (n >= t + r) return { status: "paid_off", c: 1, interest: r }
+    // [engineering] net payment of zero or less (escrow eating the whole
+    // payment) never pays off, even at a zero rate - guard before the
+    // zero-rate division. Mirrors LoanPayoff.project on the server.
+    if (n <= 0) return { status: "infinite", c: 0, interest: 0 }
     if (e === 0) return { status: "paid_off", c: (t - i) / n, interest: 0 }
     const o = n - i * e, a = n - t * e
     if (a === 0) return { status: "constant", c: 0, interest: 0 }
