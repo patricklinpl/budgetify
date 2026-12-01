@@ -200,4 +200,38 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     assert_select "#target_amount-err", text: /Choose a day of the month from 1 to 31/
     assert_nil @cat.reload.goal_type
   end
+
+  test "a malformed payoff month is a loud refusal, not a silent drop [engineering]" do
+    patch @target_path, params: { target: { amount: "400", payoff_month: "2026-13", due_day: "15" } }
+    assert_response :unprocessable_entity
+    assert_select "#target_amount-err", text: /Enter a valid payoff month/
+    assert_nil @cat.reload.goal_type
+  end
+
+  test "an amount and payoff month that disagree are refused [engineering]" do
+    # the editor submits a pair that agrees by construction; a crafted POST
+    # storing $100/mo with a payoff a year out would be silent drift
+    crafted = Date.current.next_month.beginning_of_month.advance(months: 12).strftime("%Y-%m")
+    patch @target_path, params: { target: { amount: "100", payoff_month: crafted } }
+    assert_response :unprocessable_entity
+    assert_select "#target_amount-err", text: /don't agree/
+    assert_nil @cat.reload.goal_type
+  end
+
+  test "a typed amount saves with the payoff month its own projection lands on [engineering]" do
+    first = Date.current.next_month.beginning_of_month
+    projected = LoanPayoff.project(principal: -@loan.reload.balance, rate_percent: 6, payment: 350_000)
+    payoff = projected.payoff_month(first)
+
+    patch @target_path, params: { target: { amount: "350", payoff_month: payoff.strftime("%Y-%m") } }
+    assert_redirected_to @target_path
+    @cat.reload
+    assert_equal 350_000, @cat.goal_target
+    assert_equal payoff.beginning_of_month, @cat.goal_target_date
+  end
+
+  test "the debt editor links to the payoff simulator (spec item 5) [engineering]" do
+    get @target_path
+    assert_select "a[href=?]", "#{@base}/accounts/#{@loan.public_id}/edit#loan-simulator", text: "Open Calculator"
+  end
 end
