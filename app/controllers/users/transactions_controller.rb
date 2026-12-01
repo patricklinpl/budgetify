@@ -168,6 +168,14 @@ module Users
 
           return redirect_to edit_users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, @transaction.public_id)
         end
+        # A payment row on a loan register is edited and deleted only through
+        # the loan's Edit Payment editor (#66 LOAN-08), which writes the
+        # source row so the payment pair stays in sync.
+        if @account.loan? && @transaction.transfer_account_id.present? && @transaction.transfer_transaction_id.present?
+          return head :not_found if action_name == "destroy"
+
+          return redirect_to edit_users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, @transaction.public_id)
+        end
 
         # A split opens its own editor; saving here would drop it. A linked transfer is edited here
         # through the writer, which keeps the other side in step.
