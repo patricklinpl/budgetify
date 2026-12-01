@@ -33,6 +33,16 @@
           <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
         </div>
       <% end %>
+      <div class="field">
+        <label class="field__label" for="account_pair_category">Paired plan category</label>
+        <select class="field__input" id="account_pair_category" name="account[pair_category]">
+          <option value="" <%= "selected" if @form[:pair_category].blank? %>>Not paired</option>
+          <% pair_categories.each do |category| %>
+            <option value="<%= category.public_id %>" <%= "selected" if category.public_id == @form[:pair_category] %>><%= category.name %></option>
+          <% end %>
+        </select>
+        <span class="field__hint">Pairing a category helps you create realistic payoff plans, and keep track of your progress.</span>
+      </div>
     <% end %>
     <div class="plan-settings__actions">
       <button type="submit" class="btn btn--primary">Save account</button>
