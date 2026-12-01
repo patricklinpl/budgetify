@@ -100,7 +100,7 @@ class Account < ApplicationRecord
   # never accepted by the loan activity dialog (LOAN_ACTIVITY keys only).
   LOAN_PAYMENT_SIDE_KINDS = %w[interest_estimated escrow].freeze
 
-  # request_id returns the first row and writes nothing.
+  # A repeat of the same request_id returns the first row and writes nothing.
   def record_loan_payment!(from_account:, amount:, date:, memo: nil, request_id: nil, history: nil)
     raise Blocked, "Payments can only be recorded on a loan." unless loan?
     raise Blocked, "Enter an amount above zero." unless amount.to_i.positive?
@@ -302,22 +302,31 @@ class Account < ApplicationRecord
 
   # The side rows linked to a recorded payment, by its request id
   # suffixes. Payments without a request id predate Slice B and have none.
+  # The side rows linked to a recorded payment, by its request id
+  # suffixes (an edit re-generates them as "<rid>#<kind>", "<rid>#<kind>#g2",
+  # ... because the unique request-id index counts deleted rows). Payments
+  # without a request id predate Slice B and have none.
   def loan_payment_side_rows_for(source)
-      return transactions.none if source.loan_request_id.blank?
+    return transactions.none if source.loan_request_id.blank?
 
-      transactions.not_deleted.where(loan_kind: LOAN_PAYMENT_SIDE_KINDS,
-        loan_request_id: LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{source.loan_request_id}##{kind}" })
+    transactions.not_deleted.where(loan_kind: LOAN_PAYMENT_SIDE_KINDS)
+      .where(LOAN_PAYMENT_SIDE_KINDS.map { "loan_request_id LIKE ?" }.join(" OR "),
+        *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{source.loan_request_id}##{kind}%" })
   end
 
   # [engineering] editing a payment replaces its side rows outright: the
   # old rows go, fresh ones derive from the new amount and date (a date
   # move re-derives against the new month), inside the edit's tracked step.
   def revised_loan_payment_side_rows(source, new_amount, new_date)
-      old = loan_payment_side_rows_for(source).to_a
-      return [ old, [] ] if month_interest_recorded?(new_date)
+    old = loan_payment_side_rows_for(source).to_a
+    return [ old, [] ] if month_interest_recorded?(new_date)
 
-      build = build_loan_payment_side_rows(estimated_interest_portion(new_amount, new_date, excluding: old), new_amount, new_date, source.loan_request_id)
-      [ old, build ]
+    # The editor hands over the cash-side row; what moves this account's
+    # month-start balance is the loan-side mirror.
+    moved = source.account_id == id ? source : source.transfer_transaction
+    interest = estimated_interest_portion(new_amount, new_date, excluding: old,
+      month_start_excluding: old + [ moved ].compact)
+    [ old, build_loan_payment_side_rows(interest, new_amount, new_date, source.loan_request_id) ]
   end
 
 
@@ -369,8 +378,8 @@ class Account < ApplicationRecord
     # Interest covered by earlier payments this month, then the new payment's
     # portion: interest first, then escrow, then principal ([engineering] the
     # payment-smaller-than-both case is uncaptured; YNAB's line order).
-    def estimated_interest_portion(amount, date, excluding: [])
-      total = estimated_month_interest(date)
+    def estimated_interest_portion(amount, date, excluding: [], month_start_excluding: [])
+      total = estimated_month_interest(date, excluding: month_start_excluding)
       return 0 unless total.positive?
 
       covered = transactions.not_deleted.where(loan_kind: "interest_estimated", date: date.all_month).where.not(id: excluding.map(&:id)).sum(:amount).abs
@@ -383,10 +392,14 @@ class Account < ApplicationRecord
     # figures ($48.75 total before AND after the balance moved). Milliunits,
     # half-up at the cent (YNAB money has no sub-cent precision):
     # 1,000,000 x 5%/12 = 4166.67 milli -> $4.17 = 4170; 9,750,000 x 6%/12 = 48,750.
-    def estimated_month_interest(date)
+    # Month-start balance = current balance minus this month's rows; an edit
+    # that MOVES a payment across a month boundary also backs the moved row
+    # and its replaced side rows out of the pre-month balance (#260 review).
+    def estimated_month_interest(date, excluding: [])
       return 0 if interest_rate.nil? || interest_rate <= 0
 
-      month_start_balance = balance.to_i - transactions.not_deleted.where("date >= ?", date.beginning_of_month).sum(:amount)
+      carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
+      month_start_balance = balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month).sum(:amount)
       (BigDecimal(month_start_balance.abs.to_s) * interest_rate / 100 / 12 / 10).round(0).to_i * 10
     end
 
