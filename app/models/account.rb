@@ -409,6 +409,8 @@ class Account < ApplicationRecord
       (BigDecimal(month_start_balance.abs.to_s) * interest_rate / 100 / 12 / 10).round(0).to_i * 10
     end
 
+    public :estimated_month_interest
+
     # Accounts a loan payment can come from (#66 LOAN-04). [reference, observed
     # 2026-11-30] the From Account picker offers cash and credit accounts.
     LOAN_PAYMENT_SOURCES = %w[checking savings cash creditCard].freeze
