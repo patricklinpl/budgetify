@@ -14,6 +14,7 @@ module LoanSimulatorHelper
       principal: [ -account.balance, 0 ].max,
       rate: account.interest_rate,
       minimum: account.minimum_payment,
+      escrow: account.escrow.to_i,
       target: target.positive? ? target : nil,
       payment: target.positive? ? target : account.minimum_payment,
       first_payment_month: Date.current.next_month.beginning_of_month,

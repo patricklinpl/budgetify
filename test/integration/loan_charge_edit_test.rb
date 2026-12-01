@@ -105,4 +105,24 @@ class LoanChargeEditTest < ActionDispatch::IntegrationTest
     end
     assert @fee.reload.category_id.nil?
   end
+
+  # Reviewer follow-up (#255): a charge row reached through the ordinary
+  # transaction editor's URL must not take an ordinary save or delete; the
+  # form would let the sign and payee drift from the loan ledger.
+  test "the ordinary transaction editor bounces loan charge rows" do
+    ordinary = "#{@base}/accounts/#{@loan.public_id}/transactions/#{@fee.public_id}"
+
+    get "#{ordinary}/edit"
+    assert_redirected_to "#{@charge_path}/edit"
+
+    patch ordinary, params: { transaction: { date: Date.current.iso8601, amount: "-999", memo: "drift" } }
+    assert_redirected_to "#{@charge_path}/edit"
+    assert_equal(-20_000, @fee.reload.amount)
+    assert_equal "orig fee", @fee.memo
+
+    delete ordinary
+    assert_response :not_found
+    assert_not @fee.reload.deleted?
+    assert_equal(-9_750_000, @loan.reload.balance)
+  end
 end

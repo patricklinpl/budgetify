@@ -15,11 +15,12 @@ module Users
       [ "Checking", "checking" ], [ "Savings", "savings" ], [ "Cash", "cash" ],
       [ "Credit Card", "creditCard" ], [ "Line of Credit", "lineOfCredit" ],
       [ "Asset (tracking)", "otherAsset" ], [ "Liability (tracking)", "otherLiability" ],
-      [ "Auto Loan", "autoLoan" ]
+      [ "Auto Loan", "autoLoan" ], [ "Mortgage", "mortgage" ]
     ].freeze
-    UNAVAILABLE_TYPES = [ "Mortgage", "Student Loan", "Personal Loan", "Medical Debt", "Other Debt" ].freeze
+    UNAVAILABLE_TYPES = [ "Student Loan", "Personal Loan", "Medical Debt", "Other Debt" ].freeze
     RATE_PATTERN = /\A\d{1,3}(\.\d{1,3})?\z/
     PAIR_CHOICES = %w[none existing new].freeze
+    ESCROW_CHOICES = %w[no yes].freeze
 
     def new
       @form = blank_form
@@ -169,11 +170,11 @@ module Users
 
       def account_params
         raw = params[:account]
-        raw.is_a?(ActionController::Parameters) ? raw.permit(:name, :type, :balance, :rate, :payment, :pair, :pair_category, :pair_name, :pair_group) : ActionController::Parameters.new.permit
+        raw.is_a?(ActionController::Parameters) ? raw.permit(:name, :type, :balance, :rate, :payment, :escrow_choice, :escrow, :pair, :pair_category, :pair_name, :pair_group) : ActionController::Parameters.new.permit
       end
 
       def blank_form
-        { name: "", type: "", balance: "", rate: "", payment: "", pair: "none", pair_category: "", pair_name: "", pair_group: "" }
+        { name: "", type: "", balance: "", rate: "", payment: "", escrow_choice: "no", escrow: "", pair: "none", pair_category: "", pair_name: "", pair_group: "" }
       end
 
       def loan_type?(type)
@@ -195,6 +196,12 @@ module Users
         errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
         errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
         errors << "Choose how to pair a category." unless PAIR_CHOICES.include?(form[:pair])
+        # [reference, audit 2026-11-30] a mortgage setup asks whether the loan
+        # has an escrow or impound account; Yes takes the monthly amount.
+        errors << "Choose whether the loan has an escrow account." unless ESCROW_CHOICES.include?(form[:escrow_choice])
+        if form[:escrow_choice] == "yes" && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+          errors << "Enter the monthly escrow amount as a number such as 20.00."
+        end
         case form[:pair]
         when "existing"
           errors << "Choose a category to pair, or skip pairing." unless paired_category(form)
@@ -220,7 +227,9 @@ module Users
         when "existing" then paired_category(@form)
         when "new" then @budget.categories.create!(category_group: pair_group(@form), name: PlanLifecycle.clean_name(@form[:pair_name]))
         end
-        { "interest_rate" => BigDecimal(@form[:rate]), "minimum_payment" => to_milliunits(@form[:payment]), "paired_category_id" => category&.id }
+        { "interest_rate" => BigDecimal(@form[:rate]), "minimum_payment" => to_milliunits(@form[:payment]),
+          "escrow" => (@form[:escrow_choice] == "yes" ? to_milliunits(@form[:escrow]) : nil),
+          "paired_category_id" => category&.id }
       end
 
       def to_milliunits(text)

@@ -17,9 +17,11 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     assert_select "label[for=account_name]", "Account nickname"
     assert_select "select#account_type option[value=creditCard]"
     assert_select "select#account_type option[value=lineOfCredit]"
-    assert_select "select#account_type option[disabled]", text: /Mortgage \(not available yet\)/
+    assert_select "select#account_type option[disabled]", text: /Student Loan \(not available yet\)/
+    assert_select "select#account_type option[disabled]", text: /Mortgage/, count: 0
     assert_select "select#account_type option[value=autoLoan]", text: "Auto Loan"
-    assert_select "#account_balance_hint", text: /Exception: for an Auto Loan, enter a positive amount owed/
+    assert_select "select#account_type option[value=mortgage]", text: "Mortgage"
+    assert_select "#account_balance_hint", text: /Exception: for an Auto Loan or Mortgage, enter a positive amount owed/
     assert_select "fieldset.plan-settings__loan .field__hint", text: /positive amount you owe.*not negative/
     assert_select ".app-shell-sidebar a[href=?]", "#{@base}/accounts/new"
   end
@@ -40,7 +42,7 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     cases = {
       { name: "", type: "checking", balance: "1" } => /account name/,
       { name: "x", type: "", balance: "1" } => /account type/,
-      { name: "x", type: "mortgage", balance: "1" } => /account type/,
+      { name: "x", type: "studentLoan", balance: "1" } => /account type/,
       { name: "x", type: "checking", balance: "" } => /balance/,
       { name: "x", type: "checking", balance: "abc" } => /balance/,
       { name: "x", type: "checking", balance: "1e3" } => /balance/,

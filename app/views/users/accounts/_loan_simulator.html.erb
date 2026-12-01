@@ -7,18 +7,27 @@
     All restores the defaults and nothing ever persists. %>
 <% sim = loan_simulator_setup(@account) %>
 <% if sim %>
-  <% plan = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:payment]) %>
-  <% neutral = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:minimum]) %>
+  <%# [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
+      paymentAmount - escrowAmount, so the projections run on the payment
+      net of escrow; the displayed payment and minimum stay the full
+      lender amounts. %>
+  <% plan = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:payment] - sim[:escrow]) %>
+  <% neutral = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:minimum] - sim[:escrow]) %>
   <% savings = LoanPayoff.savings(neutral: neutral, plan: plan) %>
   <section class="plan-settings__fresh" id="loan-simulator"
            data-controller="loan-simulator"
            data-loan-simulator-principal-value="<%= sim[:principal] %>"
            data-loan-simulator-rate-value="<%= sim[:rate] %>"
            data-loan-simulator-minimum-value="<%= sim[:minimum] %>"
+           data-loan-simulator-escrow-value="<%= sim[:escrow] %>"
            data-loan-simulator-default-payment-value="<%= sim[:payment] %>"
            data-loan-simulator-first-month-value="<%= sim[:first_payment_month].iso8601 %>">
     <h2>Loan Payoff Simulator</h2>
     <p><strong><%= shell_money(sim[:minimum]) %></strong> Required Minimum Payment</p>
+    <% if sim[:escrow].positive? %>
+      <%# [engineering] wording for the stored escrow amount. %>
+      <p><strong><%= shell_money(sim[:escrow]) %></strong> Monthly Escrow Payment</p>
+    <% end %>
     <div class="field">
       <label class="field__label" for="simulator_payment">Monthly Payment</label>
       <input class="field__input field__input--money" id="simulator_payment" inputmode="decimal"
