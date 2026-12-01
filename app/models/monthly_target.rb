@@ -29,6 +29,26 @@ class MonthlyTarget
     category.goal_type == "DEBT" && category.goal_cadence == 1 && category.goal_target.to_i.positive?
   end
 
+  # #66 LOAN-08 due-day display slice: one formatter for the three due-day
+  # surfaces. [reference, captured 2026-12-01] the target panel reads "By
+  # the End of the Month" / "By the 15th of the Month", the loan account
+  # page's Due line reads "by the End of the Month" / "by the 15th", and
+  # the grid row reads "needed by the 31st" / "needed by the 15th" - a
+  # nil goal_day is "End of the Month" in words, but the row's concrete
+  # last day of the viewed month. [engineering] the row's concrete day in
+  # 30-day months and February is unobserved; the viewed month's actual
+  # last day is the natural reading. The row call site ships only after
+  # the funded-state capture (next-capture list).
+  def self.due_phrase(category, month: Date.current)
+    day = category.goal_day
+    if day
+      ordinal = day.ordinalize
+      { row: "by the #{ordinal}", panel: "By the #{ordinal} of the Month", account: "by the #{ordinal}" }
+    else
+      { row: "by the #{month.end_of_month.day.ordinalize}", panel: "By the End of the Month", account: "by the End of the Month" }
+    end
+  end
+
   def self.any?(category)
     category.goal_type.present? || !category.goal_target.nil?
   end
