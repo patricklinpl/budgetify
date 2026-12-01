@@ -28,19 +28,23 @@ class RegisterSearchSystemTest < ApplicationSystemTestCase
   end
 
   # Both recurrences always land inside the current month so the "This month" chip
-  # never hides them, on any calendar date. Recurrence B is created first so the
-  # register's `date desc, created_at desc` ordering lists Recurrence A first even
-  # on the 1st of a month, when both share the same date. Corner Shop stays in the
-  # prior month, so "This month" still filters something out. The whole scenario is
-  # seeded here, under the test's fixed clock, so the account's Starting Balance
-  # row (dated Date.current by Account.open!) always falls inside "This month".
+  # never hides them, on any calendar date. Corner Shop stays in the prior month,
+  # so "This month" still filters something out. The whole scenario is seeded here,
+  # under the test's fixed clock, so the account's Starting Balance row (dated
+  # Date.current by Account.open!) always falls inside "This month".
+  # The register orders by `date desc, created_at desc`. travel_to freezes the
+  # clock, so without the explicit stamps below every row would share one
+  # created_at and a date tie (Recurrence A and B on the 1st of a month) would
+  # fall back to unspecified database order. Stamping distinct creation
+  # timestamps makes the [A, B] order deterministic on every date.
   def seed_register_scenario
     @plan = PlanLifecycle.create_plan(@user, name: "Search plan")
     @account = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "savings", "balance" => 45_000 })
     writer = TransactionWriter.new(@plan)
-    [ [ "Recurrence B", Date.current.beginning_of_month ], [ "Recurrence A", Date.current ], [ "Corner Shop", Date.current.beginning_of_month - 3 ] ].each_with_index do |(payee, date), index|
-      writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => date.iso8601,
+    [ [ "Recurrence B", Date.current.beginning_of_month, 2.seconds ], [ "Recurrence A", Date.current, 1.second ], [ "Corner Shop", Date.current.beginning_of_month - 3, 3.seconds ] ].each_with_index do |(payee, date, age), index|
+      record = writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => date.iso8601,
         "amount" => -(index + 1) * 1000, "payee_name" => payee, "cleared" => "uncleared"))
+      record.update_column(:created_at, Time.current - age)
     end
     visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
   end
