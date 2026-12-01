@@ -58,8 +58,17 @@ module Users
       begin
         if @category.loan_paired?
           # A loan-paired category's target is a Debt Payment Target (#66
-          # LOAN-06; YNAB API defaults goal_type to DEBT there).
-          MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month)
+          # LOAN-06; YNAB API defaults goal_type to DEBT there). #66 LOAN-08
+          # Slice D: the payoff month ("2029-06") and the due day ("" is the
+          # last day) persist with the amount [reference, captured
+          # 2026-12-01: the payoff date survives the save].
+          payoff_month = begin
+            Date.parse("#{params.dig(:target, :payoff_month)}-01") if params.dig(:target, :payoff_month).to_s.match?(/\A\d{4}-\d{2}\z/)
+          rescue Date::Error
+            nil
+          end
+          due_day = params.dig(:target, :due_day).to_s.match?(/\A\d{1,2}\z/) ? params.dig(:target, :due_day).to_i : nil
+          MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
         else
           MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
         end
