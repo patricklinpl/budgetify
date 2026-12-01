@@ -1,0 +1,76 @@
+<%# Loan payoff simulator (#66 LOAN-02). [reference, 2026-11-30] the section
+    mirrors YNAB's "Loan Payoff Simulator" modal: required minimum, Monthly
+    Payment input defaulting to the paired debt target, payoff date and
+    payments remaining, comparison against paying the minimum, and the
+    Remaining to Pay / Principal / Interest block. [engineering] YNAB's
+    modal becomes an inline section here (no Done button, no chart); Reset
+    All restores the defaults and nothing ever persists. %>
+<% sim = loan_simulator_setup(@account) %>
+<% if sim %>
+  <% plan = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:payment]) %>
+  <% neutral = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:minimum]) %>
+  <% savings = LoanPayoff.savings(neutral: neutral, plan: plan) %>
+  <section class="plan-settings__fresh" id="loan-simulator"
+           data-controller="loan-simulator"
+           data-loan-simulator-principal-value="<%= sim[:principal] %>"
+           data-loan-simulator-rate-value="<%= sim[:rate] %>"
+           data-loan-simulator-minimum-value="<%= sim[:minimum] %>"
+           data-loan-simulator-default-payment-value="<%= sim[:payment] %>"
+           data-loan-simulator-first-month-value="<%= sim[:first_payment_month].iso8601 %>">
+    <h2>Loan Payoff Simulator</h2>
+    <p><strong><%= shell_money(sim[:minimum]) %></strong> Required Minimum Payment</p>
+    <div class="field">
+      <label class="field__label" for="simulator_payment">Monthly Payment</label>
+      <input class="field__input field__input--money" id="simulator_payment" inputmode="decimal"
+             value="<%= shell_money(sim[:payment]) %>"
+             data-loan-simulator-target="payment" data-action="keydown->loan-simulator#enter change->loan-simulator#recalculate">
+      <% if sim[:target] %>
+        <p class="field__hint"><%= shell_money(sim[:target]) %> is your current monthly target.</p>
+      <% end %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="simulator_extra">One time extra in <%= sim[:extra_month_label] %></label>
+      <input class="field__input field__input--money" id="simulator_extra" inputmode="decimal" placeholder="$0.00"
+             data-loan-simulator-target="extra" data-action="keydown->loan-simulator#enter change->loan-simulator#recalculate">
+      <p class="field__hint">Extra one-off payments can have a large impact on your loan.</p>
+    </div>
+
+    <div data-loan-simulator-target="payableBlock">
+      <p>Payoff Date <strong data-loan-simulator-target="payoffDate"><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") %></strong></p>
+      <p>You have <strong data-loan-simulator-target="paymentsRemaining"><%= plan.payments_remaining %></strong> payments remaining on your loan.</p>
+    </div>
+    <p data-loan-simulator-target="neverNote" hidden>This payment does not pay the loan off.</p>
+    <p data-loan-simulator-target="originalPayoff" hidden>Your original payoff date is
+      <strong><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") %></strong></p>
+
+    <% if sim[:payment] == sim[:minimum] %>
+      <% heading = "Paying the minimum every month"; i_label = "Interest Remaining"; i_figure = neutral.interest_accrued
+         t_label = "Time Remaining"; t_figure = LoanPayoff.time_span(neutral.payments_remaining) %>
+    <% elsif sim[:payment] > sim[:minimum] %>
+      <% heading = "Paying +#{shell_money(sim[:payment] - sim[:minimum])} extra every month"; i_label = "Interest Savings"; i_figure = savings[:interest]
+         t_label = "Time Savings"; t_figure = LoanPayoff.time_span(savings[:months]) %>
+    <% else %>
+      <%# [engineering] paying below the minimum is unobserved in the
+          reference; the comparison stays against the minimum and can go
+          negative. %>
+      <% heading = "Paying #{shell_money(sim[:minimum] - sim[:payment])} less than the minimum every month"; i_label = "Interest Savings"; i_figure = savings[:interest]
+         t_label = "Time Savings"; t_figure = LoanPayoff.time_span(savings[:months]) %>
+    <% end %>
+    <div class="plan-settings__fresh" data-loan-simulator-target="comparisonBlock">
+      <p><strong data-loan-simulator-target="comparisonHeading"><%= heading %></strong></p>
+      <p><strong data-loan-simulator-target="interestFigure"><%= shell_money(i_figure) %></strong>
+         <span data-loan-simulator-target="interestLabel"><%= i_label %></span></p>
+      <p><strong data-loan-simulator-target="timeFigure"><%= t_figure %></strong>
+         <span data-loan-simulator-target="timeLabel"><%= t_label %></span></p>
+    </div>
+
+    <div data-loan-simulator-target="totalsBlock">
+      <p>Remaining to Pay <strong data-loan-simulator-target="remainingTotal"><%= shell_money(plan.total_payment) %></strong></p>
+      <p>Principal <strong data-loan-simulator-target="principalFigure"><%= shell_money(sim[:principal]) %></strong></p>
+      <p>Interest <strong data-loan-simulator-target="interestFigureTotal"><%= shell_money(plan.interest_accrued) %></strong></p>
+    </div>
+
+    <button type="button" class="btn btn--secondary" data-loan-simulator-target="reset"
+            data-action="loan-simulator#reset" hidden>Reset All</button>
+  </section>
+<% end %>
