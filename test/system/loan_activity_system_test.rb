@@ -16,17 +16,23 @@ class LoanActivitySystemTest < ApplicationSystemTestCase
 
   test "a fee and a credit change the loan balance from the edit page" do
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
-    select "Fee or charge", from: "Type"
-    fill_in "Amount", with: "20"
-    fill_in "Memo", with: "late fee"
-    page.save_screenshot(ENV["LOAN_SHOT"]) if ENV["LOAN_SHOT"]
-    click_button "Record"
+    # Scoped: the edit page also carries the LOAN-04 payment form, whose
+    # Amount and Memo labels match this form's.
+    within("#loan-activity") do
+      select "Fee or charge", from: "Type"
+      fill_in "Amount", with: "20"
+      fill_in "Memo", with: "late fee"
+      page.save_screenshot(ENV["LOAN_SHOT"]) if ENV["LOAN_SHOT"]
+      click_button "Record"
+    end
     assert_text "Loan fee recorded."
     assert_equal(-10_020_000, @loan.reload.balance)
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
-    select "Credit or refund", from: "Type"
-    fill_in "Amount", with: "10"
-    click_button "Record"
+    within("#loan-activity") do
+      select "Credit or refund", from: "Type"
+      fill_in "Amount", with: "10"
+      click_button "Record"
+    end
     assert_text "Loan credit recorded."
     assert_equal(-10_010_000, @loan.reload.balance)
   end
