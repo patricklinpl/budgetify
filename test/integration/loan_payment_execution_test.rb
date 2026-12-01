@@ -1,0 +1,187 @@
+require "test_helper"
+
+# #66 LOAN-08 Slice B: payment execution — interest-first month rule and
+# escrow hold. [reference] tags cite the 2026-12-01 capture
+# (/tmp/loan08_reference.md); [engineering] tags are uncaptured calls.
+class LoanPaymentExecutionTest < ActionDispatch::IntegrationTest
+  setup do
+    Rails.cache.clear
+    @user = users(:one)
+    post session_path, params: { email_address: @user.email_address, password: "password" }
+    @plan = @user.budgets.create!(name: "Household")
+    @base = "/users/budgets/#{@plan.public_id}"
+    group = @plan.category_groups.create!(name: "Wants")
+    @cat = group.categories.create!(budget: @plan, name: "Car Cat")
+    post "#{@base}/accounts", params: { account: { name: "Car", type: "autoLoan", balance: "9750", rate: "6", payment: "300", pair: "existing", pair_category: @cat.public_id } }
+    @loan = @plan.accounts.find_by!(name: "Car")
+    # The reference loans existed before the payment month: back-date the
+    # opening row to November so December has a month-start balance.
+    @loan.transactions.update_all(date: Date.new(2026, 11, 15))
+    @cash = @plan.accounts.create!(name: "Cash", type: "cash")
+    travel_to Date.new(2026, 12, 1)
+  end
+
+  teardown do
+    travel_back
+    Rails.cache.clear
+  end
+
+  def record(amount, loan: @loan, **extra)
+    post "#{@base}/accounts/#{loan.public_id}/loan_payment",
+      params: { payment: { from_account_id: @cash.public_id, amount: amount, date: Date.current.iso8601, memo: "memo", request_id: SecureRandom.uuid }.merge(extra) }
+  end
+
+  def record_interest(amount, loan: @loan)
+    post "#{@base}/accounts/#{loan.public_id}/loan_activity",
+      params: { activity: { kind: "interest", amount: amount, date: Date.current.iso8601, memo: "interest", request_id: SecureRandom.uuid } }
+  end
+
+  test "an unrecorded-interest month holds the estimate from the payment [reference]" do
+    record("50")
+    assert_response :redirect
+    # 9750 @6% -> $48.75 estimated interest; principal moves only $1.25.
+    assert_equal(-9_748_750, @loan.reload.balance)
+    assert_equal(-50_000, @cash.reload.balance)
+    assert_equal(-50_000, @cat.reload.month_categories.sum(:activity))
+
+    estimate = @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated")
+    assert_equal(-48_750, estimate.amount)
+    assert_equal Date.current, estimate.date
+    # The loan-side payment inflow is the full $50.
+    assert_not_nil @cash.transactions.not_deleted.first.transfer_transaction
+    assert_equal 50_000, @cash.transactions.not_deleted.first.transfer_transaction.amount
+  end
+
+  # [engineering] an edit re-derives the side rows for the new amount and
+  # swaps them inside the edit's Undo step (uncaptured: the reference audit
+  # did not exercise Edit Payment on a held-back payment).
+  test "editing a payment replaces its side rows inside the same Undo step" do
+    record("50")
+    mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)
+    patch "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{mirror.public_id}",
+      params: { payment: { amount: "30", date: Date.current.iso8601, memo: "memo", from_account_id: @cash.public_id } }
+    assert_response :redirect
+    # $30 covers only $30 of the $48.75 estimate: the new side row is the
+    # capped $30 and the old $48.75 row is gone.
+    assert_equal(-48_750, @loan.transactions.find_by(loan_kind: "interest_estimated", deleted: true)&.amount)
+    assert_equal(-30_000, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal(-30_000, @cash.reload.balance)
+
+    post "#{@base}/undo"
+    assert_equal(-9_748_750, @loan.reload.balance)
+    assert_equal(-50_000, @cash.reload.balance)
+    assert_equal(-48_750, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+  end
+
+  test "deleting a payment takes its side rows and Undo restores them" do
+    record("50")
+    mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)
+    delete "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{mirror.public_id}"
+    assert_response :redirect
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal(0, @cash.reload.balance)
+    assert_nil @loan.transactions.not_deleted.find_by(loan_kind: "interest_estimated")
+
+    post "#{@base}/undo"
+    assert_equal(-9_748_750, @loan.reload.balance)
+    assert_equal(-50_000, @cash.reload.balance)
+    assert_equal(-48_750, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+  end
+
+  test "a payment not covering the estimate leaves principal untouched and tracks what is still due [reference]" do
+    record("5")
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal(-5_000, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+
+    # $43.75 still due of the $48.75 total; a $45 payment covers the rest and
+    # only $1.25 reaches principal.
+    record("45")
+    assert_equal(-9_748_750, @loan.reload.balance)
+    assert_equal 2, @loan.transactions.not_deleted.where(loan_kind: "interest_estimated").count
+    assert_equal(-48_750, @loan.transactions.not_deleted.where(loan_kind: "interest_estimated").sum(:amount))
+
+    # The estimate is fully covered: a further payment is all principal.
+    record("10")
+    assert_equal(-9_738_750, @loan.reload.balance)
+  end
+
+  test "a mortgage payment holds escrow after the estimate [reference]" do
+    post "#{@base}/accounts", params: { account: { name: "Home", type: "mortgage", balance: "1000", rate: "5", payment: "100", pair: "none" } }
+    home = @plan.accounts.find_by!(name: "Home")
+    home.update!(escrow: 20_000)
+    home.transactions.update_all(date: Date.new(2026, 11, 15))
+
+    record("100", loan: home)
+    # Principal = 100 - 4.17 estimate - 20.00 escrow = 75.83 exactly.
+    assert_equal(-924_170, home.reload.balance)
+    assert_equal(-4_170, home.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+    assert_equal(-20_000, home.transactions.not_deleted.find_by!(loan_kind: "escrow").amount)
+  end
+
+  test "a recorded-interest month moves the full payment [reference]" do
+    record_interest("48.75")
+    assert_equal(-9_798_750, @loan.reload.balance)
+
+    record("300")
+    assert_equal(-9_498_750, @loan.reload.balance)
+    assert_empty @loan.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS)
+  end
+
+  test "recording actual interest supersedes the month's estimated rows [engineering]" do
+    record("5")
+    assert_equal(-9_750_000, @loan.reload.balance)
+
+    record_interest("48.75")
+    # The -$5.00 estimated row is gone (soft-deleted, its effect reversed),
+    # the recorded -$48.75 applies: -9,750.00 - 48.75 + 5.00.
+    assert_equal(-9_793_750, @loan.reload.balance)
+    assert_empty @loan.transactions.not_deleted.where(loan_kind: "interest_estimated")
+    assert_equal(-48_750, @loan.transactions.not_deleted.find_by!(loan_kind: "interest").amount)
+  end
+
+  test "a zero-rate loan records no estimate but still holds escrow [engineering]" do
+    post "#{@base}/accounts", params: { account: { name: "Home", type: "mortgage", balance: "1000", rate: "0", payment: "100", pair: "none" } }
+    home = @plan.accounts.find_by!(name: "Home")
+    home.update!(escrow: 20_000)
+    home.transactions.update_all(date: Date.new(2026, 11, 15))
+
+    record("100", loan: home)
+    assert_equal(-920_000, home.reload.balance)
+    assert_empty home.transactions.not_deleted.where(loan_kind: "interest_estimated")
+    assert_equal(-20_000, home.transactions.not_deleted.find_by!(loan_kind: "escrow").amount)
+  end
+
+  test "a replayed request id writes no second set of side rows [engineering]" do
+    rid = SecureRandom.uuid
+    record("50", request_id: rid)
+    record("50", request_id: rid)
+    assert_equal 1, @loan.transactions.not_deleted.where(loan_kind: "interest_estimated").count
+    assert_equal(-9_748_750, @loan.reload.balance)
+    assert_equal(-50_000, @cash.reload.balance)
+  end
+
+  test "the payment and its side rows are one Undo step [engineering]" do
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "s1", token: "tok")
+    @loan.record_loan_payment!(from_account: @cash, amount: 50_000, date: Date.current, memo: "m", request_id: SecureRandom.uuid, history: history)
+
+    assert_equal 1, history.steps.count
+    assert history.can_undo?
+    assert_equal "Undid adding the transaction.", history.undo!
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal 0, @cash.reload.balance
+    assert_empty @loan.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS)
+
+    assert_equal "Redid adding the transaction.", history.redo!
+    assert_equal(-9_748_750, @loan.reload.balance)
+    assert_equal(-50_000, @cash.reload.balance)
+    assert_equal(-48_750, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+  end
+
+  test "side rows do not open in the LOAN-07 charge editor [engineering]" do
+    record("50")
+    estimate = @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated")
+    get "#{@base}/accounts/#{@loan.public_id}/loan_charges/#{estimate.public_id}/edit"
+    assert_response :not_found
+  end
+end
