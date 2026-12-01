@@ -111,13 +111,21 @@ class LoanPayoff
   end
 
   # [reference] interest savings = the neutral (minimum-payment) plan's
-  # interest minus the simulated plan's interest; time savings is the gap
-  # between the two payoff months, which with a shared first-payment month
-  # is the payments-remaining gap (37 -> 27 is "10 months"; 36 -> 27 is
-  # "9 months").
+  # interest minus the simulated plan's interest, each plan's interest
+  # rounded to the cent BEFORE the difference (captured 2026-12-01:
+  # 9750 @ 7% shows $123.61 = $921.04 - $797.43, not the
+  # round-after-subtract $123.62; YNAB money has no sub-cent precision).
+  # Time savings is the gap between the two payoff months, which with a
+  # shared first-payment month is the payments-remaining gap (37 -> 27 is
+  # "10 months"; 36 -> 27 is "9 months").
   def self.savings(neutral:, plan:)
-    { interest: neutral.interest_accrued - plan.interest_accrued,
+    { interest: cent(neutral.interest_accrued) - cent(plan.interest_accrued),
       months: neutral.payments_remaining - plan.payments_remaining }
+  end
+
+  # Half-up to the cent (10 milliunits), the codebase's money rounding.
+  def self.cent(milliunits)
+    (milliunits / 10.0).round * 10
   end
 
   # [engineering] YNAB formats the time blocks as "3 years" (observed at 36
