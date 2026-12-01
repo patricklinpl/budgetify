@@ -50,6 +50,12 @@ class LoanPayoff
     first_interest = (t * e).round
     return Result.new(status: :paid_off, fractional_count: 1.0, interest_accrued: first_interest, payment: n) if n >= t + first_interest
 
+    # [engineering] a net payment of zero or less (an escrow amount eating
+    # the whole payment) never reduces the balance, even at a zero rate -
+    # guard before the zero-rate division. At a positive rate the a.negative?
+    # branch below already returns :infinite for these.
+    return Result.new(status: :infinite, fractional_count: 0.0, interest_accrued: 0, payment: n) if n <= 0
+
     if e.zero?
       return Result.new(status: :paid_off, fractional_count: (t - i).to_f / n, interest_accrued: 0, payment: n)
     end
