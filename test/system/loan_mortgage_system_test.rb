@@ -24,7 +24,13 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
   test "adding a mortgage with escrow saves it and the edit page shows the escrow-aware payoff" do
     visit new_users_budget_account_path(@plan.public_id)
     fill_in "Account nickname", with: "Home"
+    # the escrow question stays hidden unless a mortgage is being set up
+    assert_no_field "Escrow or impound account?"
+    select "Auto Loan", from: "Account type"
+    assert_no_field "Escrow or impound account?"
     select "Mortgage", from: "Account type"
+    assert_field "Escrow or impound account?"
+    assert_field "Monthly escrow amount"
     fill_in "Current balance", with: "1000"
     fill_in "Interest rate (%)", with: "5"
     fill_in "Monthly payment required by your lender", with: "100"
@@ -53,5 +59,33 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
 
     # the original auto loan is untouched
     assert_equal(-9_750_000, @car.reload.balance)
+  end
+
+  # [engineering] the escrow-eats-payment corner: at a zero rate the net
+  # payment is zero, so the simulator must show the never-note instead of
+  # dividing by the net (the old code 500'd the edit page here).
+  test "a zero-rate mortgage whose escrow eats the payment shows the never-note until the payment rises" do
+    home = Account.open!(budget: @plan, attributes: { "name" => "Home", "type" => "mortgage", "balance" => -1_000_000 })
+    home.update!(interest_rate: 0, minimum_payment: 100_000, escrow: 100_000)
+
+    visit edit_users_budget_account_path(@plan.public_id, home.public_id)
+    page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+    within "#loan-simulator" do
+      assert_text "This payment does not pay the loan off."
+      assert_no_text "Payoff Date"
+      assert_no_text "Paying"
+    end
+
+    # net 50 at 0% over $1000 -> 20 payments, first payment Dec 2026 -> Jul 2028
+    fill_in "Monthly Payment", with: "150"
+    find("#simulator_payment").send_keys(:enter)
+    within "#loan-simulator" do
+      assert_text "Jul 2028"
+      assert_text "You have 20 payments remaining on your loan."
+      assert_no_text "This payment does not pay the loan off."
+      assert_text "Your original payment did not pay the loan off."
+      assert_no_text "Paying"
+    end
+    save_screenshot("m2_never_note.png")
   end
 end
