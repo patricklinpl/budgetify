@@ -80,7 +80,10 @@ export default class extends Controller {
       // against a never-paying one the savings figures are meaningless.
       this.comparisonBlockTarget.hidden = neutral.status !== "paid_off"
 
-      this.remainingTotalTarget.textContent = this.money(extraApplied + Math.round(payment * result.c))
+      // [reference, 2026-11-30] the remaining total amortizes the NET
+      // payment (payment minus escrow), matching the server's
+      // plan.total_payment; the gross amount was double-counting escrow.
+      this.remainingTotalTarget.textContent = this.money(extraApplied + Math.round((payment - this.escrowValue) * result.c))
       this.interestFigureTotalTarget.textContent = this.money(result.interest)
       this.totalsBlockTarget.hidden = false
     } else {
