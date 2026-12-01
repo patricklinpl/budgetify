@@ -51,10 +51,17 @@
         <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
       </div>
       <% if debt_setup %>
+        <%# [reference, captured 2026-12-01] a payment below the monthly
+            interest shows the warning verbatim, with the rate and the
+            estimate interpolated ("The 6% interest rate ... increase your
+            debt by $48.76 per month. ..."). Our estimate formula yields
+            $48.75 at 9750 @ 6% where the capture showed $48.76, a one-cent
+            deviation pending the next capture session [engineering]. %>
+        <p class="plan-settings__warning" role="alert" data-debt-target-target="warning"<%= " hidden" unless debt_setup[:never_pays] %>>The <%= number_to_percentage(debt_setup[:rate], precision: 2, strip_insignificant_zeros: true) %> interest rate on your loan will increase your debt by <%= shell_money(debt_setup[:monthly_interest]) %> per month. Paying less than this amount means your loan will never be fully paid.</p>
         <div class="field">
           <span class="field__label" id="target_payoff_label">Payoff Date</span>
           <button type="button" class="btn btn--secondary" aria-labelledby="target_payoff_label" data-debt-target-target="dateButton" data-action="debt-target#togglePicker">
-            <span data-debt-target-target="dateLabel"><%= debt_setup[:payoff_month].strftime("%b %Y") %></span>
+            <span data-debt-target-target="dateLabel"><%= debt_setup[:payoff_month].strftime("%b %Y") unless debt_setup[:never_pays] %></span>
           </button>
           <div class="debt-target__picker" hidden data-debt-target-target="picker">
             <div class="debt-target__picker-nav">
@@ -66,7 +73,7 @@
               <button type="button" class="btn btn--secondary debt-target__month" data-action="debt-target#pickMonth" data-debt-target-month-param="<%= i + 1 %>"<%= ' disabled' if Date.new(debt_setup[:payoff_month].year, i + 1, 1) < debt_setup[:first_payment_month] %>><%= name %></button>
             <% end %>
           </div>
-          <input type="hidden" name="target[payoff_month]" value="<%= debt_setup[:payoff_month].strftime("%Y-%m") %>" data-debt-target-target="payoffField">
+          <input type="hidden" name="target[payoff_month]" value="<%= debt_setup[:payoff_month].strftime("%Y-%m") unless debt_setup[:never_pays] %>" data-debt-target-target="payoffField">
         </div>
         <div class="field">
           <label class="field__label" for="target_due_day">Every</label>
@@ -83,7 +90,7 @@
             <div><dt>Minimum Payment</dt><dd data-debt-target-target="summaryMinimum"><%= shell_money(debt_setup[:minimum]) %></dd></div>
             <div><dt>Time Remaining</dt><dd data-debt-target-target="summaryTime"><%= debt_setup[:time_remaining] %></dd></div>
             <div><dt>Remaining to Pay</dt><dd data-debt-target-target="summaryRemaining"><%= shell_money(debt_setup[:remaining_to_pay]) %></dd></div>
-            <div><dt>Principal</dt><dd data-debt-target-target="summaryPrincipal"><%= shell_money(debt_setup[:principal]) %></dd></div>
+            <div><dt>Principal</dt><dd data-debt-target-target="summaryPrincipal"><%= shell_money(debt_setup[:summary_principal]) %></dd></div>
             <div><dt>Interest (<%= number_to_percentage(debt_setup[:rate], precision: 2, strip_insignificant_zeros: true) %>)</dt><dd data-debt-target-target="summaryInterest"><%= shell_money(debt_setup[:interest]) %></dd></div>
           </dl>
         </section>
@@ -102,7 +109,7 @@
           <% heading = "Paying #{shell_money(debt_setup[:minimum] - debt_setup[:amount])} less than the minimum every month"; i_figure = debt_setup[:savings][:interest]; i_label = "Interest Savings"
              t_figure = LoanPayoff.time_span(debt_setup[:savings][:months]); t_label = "Time Savings" %>
         <% end %>
-        <section class="plan-settings__section" aria-label="Compared with the minimum">
+        <section class="plan-settings__section" aria-label="Compared with the minimum" data-debt-target-target="comparisonBlock"<%= " hidden" if debt_setup[:never_pays] || debt_setup[:neutral].status != :paid_off %>>
           <p><strong data-debt-target-target="comparisonHeading"><%= heading %></strong></p>
           <p><strong data-debt-target-target="interestFigure"><%= shell_money(i_figure) %></strong> <span data-debt-target-target="interestLabel"><%= i_label %></span></p>
           <p><strong data-debt-target-target="timeFigure"><%= t_figure %></strong> <span data-debt-target-target="timeLabel"><%= t_label %></span></p>
