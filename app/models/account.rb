@@ -117,22 +117,25 @@ class Account < ApplicationRecord
         raise Blocked, "Payments come from one of this plan's cash or credit accounts."
       end
       raise Blocked, "The account you pay from is closed." if from_account.closed?
+      # A consumed request id stays consumed: a match is returned unwritten
+      # whether its row is live or soft-deleted by Undo, so a stale or
+      # duplicate POST can never resurrect an undone payment, and Redo of the
+      # original step stays the only writer of that pair. A deliberate
+      # re-record arrives under the form's fresh per-render request id.
       existing = request_id && from_account.transactions.find_by(loan_request_id: request_id)
-      if existing&.deleted?
-        # [engineering] An Undone payment is soft-deleted but still holds the
-        # request id (Undo snapshots do not carry it). Free the id so a
-        # resubmission records the payment again; returning the deleted row
-        # would silently skip the write.
-        existing.update_column(:loan_request_id, nil)
-        existing = nil
-      end
       next existing if existing
 
       entry = budget.transactions.new(account: from_account, date: date, amount: -amount.to_i,
         payee: budget.payees.not_deleted.find_or_create_by!(name: "Payment: #{name}"),
         category: paired_category, transfer_account: self,
         cleared: "cleared", approved: true, memo: memo.presence, loan_request_id: request_id)
-      TransactionWriter.new(budget, history: history).persist_new!(entry)
+      begin
+        TransactionWriter.new(budget, history: history).persist_new!(entry)
+      rescue ActiveRecord::RecordNotUnique
+        # [engineering] A concurrent same-id submission won the insert between
+        # the replay check and the write; its row is the consumed record.
+        from_account.transactions.find_by!(loan_request_id: request_id)
+      end
     end
   end
 
