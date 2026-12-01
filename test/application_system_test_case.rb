@@ -352,8 +352,20 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   def report_input_trace
     return unless InputTrace.enabled?
 
-    events = InputTrace.stop
-    kept = failures.any? ? "failed" : (ENV["INPUT_TRACE_CONTROL"] == "1" && ApplicationSystemTestCase.trace_controls.add?(self.class.name) ? "control" : nil)
+    if InputTrace.ring?
+      # Ring mode: read the trace only for a failed test and, with INPUT_TRACE_CONTROL=1,
+      # for the first passing test at position 3 or later (one control per process).
+      kept = if failures.any? then "failed"
+      elsif ENV["INPUT_TRACE_CONTROL"] == "1" && @test_position >= 3 && ApplicationSystemTestCase.trace_controls.add?("ring") then "control"
+      end
+      return unless kept
+
+      events = InputTrace.stop(restart: true)
+      events = InputTrace.since_test_start(events) if events
+    else
+      events = InputTrace.stop
+      kept = failures.any? ? "failed" : (ENV["INPUT_TRACE_CONTROL"] == "1" && ApplicationSystemTestCase.trace_controls.add?(self.class.name) ? "control" : nil)
+    end
     if events && kept
       path = InputTrace.write(@test_position, "#{self.class}##{name}", kept, events)
       warn "INPUT_TRACE kind=#{kept} events=#{events.size} stop_ms=#{InputTrace.stop_ms} file=#{path}"
