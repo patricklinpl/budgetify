@@ -86,6 +86,19 @@
     </section>
   <% end %>
 
+  <% if @account.loan? && !@account.closed %>
+    <section class="plan-settings__fresh" id="loan-payment-target">
+      <h2>Debt payment target</h2>
+      <% if @account.paired_category %>
+        <p>The monthly payment target for this loan lives on its paired category, <%= @account.paired_category.name %>.</p>
+        <%= link_to(MonthlyTarget.debt?(@account.paired_category) ? "Review Debt Payment Target" : "Create Debt Payment Target",
+              target_users_budget_category_path(@budget.public_id, @account.paired_category.public_id), class: "btn btn--secondary") %>
+      <% else %>
+        <p>This loan has no paired category, so it cannot hold a debt payment target.</p>
+      <% end %>
+    </section>
+  <% end %>
+
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
     <% if @account.tracking? && !@account.closed %>

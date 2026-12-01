@@ -56,7 +56,13 @@ module Users
       return render_target_error(parsed.error, field: true) if parsed.error
 
       begin
-        MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+        if @category.loan_paired?
+          # A loan-paired category's target is a Debt Payment Target (#66
+          # LOAN-06; YNAB API defaults goal_type to DEBT there).
+          MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month)
+        else
+          MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+        end
       rescue MonthlyTarget::Refused => e
         return render_target_error(e.message, field: true)
       end

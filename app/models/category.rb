@@ -11,9 +11,20 @@ class Category < ApplicationRecord
   # account whose payments this category funds (YNAB docs: Credit Card
   # Payments guide). Nil on ordinary categories.
   belongs_to :payment_account, class_name: "Account", optional: true, inverse_of: :payment_category
+  # The loan account this category is paired with, when it is one (#66
+  # LOAN-01). The pairing is plain data (see Account#paired_category), so a
+  # category delete leaves it alone. A paired category carries the loan's
+  # payments and its Debt Payment Target (LOAN-06).
+  has_one :paired_loan_account, class_name: "Account", foreign_key: :paired_category_id, inverse_of: :paired_category
   has_many :month_categories, dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
+
+  # True while an open, non-deleted loan account is paired with this
+  # category (#66 LOAN-06): the category can hold a Debt Payment Target.
+  def loan_paired?
+    paired_loan_account.present? && !paired_loan_account.closed? && !paired_loan_account.deleted?
+  end
 
   before_validation :assign_public_id, on: :create
   before_save :assign_knowledge

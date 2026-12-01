@@ -22,17 +22,19 @@ module DataTableHelper
   end
 
   # Plan grid: Assigned this month against the plan's monthly target amount, only
-  # for the built monthly target (MonthlyTarget.monthly?). It states two existing
+  # for the built monthly target (MonthlyTarget.monthly?) and a loan's Debt
+  # Payment Target (MonthlyTarget.debt?, #66 LOAN-06). It states two existing
   # facts and makes no claim about funding, carryover or the target mode. The
   # meter value is clamped for display; assigned is the actual amount.
   def target_need(category, assigned, format)
-    return unless MonthlyTarget.monthly?(category)
+    return unless MonthlyTarget.monthly?(category) || MonthlyTarget.debt?(category)
 
     target = category.goal_target.to_i
     remaining = [ target - assigned.to_i, 0 ].max
+    kind = MonthlyTarget.debt?(category) ? "monthly payment" : "monthly target"
     { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining,
       more: (safe_join([ grid_money(format, remaining), " more needed this month" ]) if remaining.positive?),
-      text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " monthly target" ]) }
+      text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " ", kind ]) }
   end
 
   # Budget grid amount in the plan's currency format. When the stored value is

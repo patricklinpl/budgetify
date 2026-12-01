@@ -64,7 +64,10 @@ class PlanFigures
       average_spent: averages[:spent],
       underfunded: AutoAssign.underfunded_total(budget, month: month, grid: scoped),
       assigned_future: MonthCategory.where(category_id: ids).where("month > ?", month).sum(:budgeted),
-      targets: grid.sum { |group| group[:rows].sum { |row| MonthlyTarget.monthly?(row[:category]) ? row[:category].goal_target.to_i : 0 } }
+      # [engineering] Debt Payment Targets (MonthlyTarget.debt?, #66 LOAN-06)
+      # count toward the same total: a debt target is a monthly amount too
+      # (not separately observed).
+      targets: grid.sum { |group| group[:rows].sum { |row| (MonthlyTarget.monthly?(row[:category]) || MonthlyTarget.debt?(row[:category])) ? row[:category].goal_target.to_i : 0 } }
     }
   end
 end
