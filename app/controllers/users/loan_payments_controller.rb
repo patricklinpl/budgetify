@@ -36,8 +36,12 @@ module Users
       new_from = @budget.accounts.not_deleted.find_by(public_id: @form[:from_account_id])
       begin
         Transaction.transaction do
-          writer.update!(@source, { "date" => @form[:date], "amount" => -(BigDecimal(@form[:amount]) * 1000).to_i, "memo" => @form[:memo].presence }, rebuild_subs: false)
-          move_source!(new_from) if new_from != @source.account
+          # The account move rides inside the writer's tracked step: update!
+          # reverses the old account's effects, assign moves the row,
+          # sync_transfer! re-links the mirror (transfer_account and payee)
+          # and the new effects apply, all inside one Undo step.
+          writer.update!(@source, { "date" => @form[:date], "amount" => -(BigDecimal(@form[:amount]) * 1000).to_i,
+            "memo" => @form[:memo].presence, "account_id" => new_from.public_id }, rebuild_subs: false)
         end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
@@ -75,18 +79,6 @@ module Users
 
       def writer
         @writer ||= TransactionWriter.new(@budget, history: undo_history)
-      end
-
-      # [engineering] the Edit Payment dialog offers the From Account picker;
-      # the effect of changing it was not captured. Moving the payment
-      # reverses the old account's balance and applies it to the new one (the
-      # paired category's activity nets to zero across the two), and the
-      # mirror takes the new account's transfer payee.
-      def move_source!(new_from)
-        @source.apply_amounts!(-1)
-        @source.update!(account: new_from)
-        @source.apply_amounts!(+1)
-        @mirror.update!(payee: new_from.transfer_payee)
       end
 
       def form_from_payment
