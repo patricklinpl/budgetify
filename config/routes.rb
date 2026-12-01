@@ -65,6 +65,9 @@ Rails.application.routes.draw do
         # #66 LOAN-07: Edit Charge / Delete Charge for a recorded loan
         # Interest, Fee or Credit.
         resources :loan_charges, only: %i[edit update destroy], param: :public_id, controller: "loan_charges"
+        # #66 LOAN-08: Edit Payment / Delete Payment for a recorded loan
+        # payment (the mirror row on the loan register names the pair).
+        resources :loan_payments, only: %i[edit update destroy], param: :public_id, controller: "loan_payments"
         resource :reconciliation, only: %i[show create]
         resource :import_preview, only: :create, path: "import/preview"
         resource :import_confirm, only: :create, path: "import/confirm"
