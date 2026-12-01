@@ -173,7 +173,7 @@ jobs:
           # vmstat steal/iowait, free mem, >=50% CPU processes) so a red can be
           # read against host contention. The logs land in tmp/diagnostics and
           # upload with the rest only when the job failed.
-          script/host_sampler.sh "${{ github.workspace }}/tmp/diagnostics/hostload"
+          bash script/host_sampler.sh "${{ github.workspace }}/tmp/diagnostics/hostload"
           trap 'kill $(cat "${{ github.workspace }}/tmp/diagnostics/hostload.pids" 2>/dev/null) 2>/dev/null || true' EXIT
           bin/rails db:test:prepare && bin/rails test:system -v
 
