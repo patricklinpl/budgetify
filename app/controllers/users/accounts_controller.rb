@@ -49,19 +49,39 @@ module Users
     end
 
     def edit
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = []
     end
 
     def update
-      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note) : ActionController::Parameters.new.permit
+      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :rate, :payment, :escrow) : ActionController::Parameters.new.permit
       @form = { name: attrs[:name].to_s.strip, note: attrs[:note].to_s }
+      # [reference, captured 2026-12-01] Edit Account on a loan also takes the
+      # interest rate, minimum monthly payment and (mortgages only) the
+      # monthly escrow or fee amount; the loan simply recomputes, with no
+      # apply-going-forward dialog. A key absent from the submission keeps
+      # its current value; the edit form always submits all three.
+      if @account.loan?
+        current = edit_form
+        @form.merge!(rate: attrs.key?(:rate) ? attrs[:rate].to_s.strip : current[:rate],
+          payment: attrs.key?(:payment) ? attrs[:payment].to_s.strip : current[:payment],
+          escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow])
+      end
       @errors = []
       @errors << name_error unless PlanLifecycle.clean_name(@form[:name])
       @errors << "The note can be up to 2000 characters." if @form[:note].length > 2000
+      @errors.concat(validate_loan_edit(@form)) if @account.loan?
       return render(:edit, status: :unprocessable_entity) if @errors.any?
 
-      @account.update!(name: @form[:name], note: @form[:note].presence)
+      updates = { name: @form[:name], note: @form[:note].presence }
+      if @account.loan?
+        updates[:interest_rate] = BigDecimal(@form[:rate])
+        updates[:minimum_payment] = to_milliunits(@form[:payment])
+        # [engineering] a blank escrow field clears the amount (the reference
+        # shows a single amount input; the empty-save path was not captured).
+        updates[:escrow] = @form[:escrow].present? ? to_milliunits(@form[:escrow]) : nil if @account.type == "mortgage" && attrs.key?(:escrow)
+      end
+      @account.update!(updates)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Account saved."
     end
 
@@ -69,7 +89,7 @@ module Users
       @account.close!
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account closed."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -84,7 +104,7 @@ module Users
     def adjust
       text = params.dig(:adjustment, :balance).to_s.strip
       unless text.match?(BALANCE_PATTERN)
-        @form = { name: @account.name, note: @account.note.to_s }
+        @form = edit_form
         @errors = [ "Enter the new balance as a number such as 1000.00 or -50.25." ]
         return render(:edit, status: :unprocessable_entity)
       end
@@ -92,7 +112,7 @@ module Users
       @account.adjust_balance!(to_milliunits(text))
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance adjusted."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -107,7 +127,7 @@ module Users
       errors << "Enter a valid date." unless date
       errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
       if errors.any?
-        @form = { name: @account.name, note: @account.note.to_s }
+        @form = edit_form
         @errors = errors
         return render(:edit, status: :unprocessable_entity)
       end
@@ -116,7 +136,7 @@ module Users
         memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Loan #{raw[:kind]} recorded."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -139,7 +159,7 @@ module Users
       errors << "Enter a valid date." unless date
       errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
       if errors.any?
-        @form = { name: @account.name, note: @account.note.to_s }
+        @form = edit_form
         @errors = errors
         return render(:edit, status: :unprocessable_entity)
       end
@@ -148,7 +168,7 @@ module Users
         memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Payment recorded from #{from.name}."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -157,7 +177,7 @@ module Users
       @account.delete_opening_only!
       redirect_to users_budget_path(@budget.public_id), notice: "Account deleted."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -241,6 +261,32 @@ module Users
 
       def to_milliunits(text)
         (BigDecimal(text) * 1000).to_i
+      end
+
+      # The edit form covers name and note for every account, plus the loan
+      # fields (rate, minimum payment, mortgage escrow) for loan accounts.
+      def edit_form
+        form = { name: @account.name, note: @account.note.to_s }
+        if @account.loan?
+          form[:rate] = @account.interest_rate ? @account.interest_rate.to_s("F").sub(/\.0+\z/, "") : ""
+          form[:payment] = @account.minimum_payment ? from_milliunits(@account.minimum_payment) : ""
+          form[:escrow] = @account.escrow ? from_milliunits(@account.escrow) : ""
+        end
+        form
+      end
+
+      def validate_loan_edit(form)
+        errors = []
+        errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
+        errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+        if @account.type == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+          errors << "Enter the monthly escrow amount as a number such as 20.00."
+        end
+        errors
+      end
+
+      def from_milliunits(value)
+        format("%.2f", value / 1000.0)
       end
 
       def name_error

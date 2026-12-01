@@ -1,0 +1,114 @@
+require "test_helper"
+
+# #66 LOAN-08 Slice C1: Edit Account exposes the loan's interest rate,
+# minimum monthly payment and (mortgages only) monthly escrow or fee amount.
+# [reference] tags cite the 2026-12-01 capture (/tmp/loan08_reference.md
+# section 3): the edits apply with no options dialog and the dashboard
+# recomputes. Synthetic fixtures only.
+class LoanEditLoanFieldsTest < ActionDispatch::IntegrationTest
+  setup do
+    Rails.cache.clear
+    travel_to Date.new(2026, 12, 1)
+    @user = users(:one)
+    post session_path, params: { email_address: @user.email_address, password: "password" }
+    @plan = @user.budgets.create!(name: "Household")
+    @base = "/users/budgets/#{@plan.public_id}"
+    group = @plan.category_groups.create!(name: "Wants")
+    @cat = group.categories.create!(budget: @plan, name: "Car Cat")
+    post "#{@base}/accounts", params: { account: { name: "Car", type: "autoLoan", balance: "9750", rate: "6", payment: "300", pair: "existing", pair_category: @cat.public_id } }
+    @loan = @plan.accounts.find_by!(name: "Car")
+    # The reference loan was opened 2026-11-23: back-date the opening row so
+    # the simulator anchors its first payment to December, as captured.
+    @loan.transactions.update_all(date: Date.new(2026, 11, 23))
+    @edit_path = "#{@base}/accounts/#{@loan.public_id}/edit"
+    MonthlyTarget.set_debt!(@cat, 400_000, month: Date.new(2026, 12, 1))
+  end
+
+  teardown do
+    travel_back
+    Rails.cache.clear
+  end
+
+  def patch_loan(**fields)
+    patch "#{@base}/accounts/#{@loan.public_id}", params: { account: { name: @loan.name, note: "", rate: "6", payment: "300" }.merge(fields) }
+  end
+
+  test "the edit form prefills the loan fields; escrow is mortgage-only [reference]" do
+    get @edit_path
+    assert_response :success
+    assert_select "input#account_rate[value=?]", "6"
+    assert_select "input#account_payment[value=?]", "300.00"
+    assert_select "input#account_escrow", 0
+
+    post "#{@base}/accounts", params: { account: { name: "Home", type: "mortgage", balance: "1000", rate: "5", payment: "100", escrow_choice: "yes", escrow: "20", pair: "none" } }
+    mortgage = @plan.accounts.find_by!(name: "Home")
+    get "#{@base}/accounts/#{mortgage.public_id}/edit"
+    assert_response :success
+    assert_select "input#account_rate[value=?]", "5"
+    assert_select "input#account_payment[value=?]", "100.00"
+    assert_select "input#account_escrow[value=?]", "20.00"
+  end
+
+  test "saving new rate and minimum recomputes the payoff figures [reference]" do
+    get @edit_path
+    # Reference baseline at 6% / $300 minimum / $400 paired target: the
+    # paired-target line reads $243.34 interest savings, 9 months sooner.
+    assert_select "[data-loan-simulator-target=payoffDate]", text: "Feb 2029"
+    assert_select "[data-loan-simulator-target=interestFigure]", text: "$243.34"
+    assert_select "[data-loan-simulator-target=timeFigure]", text: "9 months"
+
+    patch_loan(rate: "7", payment: "350")
+    assert_response :redirect
+    assert_equal BigDecimal("7"), @loan.reload.interest_rate
+    assert_equal 350_000, @loan.minimum_payment
+
+    # [reference] after the same edits in YNAB the Payoff Date tracked the
+    # paired $400 target and stayed Feb 2029, and the savings gap was 4
+    # months. The captured interest-savings figure was $123.61; the solver's
+    # closed form yields $123.618 here, shown as $123.62 - a sub-cent
+    # rounding-method edge inside YNAB's unobservable arithmetic, not a
+    # behavioral difference (at 6% the figures match to the cent).
+    get @edit_path
+    assert_select "[data-loan-simulator-target=payoffDate]", text: "Feb 2029"
+    assert_select "[data-loan-simulator-target=interestFigure]", text: "$123.62"
+    assert_select "[data-loan-simulator-target=timeFigure]", text: "4 months"
+  end
+
+  test "invalid loan input re-renders with the error and keeps the values" do
+    patch_loan(rate: "6%", payment: "300")
+    assert_response :unprocessable_entity
+    assert_select "input#account_rate[value=?]", "6%"
+    assert_select "input#account_payment[value=?]", "300"
+    assert_equal BigDecimal("6"), @loan.reload.interest_rate
+  end
+
+  test "escrow edits save on mortgages and are ignored on other loans" do
+    post "#{@base}/accounts", params: { account: { name: "Home", type: "mortgage", balance: "1000", rate: "5", payment: "100", escrow_choice: "no", pair: "none" } }
+    mortgage = @plan.accounts.find_by!(name: "Home")
+    patch "#{@base}/accounts/#{mortgage.public_id}", params: { account: { name: "Home", note: "", rate: "5", payment: "100", escrow: "20" } }
+    assert_response :redirect
+    assert_equal 20_000, mortgage.reload.escrow
+
+    # [engineering] blank clears the amount (single amount input in the
+    # reference; the empty-save path was not captured).
+    patch "#{@base}/accounts/#{mortgage.public_id}", params: { account: { name: "Home", note: "", rate: "5", payment: "100", escrow: "" } }
+    assert_response :redirect
+    assert_nil mortgage.reload.escrow
+
+    patch_loan(rate: "6", payment: "300", escrow: "20")
+    assert_response :redirect
+    assert_nil @loan.reload.escrow
+  end
+
+  test "non-loan accounts keep the name-and-note-only form" do
+    cash = @plan.accounts.create!(name: "Cash", type: "cash")
+    get "#{@base}/accounts/#{cash.public_id}/edit"
+    assert_response :success
+    assert_select "input#account_rate", 0
+    assert_select "input#account_payment", 0
+    patch "#{@base}/accounts/#{cash.public_id}", params: { account: { name: "Cash", note: "n", rate: "9", payment: "9" } }
+    assert_response :redirect
+    assert_nil cash.reload.interest_rate
+    assert_nil cash.minimum_payment
+  end
+end

@@ -18,6 +18,22 @@
       <label class="field__label" for="account_note">Note</label>
       <textarea class="field__input" id="account_note" name="account[note]" rows="4" maxlength="2000"><%= @form[:note] %></textarea>
     </div>
+    <% if @account.loan? %>
+      <div class="field">
+        <label class="field__label" for="account_rate">Interest rate (%)</label>
+        <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_payment">Minimum monthly payment</label>
+        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" required>
+      </div>
+      <% if @account.type == "mortgage" %>
+        <div class="field">
+          <label class="field__label" for="account_escrow">Monthly escrow or fee amount</label>
+          <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
+        </div>
+      <% end %>
+    <% end %>
     <div class="plan-settings__actions">
       <button type="submit" class="btn btn--primary">Save account</button>
       <%= link_to "Cancel", users_budget_path(@budget.public_id, account: @account.public_id), class: "btn btn--secondary" %>

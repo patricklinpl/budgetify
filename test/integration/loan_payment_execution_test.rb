@@ -55,6 +55,18 @@ class LoanPaymentExecutionTest < ActionDispatch::IntegrationTest
   # [engineering] an edit re-derives the side rows for the new amount and
   # swaps them inside the edit's Undo step (uncaptured: the reference audit
   # did not exercise Edit Payment on a held-back payment).
+  # [engineering] the side-row LIKE prefix lookup interpolates the request
+  # id: sanitize LIKE metacharacters so a crafted id cannot swallow another
+  # payment's side rows on the same account (#260 review caveat).
+  test "side-row lookup treats the request id as literal, not a LIKE pattern" do
+    mine = @loan.transactions.create!(budget: @plan, loan_kind: "interest_estimated", loan_request_id: "abc%def#interest_estimated",
+      amount: -1000, date: Date.current, cleared: "uncleared")
+    @loan.transactions.create!(budget: @plan, loan_kind: "interest_estimated", loan_request_id: "abcXdef#interest_estimated",
+      amount: -2000, date: Date.current, cleared: "uncleared")
+    source = @loan.transactions.new(loan_request_id: "abc%def")
+    assert_equal [ mine ], @loan.loan_payment_side_rows_for(source).to_a
+  end
+
   test "editing a payment replaces its side rows inside the same Undo step" do
     record("50")
     mirror = @loan.transactions.not_deleted.find_by!(amount: 50_000)

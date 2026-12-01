@@ -309,9 +309,12 @@ class Account < ApplicationRecord
   def loan_payment_side_rows_for(source)
     return transactions.none if source.loan_request_id.blank?
 
+    # The request id is data, not a pattern: escape LIKE metacharacters so a
+    # crafted id cannot swallow another payment's side rows (#260 review).
+    rid = self.class.sanitize_sql_like(source.loan_request_id)
     transactions.not_deleted.where(loan_kind: LOAN_PAYMENT_SIDE_KINDS)
-      .where(LOAN_PAYMENT_SIDE_KINDS.map { "loan_request_id LIKE ?" }.join(" OR "),
-        *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{source.loan_request_id}##{kind}%" })
+      .where(LOAN_PAYMENT_SIDE_KINDS.map { "loan_request_id LIKE ? ESCAPE '\\'" }.join(" OR "),
+        *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{rid}##{kind}%" })
   end
 
   # [engineering] editing a payment replaces its side rows outright: the
