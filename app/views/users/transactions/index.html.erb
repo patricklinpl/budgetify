@@ -20,6 +20,12 @@
   <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
   <% if alert %><div class="plan-settings__errors" role="alert"><p><%= alert %></p></div><% end %>
   <%= render "layouts/app_shell/balance_summary", account: @account, details: false %>
+  <%# [reference, captured 2026-12-01] a loan whose paired Debt Payment
+      Target is below the estimated monthly interest carries this warning
+      on the account page, verbatim. %>
+  <% if (warning = loan_below_interest_warning(@account, fmt)) %>
+    <p class="plan-settings__warning" role="alert"><%= warning %></p>
+  <% end %>
   <div class="register-page__controls">
   <%= form_with url: users_budget_account_transactions_path(@budget.public_id, @account.public_id), method: :get, class: "register-page__search", html: { role: "search" } do |form| %>
     <%= form.label :q, "Search payee" %>
