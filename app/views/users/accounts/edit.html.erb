@@ -129,6 +129,12 @@
       <h2>Debt payment target</h2>
       <% if @account.paired_category %>
         <p>The monthly payment target for this loan lives on its paired category, <%= @account.paired_category.name %>.</p>
+        <%# #66 LOAN-08 due-day display slice: [reference, captured
+            2026-12-01] the loan account page's Paired Plan Category shows
+            Due: "by the End of the Month" / "by the 15th". %>
+        <% if MonthlyTarget.debt?(@account.paired_category) %>
+          <p>Due: <%= MonthlyTarget.due_phrase(@account.paired_category)[:account] %>.</p>
+        <% end %>
         <%= link_to(MonthlyTarget.debt?(@account.paired_category) ? "Review Debt Payment Target" : "Create Debt Payment Target",
               target_users_budget_category_path(@budget.public_id, @account.paired_category.public_id), class: "btn btn--secondary") %>
       <% else %>
