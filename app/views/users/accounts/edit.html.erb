@@ -152,7 +152,7 @@
 
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
-    <% if (@account.tracking? || @account.loan?) && !@account.closed %>
+    <% if @account.loan? || (@account.tracking? && !@account.closed) %>
       <% if @account.loan? %>
         <p>An adjustment transaction will be created automatically if you change this amount. It stays outside Ready to Assign and the paired category.</p>
         <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
