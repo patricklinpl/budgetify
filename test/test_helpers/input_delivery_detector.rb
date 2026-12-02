@@ -15,8 +15,9 @@ require_relative "input_readiness_gate"
 # attach through FailureReport at teardown. The detector never retries, never
 # resends and never touches app behavior.
 #
-# Turbo navigation swaps the document id. A swap inside the check window means
-# the input raced a navigation; it is reported as doc_changed and treated as lost.
+# A navigation swaps the document id (Turbo visit or native form submit). A swap
+# inside the check window means the input started or raced a navigation: the row
+# is recorded with outcome=doc_changed and the check never raises.
 module InputDeliveryDetector
   DELIVERY_BUDGET = 0.2 # seconds to wait for the capture log to show the input
   POLL_PAUSE = 0.02
@@ -102,18 +103,25 @@ module InputDeliveryDetector
 
       latency_ms = ((clock.call - started) * 1000).round
       outcome[:ok] = outcome[:ok] || exempt?(element, kind)
+      verdict = if outcome[:ok] then "delivered"
+      elsif outcome[:doc_changed] then "doc_changed"
+      else "lost"
+      end
       row = { index: state.index, kind: kind.to_s, expected: count, matched: outcome[:matched],
-              doc_changed: outcome[:doc_changed], latency_ms: latency_ms, ok: outcome[:ok],
+              outcome: verdict, doc_changed: outcome[:doc_changed], latency_ms: latency_ms, ok: outcome[:ok],
               doc_age_s: outcome[:doc_age_s], session_age_s: InputReadinessGate.session_age(clock: clock) }
       (recorder || method(:record)).call(row)
-      return if outcome[:ok]
+      # A document swap inside the window means the input started a navigation (a
+      # native form submit lands the first read on the new document). That is not
+      # evidence of loss, so it is telemetry only and never raises.
+      return if outcome[:ok] || outcome[:doc_changed]
 
       line = "INPUT_CHECK outcome=lost #{row.map { |k, v| "#{k}=#{v.inspect}" }.join(' ')} doc=#{before['docId']}"
       warner.call(line)
       raise InputReadinessGate::NotReady,
             "input not delivered: #{kind} (expected >=1 of #{types.join('/')} for #{count} input(s)) was not logged by " \
             "the page capture within #{DELIVERY_BUDGET}s although the driver command returned without error " \
-            "(input ##{state.index}, doc #{before['docId']}#{outcome[:doc_changed] ? ', doc_changed' : ''}, " \
+            "(input ##{state.index}, doc #{before['docId']}, " \
             "doc age #{outcome[:doc_age_s]}s, session age #{row[:session_age_s]}s, matched #{outcome[:matched]}). " \
             "Input was dropped below the DOM."
     end
