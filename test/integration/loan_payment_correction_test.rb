@@ -32,7 +32,7 @@ class LoanPaymentCorrectionTest < ActionDispatch::IntegrationTest
   def source_path(source) = "#{@base}/accounts/#{@cash.public_id}/transactions/#{source.public_id}"
 
   def edit_params(source, amount, extra = {})
-    { transaction: { date: source.date.iso8601, payee: "To/From Car", category_id: @cat.public_id,
+    { transaction: { date: source.date.iso8601, payee: "To/From Car", category_id: "",
       memo: source.memo.to_s, outflow: amount, inflow: "" } }.merge(extra)
   end
 
@@ -113,5 +113,42 @@ class LoanPaymentCorrectionTest < ActionDispatch::IntegrationTest
     delete source_path(source), params: { confirm_reconciled: "1" }
     assert_equal before - 300_000, @loan.reload.balance
     assert source.reload.deleted?
+  end
+
+  # [engineering] a re-derive that changes values: the estimated lines follow
+  # the new amount and the new month, not the old ones.
+  test "an edit below the month's interest re-derives the estimated lines from the smaller amount [engineering]" do
+    source = pay(400_000, @month, "cur")
+    interest_before = live_side_rows.find_by(loan_kind: "interest_estimated").amount
+    assert_operator interest_before, :<, -40_000
+    patch source_path(source), params: edit_params(source, "40")
+    rows = live_side_rows.to_a
+    assert_equal [ "interest_estimated" ], rows.map(&:loan_kind)
+    assert_equal(-40_000, rows.first.amount)
+  end
+
+  test "an edit that moves the payment to the previous month moves the estimated lines with it [engineering]" do
+    source = pay(400_000, @month, "cur")
+    assert_equal [ @month ], live_side_rows.map(&:date).uniq
+    patch source_path(source), params: edit_params(source, "400").tap { |p| p[:transaction][:date] = @prev.iso8601 }
+    assert_equal [ @prev ], live_side_rows.reload.map(&:date).uniq
+    assert_equal 1, live_side_rows.count
+  end
+
+  test "moving a payment to another loan drops the old loan's lines and derives the new loan's [engineering]" do
+    other = Account.open!(budget: @plan, attributes: { "name" => "Boat", "type" => "autoLoan", "balance" => -5_000_000 })
+    cat2 = @plan.category_groups.first.categories.create!(budget: @plan, name: "Boat Cat")
+    other.update!(interest_rate: 6, minimum_payment: 100_000, paired_category: cat2)
+    other.transactions.update_all(date: Date.current.beginning_of_month - 2.months)
+    source = pay(400_000, @month, "cur")
+    assert_equal 1, live_side_rows.count
+    patch source_path(source), params: edit_params(source, "400").tap { |p| p[:transaction][:payee] = "To/From Boat" }
+    assert_equal 0, live_side_rows.count
+    assert_equal(-10_000_000, @loan.reload.balance)
+    other_rows = other.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS)
+    assert_equal [ "interest_estimated" ], other_rows.pluck(:loan_kind)
+    assert_equal(-25_000, other_rows.first.amount)
+    assert_equal(-5_000_000 + 400_000 - 25_000, other.reload.balance)
+    assert_equal(-400_000, cat2.reload.month_categories.sum(:activity))
   end
 end
