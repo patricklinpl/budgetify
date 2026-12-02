@@ -1,0 +1,38 @@
+<%# #66 LOAN-08 "Account Activity" grouped by month. See
+    loan_activity_groups for what is [reference] and what is [engineering].
+    Uncaptured gaps: the Other Activity row wording and the collapsed or
+    expanded state of older months. %>
+<section class="loan-activity" aria-label="Account Activity">
+  <h2 class="loan-activity__title">Account Activity</h2>
+  <% loan_activity_groups(account).each do |group| %>
+    <div class="loan-activity__month">
+      <h3 class="loan-activity__heading"><span><%= group[:month].strftime("%B %Y") %></span><span><%= shell_money(group[:balance]) %></span></h3>
+      <div class="loan-activity__line"><strong>Payments</strong>
+        <% if group[:payments].empty? %>
+          <span>No payments this month</span>
+        <% else %>
+          <% group[:payments].each do |payment| %>
+            <span><%= shell_money(payment[:amount]) %> from <%= payment[:source] %> on <%= payment[:date].strftime("%B %-d") %></span>
+          <% end %>
+        <% end %>
+      </div>
+      <% if group[:interest] %>
+        <div class="loan-activity__line"><strong>Interest Charges This Month</strong>
+        <span><%= group[:interest][:status] %></span>
+        <span><%= shell_money(group[:interest][:amount]) %></span></div>
+      <% end %>
+      <% if group[:escrow] %>
+        <div class="loan-activity__line"><strong>Escrow Held</strong>
+        <span>Set aside by your lender</span>
+        <span><%= shell_money(group[:escrow]) %></span></div>
+      <% end %>
+      <% if group[:other].any? %>
+        <div class="loan-activity__line"><strong>Other Activity</strong>
+          <% group[:other].each do |row| %>
+            <span><%= shell_money(row[:amount]) %> <%= row[:label] %> on <%= row[:date].strftime("%B %-d") %></span>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+</section>

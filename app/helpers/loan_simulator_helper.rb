@@ -211,4 +211,43 @@ module LoanSimulatorHelper
     end
     { paid: paid, paid_pct: pct, remaining_pct: pct && (100 - pct).round(1), time_to_payoff: footer }
   end
+
+  # #66 LOAN-08 "Account Activity" on the loan page, grouped by month.
+  # [reference, captured 2026-12-02] each month is a section headed by its
+  # name and the loan balance at month end; inside it "Payments" lists each
+  # payment as "$X from <source> on <Month D>" (or "No payments this month"),
+  # then "Interest Charges This Month" (Estimated), "Escrow Held / Set aside
+  # by your lender", and "Other Activity" for everything else (the initial
+  # balance row, fees, credits, adjustments). [reference, 2026-11-30] a
+  # recorded interest reads "Edited on <Month D>". [engineering] newest month
+  # first, from the loan's first row to the current month; the order of the
+  # lines inside Other Activity is unobserved.
+  def loan_activity_groups(account, today = Date.current)
+    rows = account.transactions.not_deleted.includes(:transfer_account).order(:date, :created_at).to_a
+    return [] if rows.empty?
+
+    first = [ rows.first.date.beginning_of_month, today.beginning_of_month ].min
+    months = []
+    cursor = today.beginning_of_month
+    while cursor >= first
+      months << cursor
+      cursor = cursor.prev_month
+    end
+    months.map do |month|
+      in_month = rows.select { |row| row.date.beginning_of_month == month }
+      payments = in_month.select { |row| row.loan_kind.nil? && row.transfer_account_id.present? && row.amount.to_i.positive? }
+      interest = in_month.select { |row| %w[interest interest_estimated].include?(row.loan_kind) }
+      escrow = in_month.select { |row| [ "escrow", Account::ESCROW_HOLD_KIND ].include?(row.loan_kind) }
+      other = in_month - payments - interest - escrow
+      recorded = interest.find { |row| row.loan_kind == "interest" }
+      {
+        month: month,
+        balance: rows.select { |row| row.date <= month.end_of_month }.sum { |row| row.amount.to_i },
+        payments: payments.map { |row| { amount: row.amount.to_i, source: row.transfer_account&.name, date: row.date } },
+        interest: interest.empty? ? nil : { amount: interest.sum { |row| row.amount.to_i }, status: recorded ? "Edited on #{recorded.date.strftime('%B %-d')}" : "Estimated" },
+        escrow: escrow.empty? ? nil : escrow.sum { |row| row.amount.to_i },
+        other: other.map { |row| { amount: row.amount.to_i, label: row.memo.presence || row.payee&.name || "Balance adjustment", date: row.date } }
+      }
+    end
+  end
 end
