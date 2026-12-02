@@ -86,25 +86,25 @@ class InputReadinessGateTest < ActiveSupport::TestCase
     assert_equal 2, other.dispatched.size
   end
 
-  test "undelivered probe raises NotReady naming the pipeline, logs outcome=fail" do
+  test "undelivered probe never raises, logs outcome=fail as telemetry" do
     browser = FakeBrowser.new(deliver_after: 10_000)
     InputReadinessGate.arm(browser, clock: @clock)
 
-    error = assert_raises(InputReadinessGate::NotReady) { ensure_ready(browser) }
-    assert_match(/session input pipeline not ready/, error.message)
+    ensure_ready(browser)
     assert_match(/outcome=fail/, @lines.join("\n"))
     assert_equal false, @records.first[:ok]
   end
 
-  test "session older than the window is not probed" do
+  test "an old session is still probed, no age limit" do
     browser = FakeBrowser.new
     InputReadinessGate.arm(browser, clock: @clock)
-    @now += InputReadinessGate::SESSION_WINDOW + 1
+    @now += 3600
 
     ensure_ready(browser)
 
-    assert_empty browser.dispatched
-    assert_empty @lines
+    assert_equal 2, browser.dispatched.size
+    assert_match(/outcome=pass session_age_s=3600/, @lines.join("
+"))
   end
 
   test "missing capture listener warns no-capture and does not raise" do
