@@ -128,6 +128,32 @@ class LoanPayoff
     (milliunits / 10.0).round * 10
   end
 
+  # #66 LOAN-08: the never-warning's exact monthly interest (balance x
+  # rate/12), in milliunits, computed with exact decimal arithmetic and
+  # never a float: 0.07 has no exact binary form, and the captured boundary
+  # cases sit on the representation error. [reference, captured 2026-12-01]
+  # the warning shows when the payment is AT OR BELOW this exact unrounded
+  # interest (56.87 warns at 9750 @ 7%; 56.88 and 56.89 do not - payoff
+  # Sep 2160 / Dec 2144 - and in the simulator 48.75 never-pays at 6%
+  # while 48.76 pays off Oct 2168).
+  def self.exact_month_interest(principal, rate_percent)
+    BigDecimal(principal.to_i.to_s) * BigDecimal(rate_percent.to_s) / 1200
+  end
+
+  # [reference, captured 2026-12-01] the never-warning triggers at or below
+  # the exact monthly interest (equality warns: $48.75 at 9750 @ 6%).
+  def self.warning_threshold?(principal:, rate_percent:, payment:)
+    payment.to_i <= exact_month_interest(principal, rate_percent)
+  end
+
+  # [reference, captured 2026-12-01] the figure the warning displays: the
+  # exact interest rounded UP to the cent plus one cent - 9750 @ 6% (exact
+  # $48.75) shows "$48.76" and 9750 @ 7% (exact $56.875) shows "$56.89";
+  # neither naive half-up ($56.88) nor truncation ($56.87) fits both.
+  def self.warning_figure(principal, rate_percent)
+    (exact_month_interest(principal, rate_percent) / 10).ceil * 10 + 10
+  end
+
   # [engineering] YNAB formats the time blocks as "3 years" (observed at 36
   # months) or "9 months" / "10 months"; the boundary is unobserved, so
   # whole-year spans of a year or more show as years, everything else as
