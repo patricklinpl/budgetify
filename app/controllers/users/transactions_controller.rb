@@ -236,15 +236,20 @@ module Users
       # [engineering] editing a loan payment from its source register re-derives
       # the estimated-interest and escrow lines exactly as the loan's Edit Payment
       # does (the values only move when the amount falls below interest plus
-      # escrow or the date moves months). Moving the payment off the loan drops them.
+      # escrow or the date moves months). Moving the payment to another loan drops the
+      # old loan's lines and derives the new loan's; moving it off loans drops them.
       def revised_loan_side_rows(attrs)
         loan = payment_loan(@transaction)
         return [ [], [] ] unless loan
 
-        still_loan = attrs["transfer_account_id"].present? && attrs["transfer_account_id"] == loan.public_id
-        return [ loan_side_rows(@transaction), [] ] unless still_loan
+        return loan.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"])) if attrs["transfer_account_id"] == loan.public_id
 
-        loan.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"]))
+        # Moved to another loan: the old loan's lines go and the new loan derives
+        # its own for this amount and date. Moved off loans: they just go.
+        target = @budget.accounts.not_deleted.find_by(public_id: attrs["transfer_account_id"]) if attrs["transfer_account_id"].present?
+        return [ loan_side_rows(@transaction), [] ] unless target&.loan?
+
+        [ loan_side_rows(@transaction), target.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"])).last ]
       end
 
       # The other side of a reconciled transfer when it is reconciled too: the
@@ -321,7 +326,9 @@ module Users
           # Editing: an emptied payee or category clears it.
           attributes["payee_id"] = nil if form[:payee].blank?
           attributes.delete("payee_name") if form[:payee].blank?
-          attributes["category_id"] = nil if form[:category_id].blank?
+          # A transfer's Category select is disabled, so it posts blank; that must not
+          # clear the paired category a loan payment keeps.
+          attributes["category_id"] = nil if form[:category_id].blank? && !(target&.loan?)
         end
       end
 
