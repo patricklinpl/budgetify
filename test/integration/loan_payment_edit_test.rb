@@ -17,7 +17,7 @@ class LoanPaymentEditTest < ActionDispatch::IntegrationTest
     @loan.update!(interest_rate: 6, minimum_payment: 300_000, paired_category: @cat)
     @cash = Account.open!(budget: @plan, attributes: { "name" => "Cash", "type" => "cash", "balance" => 1_000_000 })
     @savings = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "savings", "balance" => 2_000_000 })
-    @loan.record_loan_payment!(from_account: @cash, amount: 50_000, date: Date.current, memo: "first")
+    @loan.record_loan_payment!(from_account: @cash, amount: 50_000, date: Date.current, memo: "first", request_id: SecureRandom.uuid)
     @mirror = @loan.transactions.find_by!(memo: "first")
     @source = @mirror.transfer_transaction
     @editor = "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{@mirror.public_id}"
@@ -39,7 +39,8 @@ class LoanPaymentEditTest < ActionDispatch::IntegrationTest
   test "a bad amount is refused and nothing changes" do
     patch_payment(amount: "abc")
     assert_response :unprocessable_entity
-    assert_equal(-9_950_000, @loan.reload.balance)
+    # $50 on $10,000 at 6% is all estimated interest, so principal is unchanged.
+    assert_equal(-10_000_000, @loan.reload.balance)
     assert_equal(-50_000, @source.reload.amount)
   end
 
@@ -104,11 +105,11 @@ class LoanPaymentEditTest < ActionDispatch::IntegrationTest
     assert_redirected_to "#{@base}/accounts/#{@loan.public_id}/transactions"
     assert_equal @savings.id, @source.reload.account_id
     assert_equal @savings.id, @mirror.reload.transfer_account_id
-    assert_equal(-9_940_000, @loan.reload.balance)
+    assert_equal(-9_990_000, @loan.reload.balance)
     assert_equal(1_940_000, @savings.reload.balance)
 
     post "#{@base}/undo"
-    assert_equal(-9_950_000, @loan.reload.balance)
+    assert_equal(-10_000_000, @loan.reload.balance)
     assert_equal(950_000, @cash.reload.balance)
     assert_equal(2_000_000, @savings.reload.balance)
     assert_equal @cash.id, @source.reload.account_id
@@ -117,7 +118,7 @@ class LoanPaymentEditTest < ActionDispatch::IntegrationTest
     assert_equal @cash.id, @mirror.reload.transfer_account_id
 
     post "#{@base}/redo"
-    assert_equal(-9_940_000, @loan.reload.balance)
+    assert_equal(-9_990_000, @loan.reload.balance)
     assert_equal(1_940_000, @savings.reload.balance)
     assert_equal @savings.id, @source.reload.account_id
   end
