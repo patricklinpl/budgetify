@@ -451,9 +451,14 @@ class Account < ApplicationRecord
 
     # The balance at the start of date's month: the current balance minus
     # every row dated in or after that month (see estimated_month_interest).
+    # [reference, audit 2026-12-01 s6] the Escrow Held fold is a standing part
+    # of the balance, not a month's movement: interest is estimated on the
+    # escrow-INCLUSIVE balance ($9,800.00 x 6% / 12 = $49.00, not $48.75), so
+    # that row is not backed out even when it is dated in the payment's month.
     def month_start_balance(date, excluding: [])
       carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
-      balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month).sum(:amount)
+      balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month)
+        .where("loan_kind IS NULL OR loan_kind <> ?", ESCROW_HOLD_KIND).sum(:amount)
     end
 
     public :estimated_month_interest, :month_start_balance
