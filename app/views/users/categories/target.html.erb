@@ -39,9 +39,15 @@
     <p>This category has no target.</p>
   <% end %>
 
+  <%# The amount recompute must run inside the field:commit chain BEFORE
+      submit#submit: the commit's submit reads the hidden payoff month
+      synchronously, so a recompute bound to the input's own blur handler
+      ran after the request was already built and the server refused the
+      stale amount/month pair ("The amount and the payoff month don't
+      agree; pick one of them again."). %>
   <% unless MonthlyTarget.any?(@category) && !editable %>
     <%= form_with url: target_update_users_budget_category_path(@budget.public_id, @category.public_id), method: :patch, scope: :target, class: "plan-settings__form",
-          data: { controller: "form submit" + (debt_setup ? " debt-target" : ""), action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update field:commit->submit#submit turbo:submit-end->submit#end" }.merge(debt_setup ? {
+          data: { controller: "form submit" + (debt_setup ? " debt-target" : ""), action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" + (debt_setup ? " field:commit->debt-target#amountChanged" : "") + " field:commit->submit#submit turbo:submit-end->submit#end" }.merge(debt_setup ? {
             debt_target_principal_value: debt_setup[:principal],
             debt_target_rate_value: debt_setup[:rate],
             debt_target_minimum_value: debt_setup[:minimum],
@@ -53,7 +59,7 @@
           } : {}) do %>
       <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
         <label class="field__label" for="target_amount"><%= @category.loan_paired? ? "Monthly Payment" : "Set aside every month" %></label>
-        <input class="field__input field__input--money" id="target_amount" name="target[amount]" value="<%= @amount_text || (debt_setup ? fmt.format_milliunits(debt_setup[:amount]) : nil) %>" inputmode="decimal" autocomplete="off" required aria-describedby="target_amount-err"<%= raw(' aria-invalid="true" autofocus') if @field_error %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing<%= ' blur->debt-target#amountChanged' if debt_setup %>"<%= raw(' data-debt-target-target="amount"') if debt_setup %>>
+        <input class="field__input field__input--money" id="target_amount" name="target[amount]" value="<%= @amount_text || (debt_setup ? fmt.format_milliunits(debt_setup[:amount]) : nil) %>" inputmode="decimal" autocomplete="off" required aria-describedby="target_amount-err"<%= raw(' aria-invalid="true" autofocus') if @field_error %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing"<%= raw(' data-debt-target-target="amount"') if debt_setup %>>
         <span class="field__error" id="target_amount-err" data-field-target="error" role="alert"<%= ' hidden' unless @field_error %>><%= @field_error %></span>
         <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
       </div>
