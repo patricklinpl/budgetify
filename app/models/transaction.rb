@@ -32,6 +32,14 @@ class Transaction < ApplicationRecord
     date&.beginning_of_month
   end
 
+  # A row written by Account#adjust_balance! (#66 LOAN-08 item 8): the payee
+  # is the fixed adjustment payee. Such rows open the Edit Balance
+  # Adjustment editor, not the ordinary transaction editor [reference,
+  # captured 2026-12-02: the adjustment row opens its own dialog].
+  def balance_adjustment?
+    !!(payee&.name&.casecmp?(Account::ADJUSTMENT_PAYEE_NAME))
+  end
+
   # Adjusts the account balance and the category's month activity for this
   # transaction by the given sign (+1 applies, -1 reverses). Cleared and
   # reconciled transactions count toward the cleared balance; uncleared

@@ -166,6 +166,14 @@ module Users
 
       def set_transaction
         @transaction = @budget.transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
+        # A balance adjustment is edited and deleted only through its own
+        # editor (#66 LOAN-08 item 8) [reference, captured 2026-12-02: the
+        # adjustment row opens the Edit Balance Adjustment dialog].
+        if @transaction.balance_adjustment?
+          return head :not_found if action_name == "destroy"
+
+          return redirect_to edit_users_budget_account_balance_adjustment_path(@budget.public_id, @account.public_id, @transaction.public_id)
+        end
         # A loan charge is edited and deleted only through its own editor
         # (#66): the ordinary form would let the sign and payee drift from the
         # loan ledger.
