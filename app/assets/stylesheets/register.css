@@ -126,3 +126,15 @@
   line-height: 1;
   color: inherit;
 }
+
+/* #66 LOAN-08 "Your Loan's Progress" panel [reference, captured 2026-12-02]. */
+.loan-progress { margin: var(--space-3, 0.75rem) 0; border: 1px solid var(--color-border, #d9dae3); border-radius: var(--radius-md, 8px); }
+.loan-progress__summary { display: flex; align-items: center; gap: var(--space-4, 1rem); padding: var(--space-3, 0.75rem) var(--space-4, 1rem); cursor: pointer; font-weight: var(--font-weight-semibold); }
+.loan-progress__title { flex: 1; }
+.loan-progress__bar { width: 10rem; height: 0.4rem; border-radius: 0.2rem; background: var(--color-border, #d9dae3); }
+.loan-progress__bar > span { display: block; height: 100%; border-radius: 0.2rem; background: #5a5ae6; }
+.loan-progress__paid { font-weight: normal; }
+.loan-progress__body { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3, 0.75rem) var(--space-5, 1.5rem); padding: var(--space-3, 0.75rem) var(--space-4, 1rem); border-top: 1px solid var(--color-border, #d9dae3); }
+.loan-progress__remaining { flex: 1; margin: 0; display: flex; flex-direction: column; font-size: var(--font-size-lg, 1.125rem); }
+.loan-progress__remaining > span:first-child { font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.loan-progress__footer { flex-basis: 100%; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md, 8px); background: #eceefc; text-align: center; }
