@@ -22,8 +22,13 @@
   <% if MonthlyTarget.any?(@category) && !editable %>
     <p>This category has a target that this editor does not support yet (not a plain monthly amount). It is shown only, and can be removed below. Replacing it is not built.</p>
   <% elsif editable %>
-    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month.<% if debt %> <%= MonthlyTarget.due_phrase(@category, month: @month)[:panel] %>.<% end %> <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %>,
-      <% if @remaining.positive? %>remaining <%= money_with_exact(fmt, @remaining) %>.<% else %>nothing remaining.<% end %></p>
+    <%# #66 LOAN-08 funded-state slice: the debt panel follows YNAB's inspector
+        wording [reference, captured 2026-12-01]: partially funded reads
+        "Assign $200.00 more to meet your target." and fully funded reads
+        "You've met your target!". A monthly target's panel keeps its
+        remaining/nothing-remaining wording; its funded state is not captured. %>
+    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month.<% if debt %> <%= MonthlyTarget.due_phrase(@category, month: @month)[:panel] %>.<% end %> <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %><% if debt %>. <%= @remaining.positive? ? "Assign #{money_with_exact(fmt, @remaining)} more to meet your target." : "You've met your target!" %><% else %>,
+      <% if @remaining.positive? %>remaining <%= money_with_exact(fmt, @remaining) %>.<% else %>nothing remaining.<% end %><% end %></p>
     <% if @remaining.positive? %>
       <%= form_with url: target_assign_users_budget_category_path(@budget.public_id, @category.public_id), method: :post, class: "plan-settings__form" do %>
         <input type="hidden" name="expected_remaining" value="<%= @remaining %>">
