@@ -155,4 +155,38 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     assert_text "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.01, or to the account minimum of $300.00"
     save_screenshot("pf_below_interest_register.png")
   end
+  # Regression: editing a paying amount and leaving the field auto-saved a
+  # stale payoff month, and the server refused with "The amount and the
+  # payoff month don't agree; pick one of them again." The blur committed
+  # the field and field:commit -> submit#submit fired before the input's
+  # second blur handler recomputed the payoff month; the recompute now runs
+  # on field:commit ahead of the submit.
+  test "editing a paying amount and tabbing out saves with the recomputed payoff month" do
+    @loan.update!(interest_rate: 6, minimum_payment: 300_000)
+    first = Date.current.next_month.beginning_of_month
+    expected = LoanPayoff.project(principal: 10_000_000, rate_percent: 6, payment: 500_000).payoff_month(first)
+
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_text "DEBT PAYMENT TARGET"
+    assert_selector "[data-controller~=field][data-field-ready=true]"
+    fill_in "Monthly Payment", with: "400"
+    settled_click_button_until "Create target"
+    assert_text "Target saved."
+    assert_equal 400_000, @cat.reload.goal_target
+
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_selector "[data-controller~=field][data-field-ready=true]"
+    fill_in "Monthly Payment", with: "500"
+    find_field("Monthly Payment").native.send_keys(:tab)
+    assert_text "Target saved."
+    assert_no_text "don't agree"
+    @cat.reload
+    assert_equal 500_000, @cat.goal_target
+    assert_equal expected, @cat.goal_target_date
+
+    # the editor reopens on the recomputed month
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_selector "[data-debt-target-target=dateLabel]", text: expected.strftime("%b %Y")
+    save_screenshot("fix_amount_edit_recomputed.png")
+  end
 end
