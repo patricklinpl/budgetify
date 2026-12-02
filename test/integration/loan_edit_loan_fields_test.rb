@@ -79,7 +79,17 @@ class LoanEditLoanFieldsTest < ActionDispatch::IntegrationTest
     get @edit_path
     assert_response :success
     assert_select "[data-loan-simulator-target=payableBlock][hidden]"
-    assert_select "[data-loan-simulator-target=neverNote]:not([hidden])", text: "This payment does not pay the loan off."
+    # [reference, captured 2026-12-01] the never state: the can't-estimate
+    # line in place of the date, then the rate note with the figure
+    # ($48.76 at 9750 @ 6%: exact interest rounded up to the cent plus
+    # one cent).
+    assert_select "[data-loan-simulator-target=noPayoff]:not([hidden])",
+      text: "Payoff Date We can't estimate a payoff date for this payment amount."
+    assert_select "[data-loan-simulator-target=neverNote]:not([hidden])",
+      text: "The 6% interest rate on your loan will increase your debt by $48.76 per month. Paying less than this amount means your loan will never be fully paid."
+    # [reference, captured 2026-12-01] the payment hint swaps to the
+    # interest line on first paint too.
+    assert_select "[data-loan-simulator-target=paymentHint]", text: "$40.00 is less than your estimated monthly interest."
   end
 
   test "a minimum that never pays off hides the simulator comparison on first paint (#254) [engineering]" do
