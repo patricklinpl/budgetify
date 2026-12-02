@@ -32,11 +32,24 @@ class LoanPaymentCorrectionTest < ActionDispatch::IntegrationTest
   def source_path(source) = "#{@base}/accounts/#{@cash.public_id}/transactions/#{source.public_id}"
 
   def edit_params(source, amount, extra = {})
-    { transaction: { date: source.date.iso8601, payee: "To/From Car", category_id: "",
+    { transaction: { date: source.date.iso8601, payee: "To/From Car",
       memo: source.memo.to_s, outflow: amount, inflow: "" } }.merge(extra)
   end
 
   def live_side_rows = @loan.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS)
+
+  # [engineering] a payment below interest plus escrow holds interest first, then escrow with
+  # what is left, and nothing reaches principal.
+  test "a payment below interest plus escrow holds interest first, then the remainder as escrow [engineering]" do
+    @loan.update!(escrow: 50_000)
+    source = pay(80_000, @month, "small")
+    rows = live_side_rows.order(:loan_kind).to_a
+    assert_equal [ [ "escrow", -30_000 ], [ "interest_estimated", -50_000 ] ], rows.map { |r| [ r.loan_kind, r.amount ] }
+    assert_equal(-10_000_000, @loan.reload.balance)
+    patch source_path(source), params: edit_params(source, "40")
+    assert_equal [ [ "interest_estimated", -40_000 ] ], live_side_rows.map { |r| [ r.loan_kind, r.amount ] }
+    assert_equal(-10_000_000, @loan.reload.balance)
+  end
 
   # A prior month whose actual interest is recorded: the payment has no side rows.
   def recorded_month_payment(amount)
