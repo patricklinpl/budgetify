@@ -93,11 +93,24 @@ module Users
         # Pair/Unpair (#66 LOAN-08 Slice C3): [reference, captured 2026-12-01]
         # pairing is plain data - no transactions, assignments or targets move.
         updates[:paired_category_id] = pair_category_for(@form[:pair_category])&.id
-        # [engineering] a blank escrow field clears the amount (the reference
-        # shows a single amount input; the empty-save path was not captured).
-        updates[:escrow] = @form[:escrow].present? ? to_milliunits(@form[:escrow]) : nil if @account.type == "mortgage" && attrs.key?(:escrow)
+        # [reference, captured 2026-12-01] the escrow amount is mortgage-only
+        # and saves when the dialog's Loan Type is Mortgage, whatever the
+        # account's previous subtype (Auto Loan -> Mortgage with $50.00
+        # escrow gains the escrow, its "Escrow Held" register line and the
+        # balance fold). A blank field clears the amount: the line goes and
+        # the balance restores with no adjustment transaction. [engineering]
+        # switching away from Mortgage strips the escrow and its line: the
+        # reference traps the amount into Today's Balance on save, but this
+        # Edit Account has no balance field, and stripping is the clean
+        # two-step the reference itself documents.
+        if @form[:type] == "mortgage"
+          updates[:escrow] = attrs.key?(:escrow) ? (@form[:escrow].present? ? to_milliunits(@form[:escrow]) : nil) : @account.escrow
+        else
+          updates[:escrow] = nil
+        end
       end
       @account.update!(updates)
+      @account.sync_escrow_hold!(updates[:escrow]) if @account.loan?
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Account saved."
     end
 
@@ -323,7 +336,7 @@ module Users
         errors << "Choose a loan type." unless Account::LOAN_TYPES.include?(form[:type])
         errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
         errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
-        if @account.type == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+        if form[:type] == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
           errors << "Enter the monthly escrow amount as a number such as 20.00."
         end
         if form.key?(:pair_category) && form[:pair_category].present? && pair_category_for(form[:pair_category]).nil?
