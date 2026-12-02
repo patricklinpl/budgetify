@@ -4,6 +4,7 @@ require_relative "test_helpers/chrome_reset_compat"
 require_relative "test_helpers/focus_before_keys"
 require_relative "test_helpers/focus_emulation"
 require_relative "test_helpers/input_readiness_gate"
+require_relative "test_helpers/input_delivery_detector"
 require_relative "test_helpers/failure_report"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
@@ -109,6 +110,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # a young document, prove the session delivers a trusted event end to end, or
   # fail loudly naming the pipeline. Test harness only; no app code.
   setup do
+    InputDeliveryDetector.install # before the gate: the gate must be outermost
     InputReadinessGate.install
     InputReadinessGate.arm(page.driver.browser)
   rescue StandardError => e
