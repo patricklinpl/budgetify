@@ -162,4 +162,33 @@ class LoanPayoffSliceDTest < ActiveSupport::TestCase
     assert_equal "1 mo", LoanPayoff.editor_time_span(1)
     assert_equal "0 mos", LoanPayoff.editor_time_span(0)
   end
+
+  # #66 LOAN-08: the never-state warning rule captured 2026-12-01.
+  test "exact_month_interest is the exact unrounded interest in milliunits [reference]" do
+    # 9750 @ 6% -> $48.75 exactly; 9750 @ 7% -> $56.875 exactly.
+    assert_equal 48_750, LoanPayoff.exact_month_interest(9_750_000, 6)
+    assert_equal 56_875, LoanPayoff.exact_month_interest(9_750_000, 7)
+    assert_equal 50_000, LoanPayoff.exact_month_interest(10_000_000, 6)
+  end
+
+  test "the warning figure is the exact interest rounded up to the cent plus one cent [reference]" do
+    # Captured 2026-12-01: $48.76 at 9750 @ 6% (exact $48.75) and $56.89
+    # at 9750 @ 7% (exact $56.875) - this settles the earlier one-cent
+    # deviation note.
+    assert_equal 48_760, LoanPayoff.warning_figure(9_750_000, 6)
+    assert_equal 56_890, LoanPayoff.warning_figure(9_750_000, 7)
+    assert_equal 50_010, LoanPayoff.warning_figure(10_000_000, 6)
+    assert_equal 48_510, LoanPayoff.warning_figure(9_700_000, 6)
+  end
+
+  test "the warning threshold is the exact unrounded interest, equality inclusive [reference]" do
+    # Captured 2026-12-01: at 9750 @ 7% (exact $56.875) a payment of
+    # 56.87 warns while 56.88 and 56.89 project; at 9750 @ 6% (exact
+    # $48.75) 48.75 warns while 48.76 projects.
+    assert LoanPayoff.warning_threshold?(principal: 9_750_000, rate_percent: 7, payment: 56_870)
+    assert_not LoanPayoff.warning_threshold?(principal: 9_750_000, rate_percent: 7, payment: 56_880)
+    assert_not LoanPayoff.warning_threshold?(principal: 9_750_000, rate_percent: 7, payment: 56_890)
+    assert LoanPayoff.warning_threshold?(principal: 9_750_000, rate_percent: 6, payment: 48_750)
+    assert_not LoanPayoff.warning_threshold?(principal: 9_750_000, rate_percent: 6, payment: 48_760)
+  end
 end
