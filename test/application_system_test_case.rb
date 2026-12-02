@@ -16,6 +16,10 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   driven_by :selenium, using: :headless_chrome, screen_size: DESKTOP_WINDOW,
             options: ChromedriverTimeline.driver_options do |driver_option|
     FailureReport.chrome_args.each { |arg| driver_option.add_argument(arg) }
+    # EXPERIMENT ONLY (branch experiment-input-loss-renderer-limit; never ships):
+    # one renderer process, testing the cold-renderer hypothesis for the
+    # young-session input loss (reviewer item 4).
+    driver_option.add_argument("--renderer-process-limit=1")
   end
 
   if ChromedriverTimeline.enabled?
