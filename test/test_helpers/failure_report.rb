@@ -281,4 +281,5 @@ module FailureReport
     end
     "FAILURE_INPUT_CDP session=#{sid[0, 8]} #{parts.empty? ? 'none' : parts.join(' ')}"
   end
-  end
+end
+# End of FailureReport diagnostics.
