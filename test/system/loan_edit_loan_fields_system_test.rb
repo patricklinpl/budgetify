@@ -31,7 +31,7 @@ class LoanEditLoanFieldsSystemTest < ApplicationSystemTestCase
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
     assert_field "Interest rate (%)", with: "6"
     assert_field "Minimum monthly payment", with: "300.00"
-    assert_no_field "Monthly escrow or fee amount"
+    assert_no_field "Monthly Escrow or Fee Amount"
     assert_text "Feb 2029"
     save_screenshot("c1_edit_form_prefilled.png")
 
@@ -60,12 +60,56 @@ class LoanEditLoanFieldsSystemTest < ApplicationSystemTestCase
     home = Account.open!(budget: @plan, attributes: { "name" => "Home", "type" => "mortgage", "balance" => -1_000_000 })
     home.update!(interest_rate: 5, minimum_payment: 100_000, escrow: 20_000)
     visit edit_users_budget_account_path(@plan.public_id, home.public_id)
-    assert_field "Monthly escrow or fee amount", with: "20.00"
+    assert_field "Monthly Escrow or Fee Amount", with: "20.00"
     save_screenshot("c1_mortgage_escrow_field.png")
 
-    fill_in "Monthly escrow or fee amount", with: "25"
+    fill_in "Monthly Escrow or Fee Amount", with: "25"
     click_button "Save account"
     assert_text "Account saved."
     assert_equal 25_000, home.reload.escrow
+  end
+
+  # #66 LOAN-08 escrow on subtype switch [reference, captured 2026-12-01]:
+  # "Monthly Escrow or Fee Amount" appears only for Mortgage (with the
+  # explainer), a typed value persists across in-dialog subtype switches,
+  # and the save adds the "$50.00 Escrow" metric plus the
+  # "-$50.00 Escrow Held / Set aside by your lender" line and folds the
+  # balance (9,750 -> 9,800).
+  test "the escrow field follows the in-dialog subtype switch and the save adds the Escrow Held line [reference]" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    assert_no_field "Monthly Escrow or Fee Amount"
+
+    select "Mortgage", from: "Loan Type"
+    assert_field "Monthly Escrow or Fee Amount"
+    assert_text "This would only apply if your bank collects your property taxes on behalf of your city or if it collects other fees as part of your payment."
+
+    fill_in "Monthly Escrow or Fee Amount", with: "50"
+    # a typed value persists across in-dialog subtype switches
+    select "Auto Loan", from: "Loan Type"
+    assert_no_field "Monthly Escrow or Fee Amount"
+    select "Mortgage", from: "Loan Type"
+    assert_field "Monthly Escrow or Fee Amount", with: "50"
+    save_screenshot("e_escrow_field_mortgage.png")
+
+    click_button "Save account"
+    assert_text "Account saved."
+    @loan.reload
+    assert_equal [ "mortgage", 50_000, -9_800_000 ], [ @loan.type, @loan.escrow, @loan.balance ]
+
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+    within "#loan-simulator" do
+      assert_text "$50.00 Escrow"
+    end
+    save_screenshot("e_escrow_metric.png")
+
+    visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    # an outflow on a liability register shows positive, like Starting
+    # Balance $9,750.00 above it; the sidebar fold carried the balance
+    # to -$9,800.00 (asserted on the account itself above)
+    assert_text "Escrow Held"
+    assert_text "Set aside by your lender"
+    assert_text "$50.00"
+    save_screenshot("e_escrow_held_line.png")
   end
 end
