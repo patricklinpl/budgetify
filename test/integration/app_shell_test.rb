@@ -34,7 +34,7 @@ class AppShellTest < ActionDispatch::IntegrationTest
     assert_select ".app-shell-account .money--negative", "-$25.00"
   end
 
-  test "closed accounts list under an always-open CLOSED section with their balance and no suffix [reference]" do
+  test "closed accounts list under a collapsible CLOSED section, open by default, with balance and no suffix [reference]" do
     budget = @user.budgets.create!(name: "Household")
     budget.accounts.create!(name: "Checking", type: "checking", balance: 100_000)
     old = budget.accounts.create!(name: "Old Card", type: "checking", balance: 0)
@@ -45,7 +45,8 @@ class AppShellTest < ActionDispatch::IntegrationTest
     assert_response :success
     names = css_select(".app-shell-account-group-name").map { |n| n.text.strip }
     assert_equal %w[CASH CLOSED], names
-    assert_select ".app-shell-account-group--closed details", count: 0
+    assert_select "details.app-shell-account-group--closed[open] > summary .app-shell-account-group-name", "CLOSED"
+    assert_select ".app-shell-account-group--closed .money--positive, .app-shell-account-group--closed > summary span:not(.app-shell-account-group-name)", count: 0
     assert_select ".app-shell-account-group--closed .app-shell-account", text: /Old Card\s*\$0\.00/
     assert_no_match(/\(closed\)/, response.body.scan(/<nav class="app-shell-sidebar".*?<\/nav>/m).join)
   end
