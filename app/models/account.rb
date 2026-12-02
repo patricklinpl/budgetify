@@ -346,8 +346,6 @@ class Account < ApplicationRecord
   validates :type, inclusion: { in: TYPES }
 
   # The side rows linked to a recorded payment, by its request id
-  # suffixes. Payments without a request id predate Slice B and have none.
-  # The side rows linked to a recorded payment, by its request id
   # suffixes (an edit re-generates them as "<rid>#<kind>", "<rid>#<kind>#g2",
   # ... because the unique request-id index counts deleted rows). Payments
   # without a request id predate Slice B and have none.
