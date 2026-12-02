@@ -56,6 +56,7 @@ class InputDeliveryDetectorTest < ActiveSupport::TestCase
     assert_empty @lines
     assert_equal 1, @rows.size
     assert_equal true, @rows.first[:ok]
+    assert_equal "delivered", @rows.first[:outcome]
     assert_equal 1, @rows.first[:index]
   end
 
@@ -74,6 +75,7 @@ class InputDeliveryDetectorTest < ActiveSupport::TestCase
     assert_match(/doc age 0\.9s/, error.message)
     assert_match(/INPUT_CHECK outcome=lost/, @lines.join)
     assert_equal false, @rows.first[:ok]
+    assert_equal "lost", @rows.first[:outcome]
   end
 
   test "the failed check gives up at the budget, not later" do
@@ -82,10 +84,12 @@ class InputDeliveryDetectorTest < ActiveSupport::TestCase
     assert_operator @rows.first[:latency_ms], :<=, 260
   end
 
-  test "a document swap during the window counts as lost and says doc_changed" do
+  test "a document swap during the window is telemetry only: recorded as doc_changed, never raises" do
     @browser.doc_id = "zzz999"
-    error = assert_raises(InputReadinessGate::NotReady) { watch(kind: :click, types: InputDeliveryDetector::CLICK_TYPES) }
-    assert_match(/doc_changed/, error.message)
+    assert_equal :done, watch(kind: :click, types: InputDeliveryDetector::CLICK_TYPES)
+    assert_equal "doc_changed", @rows.first[:outcome]
+    assert_equal true, @rows.first[:doc_changed]
+    assert_empty @lines
   end
 
   test "an unreadable page gives no verdict" do
@@ -116,3 +120,5 @@ class InputDeliveryDetectorTest < ActiveSupport::TestCase
     assert_equal 1, Selenium::WebDriver::Element.ancestors.count(InputDeliveryDetector::Hook)
   end
 end
+
+# Guard comment: keeps the web editor from re-indenting the final line on bulk fill.
