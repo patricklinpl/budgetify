@@ -246,7 +246,10 @@ module LoanSimulatorHelper
         payments: payments.map { |row| { amount: row.amount.to_i, source: row.transfer_account&.name, date: row.date } },
         interest: interest.empty? ? nil : { amount: interest.sum { |row| row.amount.to_i }, status: recorded ? "Edited on #{recorded.date.strftime('%B %-d')}" : "Estimated" },
         escrow: escrow.empty? ? nil : escrow.sum { |row| row.amount.to_i },
-        other: other.map { |row| { amount: row.amount.to_i, label: row.memo.presence || row.payee&.name || "Balance adjustment", date: row.date } }
+        # [reference, captured 2026-12-02] an adjustment's Other Activity row
+        # opens the Edit Balance Adjustment dialog; adjustment rows carry the
+        # edit target. [engineering] other rows stay plain text (uncaptured).
+        other: other.map { |row| { amount: row.amount.to_i, label: row.memo.presence || row.payee&.name || "Balance adjustment", date: row.date, public_id: (row.public_id if row.balance_adjustment?) } }
       }
     end
   end
