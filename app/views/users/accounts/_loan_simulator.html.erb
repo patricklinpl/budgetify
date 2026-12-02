@@ -3,8 +3,9 @@
     Payment input defaulting to the paired debt target, payoff date and
     payments remaining, comparison against paying the minimum, and the
     Remaining to Pay / Principal / Interest block. [engineering] YNAB's
-    modal becomes an inline section here (no Done button, no chart); Reset
-    All restores the defaults and nothing ever persists. %>
+    modal becomes an inline section here (no Done button, no chart);
+    [reference, captured 2026-12-01] "Reset all changes" restores the
+    defaults and nothing ever persists. %>
 <% sim = loan_simulator_setup(@account) %>
 <% if sim %>
   <%# [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
@@ -25,8 +26,9 @@
     <h2>Loan Payoff Simulator</h2>
     <p><strong><%= shell_money(sim[:minimum]) %></strong> Required Minimum Payment</p>
     <% if sim[:escrow].positive? %>
-      <%# [engineering] wording for the stored escrow amount. %>
-      <p><strong><%= shell_money(sim[:escrow]) %></strong> Monthly Escrow Payment</p>
+      <%# [reference, captured 2026-12-01] the account page metric reads
+          "$50.00 Escrow". %>
+      <p><strong><%= shell_money(sim[:escrow]) %></strong> Escrow</p>
     <% end %>
     <div class="field">
       <label class="field__label" for="simulator_payment">Monthly Payment</label>
@@ -64,7 +66,11 @@
       <p>You have <strong data-loan-simulator-target="paymentsRemaining"><%= plan.payments_remaining if paying %></strong> payments remaining on your loan.</p>
     </div>
     <p data-loan-simulator-target="noPayoff"<%= " hidden" if paying %>>Payoff Date <strong>We can't estimate a payoff date for this payment amount.</strong></p>
-    <p data-loan-simulator-target="neverNote"<%= " hidden" if paying %>>The <%= number_to_percentage(sim[:rate], precision: 2, strip_insignificant_zeros: true) %> interest rate on your loan will increase your debt by <%= shell_money(sim[:warning_figure]) %> per month. Paying less than this amount means your loan will never be fully paid.</p>
+    <%# [engineering] at a 0% rate the exact interest is 0 and the note
+        would read "increase your debt by $0.01"; the debt never grows at
+        0%, so the note stays hidden (the "can't estimate" line still
+        shows when the payment can't pay the loan off). %>
+    <p data-loan-simulator-target="neverNote"<%= " hidden" if paying || sim[:exact_interest] <= 0 %>>The <%= number_to_percentage(sim[:rate], precision: 2, strip_insignificant_zeros: true) %> interest rate on your loan will increase your debt by <%= shell_money(sim[:warning_figure]) %> per month. Paying less than this amount means your loan will never be fully paid.</p>
     <p data-loan-simulator-target="originalPayoff" hidden>
       <% if paying %>
         Your original payoff date is
@@ -104,6 +110,6 @@
     </div>
 
     <button type="button" class="btn btn--secondary" data-loan-simulator-target="reset"
-            data-action="loan-simulator#reset" hidden>Reset All</button>
+            data-action="loan-simulator#reset" hidden>Reset all changes</button>
   </section>
 <% end %>
