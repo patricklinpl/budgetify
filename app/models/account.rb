@@ -281,10 +281,26 @@ class Account < ApplicationRecord
       # an automatic adjustment ("Adjust Balance & Close"); the adjustment
       # stays after reopening.
       adjust_balance!(0) if tracking? || loan?
+      unpair_closed_loan! if loan?
       update!(closed: true)
     end
     self
   end
+
+  # #66 LOAN-08 [reference, captured 2026-12-01 and 2026-12-02, with and
+  # without escrow]: closing a loan UNPAIRS its category and deletes the
+  # category's debt payment target. Reopening and re-pairing restore the
+  # pairing only, not the target. The loan keeps its rate, minimum payment
+  # and escrow. [engineering] a category whose goal is not a debt target
+  # keeps it.
+  def unpair_closed_loan!
+    category = paired_category
+    return unless category
+
+    MonthlyTarget.clear!(category) if category.goal_type == "DEBT"
+    update!(paired_category_id: nil)
+  end
+  private :unpair_closed_loan!
 
   # Reopening returns the account at 0, not its pre-close balance.
   def reopen!
