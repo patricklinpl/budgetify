@@ -120,6 +120,50 @@ class FailureReportTest < ActiveSupport::TestCase
     end
   end
 
+  test "[engineering] canary accepts a Hash, a JSON string and nil from the driver" do
+    hash_browser = Object.new
+    def hash_browser.execute_script(*) = { "outcome" => "delivered" }
+    assert_equal "delivered", FailureReport.canary(hash_browser)
+
+    string_browser = Object.new
+    def string_browser.execute_script(*) = '{"outcome":"undelivered"}'
+    assert_equal "undelivered", FailureReport.canary(string_browser)
+
+    nil_browser = Object.new
+    def nil_browser.execute_script(*) = nil
+    assert_equal "no-result", FailureReport.canary(nil_browser)
+
+    broken_browser = Object.new
+    def broken_browser.execute_script(*) = raise(TypeError, "wedged")
+    assert_equal "unavailable:TypeError", FailureReport.canary(broken_browser)
+  end
+
+  test "[engineering] session_id reads the driver however it exposes it" do
+    direct = Object.new
+    def direct.session_id = "abc123"
+    assert_equal "abc123", FailureReport.session_id(direct)
+
+    bridged = Object.new
+    bridge = Object.new
+    def bridge.session_id = "def456"
+    bridged.define_singleton_method(:bridge) { bridge }
+    assert_equal "def456", FailureReport.session_id(bridged)
+
+    assert_nil FailureReport.session_id(Object.new)
+  end
+
+  test "[engineering] after_input bounds the browser_state read to a timeout" do
+    Dir.mktmpdir do |tmp|
+      with_env("DIAG_ARTIFACT_DIR" => tmp, "DIAG_INPUT_STATE" => "1") do
+        wedged = Object.new
+        def wedged.execute_cdp(*) = sleep(3)
+        FailureReport.reset_inputs(wedged)
+        FailureReport.after_input(:click)
+        assert_equal [ { error: "timeout" } ], FailureReport.inputs.map { |i| i[:state] }
+      end
+    end
+  end
+
   test "[engineering] input_cdp_counts is empty without a log" do
     Dir.mktmpdir do |tmp|
       assert_empty FailureReport.input_cdp_counts(nil)
@@ -127,4 +171,4 @@ class FailureReportTest < ActiveSupport::TestCase
     end
     assert_equal "FAILURE_INPUT_CDP session=? none", FailureReport.input_cdp_line({})
   end
-end
+    end
