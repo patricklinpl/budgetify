@@ -1,0 +1,27 @@
+<%# #66 LOAN-08 [reference, captured 2026-12-02]: the "Paired Plan Category"
+    panel on a loan page, a collapsible card (expanded by default) under the
+    progress row. Columns: Category (link, "<group>: <category>"), Available
+    to spend (a pill; a yellow clock pill read $0.00 while the $400 target was
+    unmet), Target ($400.00), Frequency ("Monthly Debt Payment"), Due ("by the
+    End of the Month"). [engineering] pill colors other than the yellow
+    unmet state are unobserved (green when Available covers the target);
+    a paired category with no Debt Payment Target shows only Category and
+    Available (unobserved); no panel for an unpaired loan. %>
+<% category = account.paired_category %>
+<% if category %>
+  <% available = CategorySerializer.as_json(category, month: Date.current.beginning_of_month)[:balance].to_i %>
+  <% target = MonthlyTarget.debt?(category) ? category.goal_target.to_i : nil %>
+  <% met = target && available >= target %>
+  <details class="loan-paired" open>
+    <summary class="loan-paired__summary">Paired Plan Category</summary>
+    <dl class="loan-paired__body">
+      <div><dt>Category</dt><dd><%= link_to "#{category.category_group.name}: #{category.name}", target_users_budget_category_path(@budget.public_id, category.public_id) %></dd></div>
+      <div><dt>Available to spend</dt><dd><span class="loan-paired__pill<%= " loan-paired__pill--met" if met %>"><%= shell_money(available) %></span></dd></div>
+      <% if target %>
+        <div><dt>Target</dt><dd><%= shell_money(target) %></dd></div>
+        <div><dt>Frequency</dt><dd>Monthly Debt Payment</dd></div>
+        <div><dt>Due</dt><dd><%= MonthlyTarget.due_phrase(category)[:account] %></dd></div>
+      <% end %>
+    </dl>
+  </details>
+<% end %>
