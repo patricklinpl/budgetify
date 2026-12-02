@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_240000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_100000) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -31,6 +31,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_240000) do
     t.bigint "minimum_payment"
     t.integer "paired_category_id"
     t.bigint "escrow"
+    t.datetime "paid_off_at"
+    t.datetime "celebration_dismissed_at"
+    t.datetime "pair_banner_dismissed_at"
     t.index ["budget_id", "knowledge"], name: "index_accounts_on_budget_id_and_knowledge"
     t.index ["budget_id"], name: "index_accounts_on_budget_id"
     t.index ["public_id"], name: "index_accounts_on_public_id", unique: true

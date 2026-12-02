@@ -58,6 +58,7 @@ Rails.application.routes.draw do
         member do
           post :close
           post :reopen
+          post :dismiss_banner
           post :adjust
           post :loan_activity
           post :loan_payment
