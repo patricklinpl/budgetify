@@ -6,6 +6,16 @@
     (paid_off_at, *_dismissed_at). Not built: the [Let's Celebrate] modal (its
     "You paid off $N" figure needs the Paid So Far figure, and the Share Your
     Win flow was not captured). %>
+<% if !account.closed? && @budget.simulator_banner? %>
+  <aside class="loan-banner" aria-label="Loan payoff simulator">
+    <div>
+      <p class="loan-banner__title">Make a plan to crush your debts with the loan payoff simulator</p>
+    </div>
+    <%= link_to "Try It Now", edit_users_budget_account_path(@budget.public_id, account.public_id, anchor: "loan-simulator"), class: "shell-button shell-button--primary" %>
+    <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "simulator"),
+                  class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
+  </aside>
+<% end %>
 <% if account.celebration_banner? %>
   <aside class="loan-banner loan-banner--celebrate" aria-label="Loan paid off">
     <div>
