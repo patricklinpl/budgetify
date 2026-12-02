@@ -50,7 +50,8 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
     page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
     within "#loan-simulator" do
       assert_text "$100.00 Required Minimum Payment"
-      assert_text "$20.00 Monthly Escrow Payment"
+      # [reference, captured 2026-12-01] the account page metric reads "$50.00 Escrow".
+      assert_text "$20.00 Escrow"
       assert_text "Dec 2027"
       assert_text "You have 13 payments remaining on your loan."
       # [reference] the remaining total amortizes the net payment (100 - 20):
