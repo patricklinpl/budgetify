@@ -162,4 +162,27 @@ module LoanSimulatorHelper
     stats << { label: "Escrow", value: shell_money(account.escrow.to_i) } if account.escrow.to_i.positive?
     stats << { label: "Payoff Date", value: loan_payoff_header(account) || "--" }
   end
+
+  LOAN_SUBTYPE_LABELS = {
+    "mortgage" => "Mortgage", "autoLoan" => "Auto Loan", "studentLoan" => "Student Loan",
+    "personalLoan" => "Personal Loan", "medicalDebt" => "Medical Debt", "otherDebt" => "Other Debt"
+  }.freeze
+
+  # #66 LOAN-08 loan page header line. [reference, captured 2026-12-02] under
+  # the title YNAB shows the subtype name and a lock with "Updated never" on
+  # a new loan and "Updated 9 days ago" on an older one. [engineering] what
+  # counts as an update is unobserved: here it is the latest Manual Balance
+  # Adjustment (the Update Balance action); "today" and "1 day ago" wording
+  # is also unobserved.
+  def loan_subtype_label(account)
+    LOAN_SUBTYPE_LABELS.fetch(account.type, account.type.to_s.titleize)
+  end
+
+  def loan_updated_label(account, today: Date.current)
+    last = account.transactions.not_deleted.where(memo: Account::ADJUSTMENT_PAYEE_NAME).maximum(:date)
+    return "Updated never" unless last
+    days = (today - last).to_i
+    return "Updated today" if days <= 0
+    "Updated #{days} #{'day'.pluralize(days)} ago"
+  end
 end
