@@ -26,19 +26,33 @@ module DataTableHelper
   # Payment Target (MonthlyTarget.debt?, #66 LOAN-06). It states two existing
   # facts and makes no claim about funding, carryover or the target mode. The
   # meter value is clamped for display; assigned is the actual amount.
-  # #66 LOAN-08 due-day display slice: YNAB's grid row reads "$400.00
-  # needed by the 31st" / "by the 15th" [reference, captured 2026-12-01],
-  # but the funded-state row text is not yet captured, so the row keeps
-  # the assigned-of text until that capture lands (next-capture list).
+  # #66 LOAN-08 funded-state slice: a debt target's row follows YNAB's
+  # funded-state wording [reference, captured 2026-12-01]: nothing assigned
+  # reads "$400.00 needed by the 31st", partially funded reads "$200.00
+  # more needed by the 31st" (the remaining amount), and fully funded reads
+  # "Funded" with no amount or by-phrase. The due day is the target's due
+  # day ("by the 15th") or the viewed month's last day. A monthly target's
+  # row keeps the assigned-of text; its funded-state wording is not captured.
   def target_need(category, assigned, format)
     return unless MonthlyTarget.monthly?(category) || MonthlyTarget.debt?(category)
 
     target = category.goal_target.to_i
     remaining = [ target - assigned.to_i, 0 ].max
-    kind = MonthlyTarget.debt?(category) ? "monthly payment" : "monthly target"
+    if MonthlyTarget.debt?(category)
+      due = MonthlyTarget.due_phrase(category)[:row]
+      text = if remaining.zero?
+        "Funded"
+      elsif remaining < target
+        safe_join([ grid_money(format, remaining), " more needed ", due ])
+      else
+        safe_join([ grid_money(format, remaining), " needed ", due ])
+      end
+      return { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining, more: nil, text: text }
+    end
+
     { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining,
       more: (safe_join([ grid_money(format, remaining), " more needed this month" ]) if remaining.positive?),
-      text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " ", kind ]) }
+      text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " monthly target" ]) }
   end
 
   # Budget grid amount in the plan's currency format. When the stored value is
