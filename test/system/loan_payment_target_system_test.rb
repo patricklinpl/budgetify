@@ -42,10 +42,40 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     assert_text "$400.00 every month"
     save_screenshot("c6_target_saved.png")
 
+    # [reference, captured 2026-12-01] the funded-state row wording:
+    # "$400.00 needed by the 31st" with nothing assigned, "$200.00 more
+    # needed by the 31st" partially funded, "Funded" fully funded.
+    due = "by the #{Date.current.end_of_month.day.ordinalize}"
     visit users_budget_path(@plan.public_id)
-    assert_text "$0.00 assigned of $400.00 monthly payment"
-    assert_text "$400.00 more needed this month"
+    assert_text "$400.00 needed #{due}"
     save_screenshot("c6_grid_need.png")
+
+    fill_in "Assigned for Car Cat", with: "200"
+    find_field("Assigned for Car Cat").send_keys(:enter)
+    assert_text "$200.00 more needed #{due}"
+    save_screenshot("c6_grid_partial.png")
+
+    # [reference] the partially funded panel reads "Assign $200.00 more to
+    # meet your target."
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_text "Assign $200.00 more to meet your target."
+    save_screenshot("c6_panel_partial.png")
+
+    visit users_budget_path(@plan.public_id)
+    fill_in "Assigned for Car Cat", with: "400"
+    find_field("Assigned for Car Cat").send_keys(:enter)
+    assert_text "Funded"
+    save_screenshot("c6_grid_funded.png")
+
+    # [reference] the fully funded panel reads "You've met your target!"
+    visit target_users_budget_category_path(@plan.public_id, @cat.public_id)
+    assert_text "You've met your target!"
+    save_screenshot("c6_panel_funded.png")
+
+    visit users_budget_path(@plan.public_id)
+    fill_in "Assigned for Car Cat", with: "0"
+    find_field("Assigned for Car Cat").send_keys(:enter)
+    assert_text "$400.00 needed #{due}"
   end
 
   # #66 LOAN-08 Slice D: pick a payoff date in the editor and the amount

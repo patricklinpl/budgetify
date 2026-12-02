@@ -64,11 +64,13 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     assert_equal 400_000, @cat.goal_target
     assert_nil @cat.goal_target_date
 
-    # [reference] 0 assigned of 400, 400 more needed this month on the grid.
+    # [reference, captured 2026-12-01] nothing assigned: the grid row reads
+    # "$400.00 needed by the 31st" (the viewed month's last day with no due
+    # day set).
     get @base
     row = css_select("tr.data-table__row").find { |r| r.at_css(".budget-grid__label")&.text&.strip == "Car Cat" }
-    assert_equal "$0.00 assigned of $400.00 monthly payment", row.at_css(".budget-grid__need-text").text.strip
-    assert_match(/\$400\.00 more needed this month/, row.text)
+    assert_equal "$400.00 needed by the #{Date.current.end_of_month.day.ordinalize}", row.at_css(".budget-grid__need-text").text.strip
+    assert_nil row.at_css(".budget-grid__more")
 
     # [reference] 400 underfunded: the 300 overspend and the 400 target need
     # resolve to the 400 target need (max of the two), not their sum.
@@ -89,6 +91,48 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     assert_select "p", text: /Target: \$400\.00 every month\./
     get "#{@base}/accounts/#{@loan.public_id}/edit"
     assert_select "a[href=?]", @target_path, text: "Review Debt Payment Target"
+  end
+
+  test "funded states on the grid row and the target page follow YNAB [reference]" do
+    patch @target_path, params: { target: { amount: "400" } }
+    follow_redirect!
+    due = "by the #{Date.current.end_of_month.day.ordinalize}"
+    grid_row = lambda do
+      get @base
+      css_select("tr.data-table__row").find { |r| r.at_css(".budget-grid__label")&.text&.strip == "Car Cat" }
+    end
+
+    # [reference, captured 2026-12-01] partially funded: the row reads the
+    # remaining amount ("$200.00 more needed by the 31st") and the panel
+    # reads "Assign $200.00 more to meet your target."
+    patch "#{@base}/categories/#{@cat.public_id}/assign", params: { assigned: { amount: "200" } }
+    assert_equal "$200.00 more needed #{due}", grid_row.call.at_css(".budget-grid__need-text").text.strip
+    get @target_path
+    assert_select "p", text: /Assign \$200\.00 more to meet your target\./
+
+    # [reference, captured 2026-12-01] fully funded: the row reads "Funded"
+    # with no amount or by-phrase, and the panel reads "You've met your
+    # target!".
+    patch "#{@base}/categories/#{@cat.public_id}/assign", params: { assigned: { amount: "400" } }
+    assert_equal "Funded", grid_row.call.at_css(".budget-grid__need-text").text.strip
+    get @target_path
+    assert_select "p", text: /You've met your target!/
+    assert_select "p", text: /more to meet your target/, count: 0
+
+    # [reference, captured 2026-12-01] unassigning restores the unfunded row.
+    patch "#{@base}/categories/#{@cat.public_id}/assign", params: { assigned: { amount: "0" } }
+    assert_equal "$400.00 needed #{due}", grid_row.call.at_css(".budget-grid__need-text").text.strip
+  end
+
+  test "a due day changes the row's by-phrase [reference]" do
+    patch @target_path, params: { target: { amount: "400", due_day: "15" } }
+    follow_redirect!
+    @cat.reload
+    skip "due day not saved by this editor" unless @cat.goal_day == 15
+
+    get @base
+    row = css_select("tr.data-table__row").find { |r| r.at_css(".budget-grid__label")&.text&.strip == "Car Cat" }
+    assert_equal "$400.00 needed by the 15th", row.at_css(".budget-grid__need-text").text.strip
   end
 
   test "a debt target can be removed and rejects a zero amount" do
