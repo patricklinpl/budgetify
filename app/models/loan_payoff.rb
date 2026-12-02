@@ -69,6 +69,38 @@ class LoanPayoff
     Result.new(status: :paid_off, fractional_count: c, interest_accrued: (c * n - (t - i)).round, payment: n)
   end
 
+  # #66 LOAN-08: the loan page's Payoff Date header.
+  #
+  # [reference, captured 2026-12-02] 18 readings on one loan (9,750 @ 6%,
+  # $400 target, Dec 2026) fit one rule, which stays an [inference]: the
+  # projection re-derives on every change; the current month pays
+  # max(actual payments this month, scheduled target) with escrow carved
+  # off each payment; every later month runs at target minus escrow;
+  # interest runs on the running balance. So only an actual above the
+  # target moves the date; creates, edits and deletes at or below target
+  # do not (no escrow: 450 -> Jan 2029, 400 and 200 -> Feb 2029; escrow
+  # $50: 400 and 375 -> Jun 2029, 600 -> May 2029).
+  # [engineering] untested cells: a partial payment between 0 and the
+  # target (the rule predicts no change), assigned > 0, a month whose
+  # interest is already recorded (the estimate is used regardless), and
+  # several payments in one month (escrow is carved once per payment).
+  #
+  # start_balance is the month-start balance (positive, escrow-inclusive),
+  # interest the month's estimated interest; all integer milliunits.
+  # Returns the payoff month (a Date) or nil when the loan never pays off.
+  def self.header_month(start_balance:, interest:, rate_percent:, target:, escrow:, payments:, today:)
+    escrow = escrow.to_i
+    target_net = target.to_i - escrow
+    actual_net = payments.sum - (escrow * payments.size)
+    remaining = start_balance.to_i + interest.to_i - [ actual_net, target_net ].max
+    return today.beginning_of_month if remaining <= 0
+
+    result = project(principal: remaining, rate_percent: rate_percent, payment: target_net)
+    return nil unless result.status == :paid_off
+
+    result.payoff_month(today.beginning_of_month.next_month)
+  end
+
   # The monthly payment that pays the principal off in exactly `months`
   # payments (#66 LOAN-08 Slice D, the Debt Payment Target editor's payoff
   # date). This is the inverse of the closed form above: at i = 0,
