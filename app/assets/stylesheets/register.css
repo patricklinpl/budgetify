@@ -147,6 +147,8 @@
 /* #66 LOAN-08 "Your Loan's Progress" panel [reference, captured 2026-12-02]. */
 .loan-progress { margin: var(--space-3, 0.75rem) 0; border: 1px solid var(--color-border, #d9dae3); border-radius: var(--radius-md, 8px); }
 .loan-progress__summary { display: flex; align-items: center; gap: var(--space-4, 1rem); padding: var(--space-3, 0.75rem) var(--space-4, 1rem); cursor: pointer; font-weight: var(--font-weight-semibold); }
+.loan-progress__chevron { margin-left: auto; width: 0.5rem; height: 0.5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform 0.15s; }
+.loan-progress[open] .loan-progress__chevron { transform: rotate(-135deg); }
 .loan-progress__title { flex: 1; }
 .loan-progress__bar { width: 10rem; height: 0.4rem; border-radius: 0.2rem; background: var(--color-border, #d9dae3); }
 .loan-progress__bar > span { display: block; height: 100%; border-radius: 0.2rem; background: #5a5ae6; }
