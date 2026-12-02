@@ -225,6 +225,20 @@ class LoanPaymentExecutionTest < ActionDispatch::IntegrationTest
     assert_equal(-50_000, @loan.transactions.not_deleted.find_by!(loan_kind: "escrow").amount)
   end
 
+  # [engineering] the escrow fold is part of the balance only from its own
+  # month on: a payment backdated to a month BEFORE the switch estimates on the
+  # pre-escrow balance (9,750.00 x 6% / 12 = 48.75).
+  test "a payment backdated before the escrow switch estimates on the pre-escrow balance [engineering]" do
+    @loan.transactions.update_all(date: Date.new(2026, 10, 15))
+    @loan.update!(type: "mortgage", escrow: 50_000)
+    @loan.sync_escrow_hold!(50_000)
+    assert_equal(-9_800_000, @loan.reload.balance)
+
+    record("300", date: "2026-11-20")
+
+    assert_equal(-48_750, @loan.reload.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+  end
+
   test "a recorded-interest month moves the full payment [reference]" do
     record_interest("48.75")
     assert_equal(-9_798_750, @loan.reload.balance)
