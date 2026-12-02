@@ -24,12 +24,13 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
   test "a payment moves the full amount and writes the paired rows [reference]" do
     rta = MonthSerializer.new(@plan.reload, Date.current.beginning_of_month).as_json.fetch(:to_be_budgeted)
     record("300")
-    # [reference, observed 2026-11-30] the loan balance drops by the FULL
-    # payment; no stored principal/interest split. The observed loan was
-    # opened in the payment month (this setup's opening row is dated today),
-    # so the Slice B estimate is $0; the held-back case lives in
-    # loan_payment_execution_test.rb.
-    assert_equal(-9_700_000, @loan.reload.balance)
+    # [reference, observed 2026-11-30] the payment moves the FULL amount out
+    # of the source. [reference, captured 2026-12-02] the loan side holds
+    # back the month's estimated interest: $300 on $10,000 at 6% leaves
+    # 10,000 - 300 + 50.00 = 9,750. (The Nov 30 capture read a full-amount
+    # drop because that loan had a recorded interest in the month, which
+    # suppresses the estimate; it was not the opening date.)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     # [reference] the source row carries the paired category; its Activity
     # and Available go negative; Ready to Assign does not move.
@@ -62,7 +63,7 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
   test "a replayed request id writes once" do
     id = SecureRandom.uuid
     2.times { record("300", request_id: id) }
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     assert_equal 1, @cash.transactions.where(loan_request_id: id).count
   end
@@ -98,7 +99,7 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
   test "Undo and Redo remove and restore the payment pair" do
     turbo = { "X-Turbo-Request-Id" => "t1" }
     record("300", headers: turbo)
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     assert_equal(-300_000, @cat.reload.month_categories.sum(:activity))
     assert_equal 2, @plan.transactions.not_deleted.where(transfer_account_id: [ @loan.id, @cash.id ]).count
@@ -108,7 +109,7 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 0, @cat.reload.month_categories.sum(:activity)
     assert_equal 0, @plan.transactions.not_deleted.where(transfer_account_id: [ @loan.id, @cash.id ]).count
     post "#{@base}/redo", headers: turbo
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     assert_equal(-300_000, @cat.reload.month_categories.sum(:activity))
     assert_equal 2, @plan.transactions.not_deleted.where(transfer_account_id: [ @loan.id, @cash.id ]).count
@@ -130,7 +131,7 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 1, @cash.transactions.where(loan_request_id: id).count
     # A deliberate re-record arrives under the form's fresh request id.
     record("300", headers: turbo)
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
   end
 
@@ -141,7 +142,7 @@ class LoanPaymentTest < ActionDispatch::IntegrationTest
     payees = @plan.payees.not_deleted.count
     record("300")
     assert_response :unprocessable_entity
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     assert_equal(-300_000, @cat.reload.month_categories.sum(:activity))
     assert_equal rows, @plan.transactions.not_deleted.count
