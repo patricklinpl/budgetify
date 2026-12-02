@@ -29,7 +29,13 @@
       <% if group[:other].any? %>
         <div class="loan-activity__line"><strong>Other Activity</strong>
           <% group[:other].each do |row| %>
-            <span><%= shell_money(row[:amount]) %> <%= row[:label] %> on <%= row[:date].strftime("%B %-d") %></span>
+            <% if row[:public_id] %>
+              <%= link_to edit_users_budget_account_balance_adjustment_path(@budget.public_id, account.public_id, row[:public_id]), class: "budget-back-link" do %>
+                <span><%= shell_money(row[:amount]) %> <%= row[:label] %> on <%= row[:date].strftime("%B %-d") %></span>
+              <% end %>
+            <% else %>
+              <span><%= shell_money(row[:amount]) %> <%= row[:label] %> on <%= row[:date].strftime("%B %-d") %></span>
+            <% end %>
           <% end %>
         </div>
       <% end %>
