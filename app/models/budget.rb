@@ -83,4 +83,4 @@ class Budget < ApplicationRecord
       group = category_groups.create!(name: INTERNAL_GROUP_NAME, internal: true, hidden: true)
       group.categories.create!(budget: self, name: INFLOW_CATEGORY_NAME, internal: true, hidden: true)
     end
-  end
+end
