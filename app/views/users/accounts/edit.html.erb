@@ -9,7 +9,7 @@
 
 <section class="plan-settings">
   <%= render "users/accounts/errors", heading: "The account was not changed." %>
-  <%= form_with url: users_budget_account_path(@budget.public_id, @account.public_id), method: :patch, scope: :account, class: "plan-settings__form" do %>
+  <%= form_with url: users_budget_account_path(@budget.public_id, @account.public_id), method: :patch, scope: :account, class: "plan-settings__form", data: { controller: "escrow-gate" } do %>
     <div class="field">
       <label class="field__label" for="account_name">Account nickname</label>
       <input class="field__input" id="account_name" name="account[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
@@ -25,7 +25,7 @@
           reference - next-capture list). %>
       <div class="field">
         <label class="field__label" for="account_type">Loan Type</label>
-        <select class="field__input" id="account_type" name="account[type]">
+        <select class="field__input" id="account_type" name="account[type]" data-escrow-gate-target="type" data-action="escrow-gate#toggle">
           <% [ [ "Mortgage", "mortgage" ], [ "Auto Loan", "autoLoan" ], [ "Student Loan", "studentLoan" ], [ "Personal Loan", "personalLoan" ], [ "Medical Debt", "medicalDebt" ], [ "Other Debt", "otherDebt" ] ].each do |label, value| %>
             <option value="<%= value %>" <%= "selected" if value == @form[:type] %>><%= label %></option>
           <% end %>
@@ -39,12 +39,17 @@
         <label class="field__label" for="account_payment">Minimum monthly payment</label>
         <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" required>
       </div>
-      <% if @account.type == "mortgage" %>
-        <div class="field">
-          <label class="field__label" for="account_escrow">Monthly escrow or fee amount</label>
-          <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
-        </div>
-      <% end %>
+      <%# [reference, captured 2026-12-01] "Monthly Escrow or Fee Amount"
+          appears ONLY for Mortgage, with the explainer; it reveals and
+          hides live as the Loan Type select changes, and a typed value
+          persists across in-dialog subtype switches (escrow-gate hides
+          and disables, so nothing submits for another subtype; the
+          server mirrors the gate for a no-JS browser). %>
+      <div class="field" data-escrow-gate-target="escrow"<%= " hidden" unless @form[:type] == "mortgage" %>>
+        <label class="field__label" for="account_escrow">Monthly Escrow or Fee Amount</label>
+        <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off"<%= " disabled" unless @form[:type] == "mortgage" %>>
+        <span class="field__hint">This would only apply if your bank collects your property taxes on behalf of your city or if it collects other fees as part of your payment.</span>
+      </div>
       <div class="field">
         <label class="field__label" for="account_pair_category">Paired plan category</label>
         <select class="field__input" id="account_pair_category" name="account[pair_category]">
