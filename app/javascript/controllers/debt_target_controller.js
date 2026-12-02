@@ -15,11 +15,12 @@ export default class extends Controller {
     "amount", "dateButton", "dateLabel", "picker", "yearLabel", "payoffField",
     "warning", "summaryMinimum", "summaryTime", "summaryRemaining", "summaryPrincipal",
     "summaryInterest", "comparisonBlock", "comparisonHeading", "interestFigure", "interestLabel",
-    "timeFigure", "timeLabel"
+    "timeFigure", "timeLabel", "feesNote"
   ]
   static values = {
     principal: Number, rate: Number, minimum: Number, escrow: Number,
-    firstMonth: String, payoffMonth: String
+    firstMonth: String, payoffMonth: String,
+    warningFigure: Number, exactInterest: Number
   }
 
   connect() {
@@ -66,10 +67,10 @@ export default class extends Controller {
     if (payment === null || payment <= 0) return
     // [reference] editing the amount recomputes the payoff date.
     const result = this.project(this.principalValue, this.rateValue / 100 / 12, payment - this.escrowValue)
-    if (result.status !== "paid_off") {
-      // [reference, captured 2026-12-01] a payment below the monthly
-      // interest clears the payoff date; the save stores no date and the
-      // editor warns (see updateSummary).
+    // [reference, captured 2026-12-01] the payoff date clears at or below
+    // the exact unrounded monthly interest (equality included); the save
+    // stores no date and the editor warns (see updateSummary).
+    if (this.neverPays(payment) || result.status !== "paid_off") {
       this.dateLabelTarget.textContent = ""
       this.payoffFieldTarget.value = ""
       this.updateSummary()
@@ -99,18 +100,18 @@ export default class extends Controller {
     if (payment === null || payment <= 0) return
     const e = this.rateValue / 100 / 12
     const result = this.project(this.principalValue, e, payment - this.escrowValue)
-    if (result.status !== "paid_off") {
-      // [reference, captured 2026-12-01] a payment below the monthly
-      // interest shows the warning verbatim and the summary degenerates:
-      // Time Remaining "-1 months", Remaining to Pay / Principal /
-      // Interest $0.00, the comparison lines vanish, and Save still
-      // submits. Our estimate is the naive month formula rounded half-up
-      // at the cent ($48.75 at 9750 @ 6% where the capture showed $48.76,
-      // a one-cent deviation pending the next capture session
-      // [engineering]).
+    if (this.neverPays(payment)) {
+      // [reference, captured 2026-12-01] a payment at or below the exact
+      // monthly interest shows the warning verbatim and the summary
+      // degenerates: Time Remaining "-1 months", Remaining to Pay /
+      // Principal / Interest $0.00, the comparison lines vanish, and Save
+      // still submits. The figure is the exact interest rounded up to the
+      // cent plus one cent ($48.76 at 9750 @ 6%, $56.89 at 9750 @ 7%),
+      // computed server-side in exact decimal arithmetic - this settles
+      // the earlier one-cent deviation note.
       this.warningTarget.textContent =
         `The ${this.rateValue}% interest rate on your loan will increase your debt by ` +
-        `${this.money(this.cent(Math.round(this.principalValue * e)))} per month. ` +
+        `${this.money(this.warningFigureValue)} per month. ` +
         `Paying less than this amount means your loan will never be fully paid.`
       this.warningTarget.hidden = false
       this.summaryMinimumTarget.textContent = this.money(this.minimumValue)
@@ -119,6 +120,7 @@ export default class extends Controller {
       this.summaryPrincipalTarget.textContent = this.money(0)
       this.summaryInterestTarget.textContent = this.money(0)
       this.comparisonBlockTarget.hidden = true
+      this.feesNoteTarget.hidden = true
       return
     }
     this.warningTarget.hidden = true
@@ -131,8 +133,11 @@ export default class extends Controller {
 
     // [reference] header comparison against the minimum: "Paying +$100.00
     // extra every month / $243.34 Interest Savings / 9 months Time Savings"
-    // (400 vs 300 at 9750 @ 6%). [engineering] the at-minimum and
-    // below-minimum wordings mirror the payoff simulator (unobserved here).
+    // (400 vs 300 at 9750 @ 6%). [reference, captured 2026-12-01] below
+    // the minimum: "Paying -$243.11 less than minimum every month /
+    // $69,761.28 Additional Interest / 115 years Additional Time" plus the
+    // fees note. [engineering] the at-minimum wording mirrors the payoff
+    // simulator (unobserved here).
     const neutral = this.project(this.principalValue, e, this.minimumValue - this.escrowValue)
     // [engineering] the comparison needs a paying neutral (minimum) plan;
     // against a never-paying one the savings figures are meaningless
@@ -147,6 +152,7 @@ export default class extends Controller {
       this.interestLabelTarget.textContent = "Interest Remaining"
       this.timeFigureTarget.textContent = this.timeSpan(neutralCount)
       this.timeLabelTarget.textContent = "Time Remaining"
+      this.feesNoteTarget.hidden = true
     } else if (payment > this.minimumValue) {
       this.comparisonHeadingTarget.textContent =
         `Paying +${this.money(payment - this.minimumValue)} extra every month`
@@ -154,14 +160,27 @@ export default class extends Controller {
       this.interestLabelTarget.textContent = "Interest Savings"
       this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
       this.timeLabelTarget.textContent = "Time Savings"
+      this.feesNoteTarget.hidden = true
     } else {
       this.comparisonHeadingTarget.textContent =
-        `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
-      this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
-      this.interestLabelTarget.textContent = "Interest Savings"
-      this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
-      this.timeLabelTarget.textContent = "Time Savings"
+        `Paying -${this.money(this.minimumValue - payment)} less than minimum every month`
+      this.interestFigureTarget.textContent = this.money(this.cent(result.interest) - this.cent(neutral.interest))
+      this.interestLabelTarget.textContent = "Additional Interest"
+      this.timeFigureTarget.textContent = this.timeSpan(count - neutralCount)
+      this.timeLabelTarget.textContent = "Additional Time"
+      this.feesNoteTarget.hidden = false
     }
+  }
+
+  // [reference, captured 2026-12-01] the never state triggers at or below
+  // the exact unrounded monthly interest, equality included (48.75 warns
+  // at 9750 @ 6% while 48.76 projects; 56.87 warns at 7% while 56.88
+  // projects). The server computes the exact decimal interest; the value
+  // normalizes to 0.001 milliunits to absorb float representation, and
+  // the half-epsilon never flips an integer-milliunit payment.
+  neverPays(payment) {
+    const exact = Math.round(this.exactInterestValue * 1000) / 1000
+    return payment - this.escrowValue <= exact + 0.005
   }
 
   // The reference solver: exact fractional count, no iteration. t

@@ -144,7 +144,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     assert_equal 40_000, @cat.reload.goal_target
     assert_nil @cat.goal_target_date
     assert_selector "[data-debt-target-target=warning]",
-      text: "The 6% interest rate on your loan will increase your debt by $50.00 per month. Paying less than this amount means your loan will never be fully paid."
+      text: "The 6% interest rate on your loan will increase your debt by $50.01 per month. Paying less than this amount means your loan will never be fully paid."
     within("section[aria-label='Summary']") do
       assert_text "-1 months"
     end
@@ -152,7 +152,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     save_screenshot("pf_below_interest_editor.png")
 
     visit users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
-    assert_text "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.00, or to the account minimum of $300.00"
+    assert_text "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.01, or to the account minimum of $300.00"
     save_screenshot("pf_below_interest_register.png")
   end
 end
