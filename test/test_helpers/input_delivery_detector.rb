@@ -1,0 +1,169 @@
+require "json"
+require "fileutils"
+require "time"
+require_relative "input_readiness_gate"
+
+# Test harness only. Detection, never repair: after every real click or
+# send_keys, confirm within DELIVERY_BUDGET that the document-start capture
+# listener (INPUT_LOG_JS) logged that input on the SAME document. If it did not,
+# raise InputReadinessGate::NotReady with the full context, so a lost input is
+# named at the step that lost it instead of surfacing later as a missing value.
+#
+# The driver command returned without error when we check, so chromedriver
+# acknowledged the input. A miss therefore means the event never reached the
+# document's listeners (the input-loss family). Full CDP acknowledgement counts
+# attach through FailureReport at teardown. The detector never retries, never
+# resends and never touches app behavior.
+#
+# Turbo navigation swaps the document id. A swap inside the check window means
+# the input raced a navigation; it is reported as doc_changed and treated as lost.
+module InputDeliveryDetector
+  DELIVERY_BUDGET = 0.2 # seconds to wait for the capture log to show the input
+  POLL_PAUSE = 0.02
+  KEY_TYPES = %w[keydown].freeze
+  CLICK_TYPES = %w[pointerdown mousedown click].freeze
+
+  SNAPSHOT_JS = <<~JS.freeze
+    return (function () {
+      if (!window.__inputLogInstalled) return JSON.stringify({ installed: false });
+      return JSON.stringify({ installed: true, total: window.__inputLog.length + (window.__inputLogDropped || 0),
+        docId: window.__docId || null });
+    })();
+  JS
+
+  CHECK_JS = <<~JS.freeze
+    return (function () {
+      if (!window.__inputLogInstalled) return JSON.stringify({ installed: false });
+      var total = window.__inputLog.length + (window.__inputLogDropped || 0);
+      var fresh = Math.min(window.__inputLog.length, Math.max(0, total - %<since>d));
+      var types = %<types>s;
+      var seen = window.__inputLog.slice(window.__inputLog.length - fresh).filter(function (e) {
+        var type = e.split(" ")[1];
+        return types.indexOf(type) >= 0;
+      }).length;
+      return JSON.stringify({ installed: true, docId: window.__docId || null, matched: seen,
+        fresh: fresh, docAgeMs: Math.round(performance.now()) });
+    })();
+  JS
+
+  State = Struct.new(:index)
+
+  module Hook
+    def click(*args, **kwargs, &block)
+      InputDeliveryDetector.watch(self, :click, 1, CLICK_TYPES) { super }
+    end
+
+    def send_keys(*args)
+      InputDeliveryDetector.watch(self, :send_keys, InputDeliveryDetector.key_count(args), KEY_TYPES) { super }
+    end
+  end
+
+  class << self
+    def install
+      return if Selenium::WebDriver::Element.ancestors.include?(Hook)
+
+      Selenium::WebDriver::Element.prepend(Hook)
+    end
+
+    def reset
+      @state = State.new(0)
+    end
+
+    def key_count(args)
+      args.flatten.sum { |a| a.is_a?(String) ? a.length : 1 }
+    end
+
+    # Runs the command, then verifies delivery. Without an armed browser, or
+    # when the capture is not installed, it only runs the command.
+    def watch(element, kind, count, types, clock: mono, sleeper: method(:sleep), recorder: nil, warner: method(:warn))
+      browser = InputReadinessGate.armed_browser
+      before = browser && snapshot(browser)
+      result = yield
+      return result unless before && count.positive?
+
+      verify(element, browser, before, kind, count, types, clock: clock, sleeper: sleeper, recorder: recorder, warner: warner)
+      result
+    end
+
+    def verify(element, browser, before, kind, count, types, clock:, sleeper:, recorder:, warner:)
+      state.index += 1
+      started = clock.call
+      outcome = nil
+      loop do
+        outcome = read(browser, before, types)
+        break if outcome.nil? || outcome[:ok]
+
+        left = DELIVERY_BUDGET - (clock.call - started)
+        break unless left > 0.001 # a float-sized remainder would never advance the clock
+
+        sleeper.call([ POLL_PAUSE, left ].min)
+      end
+      return if outcome.nil?
+
+      latency_ms = ((clock.call - started) * 1000).round
+      outcome[:ok] = outcome[:ok] || exempt?(element, kind)
+      row = { index: state.index, kind: kind.to_s, expected: count, matched: outcome[:matched],
+              doc_changed: outcome[:doc_changed], latency_ms: latency_ms, ok: outcome[:ok],
+              doc_age_s: outcome[:doc_age_s], session_age_s: InputReadinessGate.session_age(clock: clock) }
+      (recorder || method(:record)).call(row)
+      return if outcome[:ok]
+
+      line = "INPUT_CHECK outcome=lost #{row.map { |k, v| "#{k}=#{v.inspect}" }.join(' ')} doc=#{before['docId']}"
+      warner.call(line)
+      raise InputReadinessGate::NotReady,
+            "input not delivered: #{kind} (expected >=1 of #{types.join('/')} for #{count} input(s)) was not logged by " \
+            "the page capture within #{DELIVERY_BUDGET}s although the driver command returned without error " \
+            "(input ##{state.index}, doc #{before['docId']}#{outcome[:doc_changed] ? ', doc_changed' : ''}, " \
+            "doc age #{outcome[:doc_age_s]}s, session age #{row[:session_age_s]}s, matched #{outcome[:matched]}). " \
+            "Input was dropped below the DOM."
+    end
+
+    def snapshot(browser)
+      data = JSON.parse(browser.execute_script(SNAPSHOT_JS).to_s)
+      data["installed"] ? data : nil
+    rescue StandardError
+      nil
+    end
+
+    # nil means the page could not be read (navigation in flight, wedged page):
+    # not evidence of loss, so no verdict.
+    def read(browser, before, types)
+      data = JSON.parse(browser.execute_script(format(CHECK_JS, since: before["total"].to_i, types: JSON.generate(types))).to_s)
+      return nil unless data["installed"]
+
+      changed = data["docId"] != before["docId"]
+      { ok: !changed && data["matched"].to_i >= 1, matched: data["matched"].to_i, doc_changed: changed,
+        doc_age_s: (data["docAgeMs"].to_f / 1000).round(2) }
+    rescue StandardError
+      nil
+    end
+
+    # Inputs that legitimately produce no keydown/click on the document: file
+    # inputs take a path, option elements are chosen without pointer events.
+    def exempt?(element, kind)
+      return element.tag_name.to_s == "option" if kind == :click
+
+      element.attribute("type").to_s == "file"
+    rescue StandardError
+      false
+    end
+
+    def record(fields)
+      dir = Rails.root.join("tmp/diagnostics")
+      FileUtils.mkdir_p(dir)
+      File.open(dir.join("input_delivery.jsonl"), "a") do |f|
+        f.puts(JSON.generate({ ts: Time.now.utc.iso8601 }.merge(fields)))
+      end
+    rescue StandardError
+      nil
+    end
+
+    def state
+      @state ||= State.new(0)
+    end
+
+    def mono
+      -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+    end
+  end
+      end
