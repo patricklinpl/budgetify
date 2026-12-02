@@ -282,10 +282,20 @@ class Account < ApplicationRecord
       # stays after reopening.
       adjust_balance!(0) if tracking? || loan?
       unpair_closed_loan! if loan?
-      update!(closed: true)
+      # [engineering] the first close of a loan arms the celebration banner; a
+      # later close does not re-arm it once dismissed (observed once in the
+      # reference, 2026-12-02).
+      update!(closed: true, paid_off_at: (loan? ? (paid_off_at || Time.current) : paid_off_at))
     end
     self
   end
+
+  # Celebration banner: armed by the first close, shown until dismissed, also
+  # after a re-open [reference, spec section 12 and capture 2026-12-02].
+  def celebration_banner? = paid_off_at.present? && celebration_dismissed_at.nil?
+
+  # Pairing prompt: a loan with no paired category, until dismissed.
+  def pair_banner? = paired_category.nil? && pair_banner_dismissed_at.nil?
 
   # #66 LOAN-08 [reference, captured 2026-12-01 and 2026-12-02, with and
   # without escrow]: closing a loan UNPAIRS its category and deletes the
