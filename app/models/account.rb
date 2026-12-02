@@ -406,12 +406,17 @@ class Account < ApplicationRecord
     def estimated_month_interest(date, excluding: [])
       return 0 if interest_rate.nil? || interest_rate <= 0
 
-      carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
-      month_start_balance = balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month).sum(:amount)
-      (BigDecimal(month_start_balance.abs.to_s) * interest_rate / 100 / 12 / 10).round(0).to_i * 10
+      (BigDecimal(month_start_balance(date, excluding: excluding).abs.to_s) * interest_rate / 100 / 12 / 10).round(0).to_i * 10
     end
 
-    public :estimated_month_interest
+    # The balance at the start of date's month: the current balance minus
+    # every row dated in or after that month (see estimated_month_interest).
+    def month_start_balance(date, excluding: [])
+      carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
+      balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month).sum(:amount)
+    end
+
+    public :estimated_month_interest, :month_start_balance
 
     # Accounts a loan payment can come from (#66 LOAN-04). [reference, observed
     # 2026-11-30] the From Account picker offers cash and credit accounts.
