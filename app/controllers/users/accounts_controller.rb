@@ -133,9 +133,15 @@ module Users
     # reload and a re-open. Loans only; any other banner name is ignored.
     BANNER_COLUMNS = { "celebration" => :celebration_dismissed_at, "pair" => :pair_banner_dismissed_at }.freeze
 
+    # #66 LOAN-08 [reference-inferred, captured 2026-12-02]: the simulator
+    # banner's dismissal is global, so it is stored on the budget.
     def dismiss_banner
-      column = BANNER_COLUMNS[params[:banner].to_s]
-      @account.update!(column => Time.current) if column && @account.loan?
+      if params[:banner].to_s == "simulator"
+        @budget.update!(simulator_banner_dismissed_at: Time.current)
+      else
+        column = BANNER_COLUMNS[params[:banner].to_s]
+        @account.update!(column => Time.current) if column && @account.loan?
+      end
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
     end
 
