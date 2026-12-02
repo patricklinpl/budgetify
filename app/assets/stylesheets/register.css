@@ -115,3 +115,14 @@
   border-color: var(--color-status-positive);
   background: var(--color-status-positive-subtle);
 }
+
+/* #66 LOAN-08: the X on a loan banner [reference, captured 2026-12-02]. */
+.loan-banner__dismiss-form { margin: 0; }
+.loan-banner__dismiss {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: var(--font-size-lg, 1.125rem);
+  line-height: 1;
+  color: inherit;
+}
