@@ -82,6 +82,7 @@ body.app-shell-body {
 }
 
 .app-shell-account-group-header {
+  margin: 0;
   display: flex;
   justify-content: space-between;
   gap: var(--space-2);
