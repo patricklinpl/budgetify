@@ -148,4 +148,18 @@ module LoanSimulatorHelper
     )
     month && month.strftime("%b %Y")
   end
+
+  # #66 LOAN-08: the stat strip's values, in display order [reference,
+  # captured 2026-12-02]. Escrow appears only when set; a closed loan keeps
+  # its rate, minimum and escrow, and its payoff date reads "--".
+  def loan_header_stats(account)
+    rate = account.interest_rate && "#{number_with_precision(account.interest_rate, precision: 3, strip_insignificant_zeros: true)}%"
+    stats = [
+      { label: "Remaining Balance", value: shell_money(-account.balance) },
+      { label: "Interest Rate", value: rate || "--" },
+      { label: "Minimum Payment", value: account.minimum_payment ? shell_money(account.minimum_payment) : "--" }
+    ]
+    stats << { label: "Escrow", value: shell_money(account.escrow.to_i) } if account.escrow.to_i.positive?
+    stats << { label: "Payoff Date", value: loan_payoff_header(account) || "--" }
+  end
 end
