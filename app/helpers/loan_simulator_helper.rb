@@ -128,4 +128,24 @@ module LoanSimulatorHelper
     figure = LoanPayoff.warning_figure(principal, account.interest_rate)
     "We estimate the interest charges for this loan will be greater than your monthly target. "       "Increase your target to at least #{money_with_exact(fmt, figure)}, "       "or to the account minimum of #{money_with_exact(fmt, account.minimum_payment)}"
   end
+
+  # #66 LOAN-08: "Payoff Date" on the loan page. See LoanPayoff.header_month
+  # for the rule and its [inference] status. Nil when the loan has no rate
+  # or payment, is closed, or never pays off.
+  def loan_payoff_header(account, today = Date.current)
+    return nil unless account.loan? && !account.closed? && account.interest_rate && account.minimum_payment
+
+    category = account.paired_category
+    target = category && MonthlyTarget.debt?(category) ? category.goal_target.to_i : account.minimum_payment
+    payments = account.transactions.not_deleted
+      .where(loan_kind: nil).where.not(transfer_account_id: nil).where("amount > 0")
+      .where("date >= ? AND date < ?", today.beginning_of_month, today.beginning_of_month.next_month).pluck(:amount)
+    month = LoanPayoff.header_month(
+      start_balance: account.month_start_balance(today).abs,
+      interest: account.estimated_month_interest(today),
+      rate_percent: account.interest_rate, target: target, escrow: account.escrow.to_i,
+      payments: payments, today: today
+    )
+    month && month.strftime("%b %Y")
+  end
 end
