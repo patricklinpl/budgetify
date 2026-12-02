@@ -14,6 +14,7 @@
       <span class="loan-progress__bar" aria-hidden="true"><span style="width: <%= progress[:paid_pct].to_f.clamp(0, 100) %>%"></span></span>
       <span class="loan-progress__paid"><strong><%= shell_money(progress[:paid]).sub(/\.\d+\z/, "") %><%= " (#{number_with_precision(progress[:paid_pct], precision: 1)}%)" if progress[:paid_pct] %></strong> Paid So Far</span>
     <% end %>
+    <span class="loan-progress__chevron" aria-hidden="true"></span>
   </summary>
   <div class="loan-progress__body">
     <p class="loan-progress__remaining"><span>Balance Remaining</span>
