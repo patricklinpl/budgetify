@@ -15,13 +15,22 @@ import { Controller } from "@hotwired/stimulus"
 export default class extends Controller {
   static targets = [
     "payment", "extra", "payableBlock", "payoffDate", "paymentsRemaining",
-    "neverNote", "originalPayoff", "comparisonBlock", "comparisonHeading",
+    "noPayoff", "neverNote", "paymentHint", "originalPayoff", "comparisonBlock", "comparisonHeading",
     "interestFigure", "interestLabel", "timeFigure", "timeLabel",
-    "totalsBlock", "remainingTotal", "interestFigureTotal", "reset"
+    "totalsBlock", "remainingTotal", "principalFigure", "interestFigureTotal", "reset"
   ]
   static values = {
     principal: Number, rate: Number, minimum: Number, escrow: Number,
     defaultPayment: Number, firstMonth: String
+  }
+
+  connect() {
+    // [reference, captured 2026-12-01] the paying-state hint: "$400.00 is
+    // your current monthly target." The hint exists only with a paired
+    // target, which is then the default payment.
+    if (this.hasPaymentHintTarget) {
+      this.targetHintText = `${this.money(this.defaultPaymentValue)} is your current monthly target.`
+    }
   }
 
   enter(event) {
@@ -39,16 +48,27 @@ export default class extends Controller {
     // [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
     // paymentAmount - escrowAmount; the payment input stays the full lender
     // amount.
+    // [reference, captured 2026-12-01] the never state triggers at or
+    // below the EXACT unrounded monthly interest on the (extra-reduced)
+    // principal, equality included (48.75 never pays at 9750 @ 6% while
+    // 48.76 projects Oct 2168). The 0.001-milliunit normalization absorbs
+    // float representation; the half-epsilon never flips an integer
+    // payment.
+    const exactInterest = Math.round(t * e * 1000) / 1000
     const result = this.project(t, e, payment - this.escrowValue)
 
-    if (result.status === "paid_off") {
+    if (payment - this.escrowValue > exactInterest + 0.005) {
       const count = Math.ceil(result.c)
       const first = new Date(this.firstMonthValue + "T00:00:00")
       const payoff = new Date(first.getFullYear(), first.getMonth() + count - 1, 1)
       this.payoffDateTarget.textContent = this.monthYear(payoff)
       this.paymentsRemainingTarget.textContent = count
       this.payableBlockTarget.hidden = false
+      this.noPayoffTarget.hidden = true
       this.neverNoteTarget.hidden = true
+      // [reference, captured 2026-12-01] a paying payment shows the
+      // target hint again ("$400.00 is your current monthly target.").
+      if (this.hasPaymentHintTarget) this.paymentHintTarget.textContent = this.targetHintText
 
       const neutral = this.project(this.principalValue, e, this.minimumValue - this.escrowValue)
       const neutralCount = Math.ceil(neutral.c)
@@ -84,13 +104,32 @@ export default class extends Controller {
       // payment (payment minus escrow), matching the server's
       // plan.total_payment; the gross amount was double-counting escrow.
       this.remainingTotalTarget.textContent = this.money(extraApplied + Math.round((payment - this.escrowValue) * result.c))
+      this.principalFigureTarget.textContent = this.money(this.principalValue)
       this.interestFigureTotalTarget.textContent = this.money(result.interest)
-      this.totalsBlockTarget.hidden = false
     } else {
+      // [reference, captured 2026-12-01] the never state: "We can't
+      // estimate a payoff date for this payment amount." in place of the
+      // date, the payment hint swaps to "$40.00 is less than your
+      // estimated monthly interest.", the rate note reads "The 6%
+      // interest rate on your loan will increase your debt by $48.76 per
+      // month. Paying less than this amount means your loan will never be
+      // fully paid." (the figure is the exact interest rounded up to the
+      // cent plus one cent), and the totals keep their labels with a bare
+      // "$".
       this.payableBlockTarget.hidden = true
+      this.noPayoffTarget.hidden = false
+      const figure = Math.ceil(exactInterest / 10) * 10 + 10
+      this.neverNoteTarget.textContent =
+        `The ${this.rateValue}% interest rate on your loan will increase your debt by ` +
+        `${this.money(figure)} per month. Paying less than this amount means your loan will never be fully paid.`
       this.neverNoteTarget.hidden = false
+      if (this.hasPaymentHintTarget) {
+        this.paymentHintTarget.textContent = `${this.money(payment)} is less than your estimated monthly interest.`
+      }
       this.comparisonBlockTarget.hidden = true
-      this.totalsBlockTarget.hidden = true
+      this.remainingTotalTarget.textContent = "$"
+      this.principalFigureTarget.textContent = "$"
+      this.interestFigureTotalTarget.textContent = "$"
     }
 
     const changed = payment !== this.defaultPaymentValue || extraApplied !== 0
