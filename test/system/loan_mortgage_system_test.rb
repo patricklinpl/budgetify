@@ -87,9 +87,11 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
     visit edit_users_budget_account_path(@plan.public_id, home.public_id)
     page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
     within "#loan-simulator" do
-      assert_text "This payment does not pay the loan off."
-      assert_no_text "Payoff Date"
-      assert_no_text "Paying"
+      assert_text "We can't estimate a payoff date for this payment amount."
+      assert_no_text "payments remaining"
+      # the savings comparison stays hidden; the never-note's "Paying
+      # less than this amount" wording is not the comparison.
+      assert_no_text "every month"
     end
 
     # net 50 at 0% over $1000 -> 20 payments, first payment Dec 2026 -> Jul 2028
@@ -101,7 +103,7 @@ class LoanMortgageSystemTest < ApplicationSystemTestCase
     within "#loan-simulator" do
       assert_text "Jul 2028"
       assert_text "You have 20 payments remaining on your loan."
-      assert_no_text "This payment does not pay the loan off."
+      assert_no_text "We can't estimate a payoff date for this payment amount."
       assert_text "Your original payment did not pay the loan off."
       # net 50 over 20 payments: the remaining total is the net $1,000.00,
       # not the gross $3,000.00
