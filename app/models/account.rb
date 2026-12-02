@@ -455,10 +455,13 @@ class Account < ApplicationRecord
     # of the balance, not a month's movement: interest is estimated on the
     # escrow-INCLUSIVE balance ($9,800.00 x 6% / 12 = $49.00, not $48.75), so
     # that row is not backed out even when it is dated in the payment's month.
+    # [engineering] a hold row dated in a LATER month than date's month did not
+    # exist yet at that month's start, so it is still backed out there.
     def month_start_balance(date, excluding: [])
       carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
       balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month)
-        .where("loan_kind IS NULL OR loan_kind <> ?", ESCROW_HOLD_KIND).sum(:amount)
+        .where("loan_kind IS NULL OR loan_kind <> ? OR date >= ?", ESCROW_HOLD_KIND,
+          date.beginning_of_month.next_month).sum(:amount)
     end
 
     public :estimated_month_interest, :month_start_balance
