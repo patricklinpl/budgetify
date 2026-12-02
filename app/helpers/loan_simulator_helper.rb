@@ -163,6 +163,29 @@ module LoanSimulatorHelper
     stats << { label: "Payoff Date", value: loan_payoff_header(account) || "--" }
   end
 
+  LOAN_SUBTYPE_LABELS = {
+    "mortgage" => "Mortgage", "autoLoan" => "Auto Loan", "studentLoan" => "Student Loan",
+    "personalLoan" => "Personal Loan", "medicalDebt" => "Medical Debt", "otherDebt" => "Other Debt"
+  }.freeze
+
+  # #66 LOAN-08 loan page header line. [reference, captured 2026-12-02] under
+  # the title YNAB shows the subtype name and a lock with "Updated never" on
+  # a new loan and "Updated 9 days ago" on an older one. [engineering] what
+  # counts as an update is unobserved: here it is the latest Manual Balance
+  # Adjustment (the Update Balance action); "today" and "1 day ago" wording
+  # is also unobserved.
+  def loan_subtype_label(account)
+    LOAN_SUBTYPE_LABELS.fetch(account.type, account.type.to_s.titleize)
+  end
+
+  def loan_updated_label(account, today: Date.current)
+    last = account.transactions.not_deleted.where(memo: Account::ADJUSTMENT_PAYEE_NAME).maximum(:date)
+    return "Updated never" unless last
+    days = (today - last).to_i
+    return "Updated today" if days <= 0
+    "Updated #{days} #{'day'.pluralize(days)} ago"
+  end
+
   # #66 LOAN-08 "Your Loan's Progress" figures. [reference, captured
   # 2026-12-02] a $400 payment on a $9,750 loan at 7% (estimated interest
   # $56.88) left $9,406.88 and read "$343 (3.5%) Paid So Far": paid is the
