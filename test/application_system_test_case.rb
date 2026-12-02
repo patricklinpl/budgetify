@@ -106,9 +106,11 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     def page_activation_failures = @page_activation_failures || 0
   end
 
-  # Input-readiness gate (see InputReadinessGate): before the first real input on
-  # a young document, prove the session delivers a trusted event end to end, or
-  # fail loudly naming the pipeline. Test harness only; no app code.
+  # Input delivery (see InputReadinessGate and InputDeliveryDetector). The gate is
+  # telemetry only: before the first real input on each document it probes that
+  # the session delivers a trusted event and logs GATE_PROBE, never raising. The
+  # detector checks every real click and send_keys afterwards and raises NotReady
+  # when the page capture never logged it. Test harness only; no app code.
   setup do
     InputDeliveryDetector.install # before the gate: the gate must be outermost
     InputReadinessGate.install
