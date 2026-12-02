@@ -56,11 +56,11 @@
 
   <% closed_accounts = shell_closed_accounts(@budget) %>
   <% if closed_accounts.any? %>
-    <%# YNAB lists closed accounts in an always-expanded CLOSED section: no chevron, no group total, plain name and balance [reference, captured 2026-12-02]. %>
-    <section class="app-shell-account-group app-shell-account-group--closed">
-      <h2 class="app-shell-account-group-header">
+    <%# YNAB's CLOSED section has a chevron, collapses on click and is expanded by default; no group total, plain name and balance [reference, captured 2026-12-02]. YNAB keeps the collapse across a reload; here it is not persisted (gap). %>
+    <details class="app-shell-account-group app-shell-account-group--closed" open>
+      <summary class="app-shell-account-group-header">
         <span class="app-shell-account-group-name">CLOSED</span>
-      </h2>
+      </summary>
       <ul class="app-shell-accounts">
         <% closed_accounts.each do |account| %>
           <% selected = @selected_account&.id == account.id %>
@@ -74,7 +74,7 @@
           </li>
         <% end %>
       </ul>
-    </section>
+    </details>
   <% end %>
 
   <div class="app-shell-sidebar-footer">
