@@ -80,6 +80,13 @@
   display: none;
 }
 
+/* .field sets display:flex, which overrides the hidden attribute; the
+   escrow field's show/hide (escrow-gate) relies on hidden, so restore it
+   explicitly (same pattern as .field__error[hidden] above). */
+.field[hidden] {
+  display: none;
+}
+
 .field__hint {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
