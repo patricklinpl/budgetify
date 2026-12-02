@@ -53,8 +53,15 @@
   <% end %>
   <% if @reconciled_warning %>
     <section class="plan-settings__warning" role="alert" tabindex="-1" data-controller="focus" aria-labelledby="reconciled-warning-title">
-      <h2 id="reconciled-warning-title">Save Changes to Reconciled Transaction</h2>
-      <p>Saving your changes to this reconciled transaction may bring your reconciliation out of balance.</p>
+      <% if (counterpart = reconciled_counterpart) %>
+        <%# [reference, captured 2026-12-01] reconciled transfer edit: both lines, naming the other account. %>
+        <h2 id="reconciled-warning-title">Save Changes to Reconciled Transfer</h2>
+        <p>This transfer has already been reconciled in <%= counterpart.name %>.</p>
+        <p>Any changes to this transaction will automatically modify the matching, reconciled transaction in <%= counterpart.name %> and may bring the reconciliation out of balance.</p>
+      <% else %>
+        <h2 id="reconciled-warning-title">Save Changes to Reconciled Transaction</h2>
+        <p>Saving your changes to this reconciled transaction may bring your reconciliation out of balance.</p>
+      <% end %>
       <div class="plan-settings__actions">
         <button type="submit" class="btn btn--primary" name="confirm_reconciled" value="1">Save</button>
         <button type="submit" class="btn btn--secondary" name="confirm_reconciled" value="0" formnovalidate>Cancel</button>
@@ -72,9 +79,15 @@
   </div>
   <% if reconciled_edit %>
     <dialog id="dlg-reconciled-save" class="dialog dialog--warning" role="alertdialog" aria-labelledby="dlg-reconciled-save-t" data-dialog-name="Reconciled transaction warning" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
-      <div class="dialog__header"><h2 class="dialog__title" id="dlg-reconciled-save-t">Save Changes to Reconciled Transaction</h2></div>
+      <% counterpart = reconciled_counterpart %>
+      <div class="dialog__header"><h2 class="dialog__title" id="dlg-reconciled-save-t"><%= counterpart ? "Save Changes to Reconciled Transfer" : "Save Changes to Reconciled Transaction" %></h2></div>
       <div class="dialog__body">
-        <p>Saving your changes to this reconciled transaction may bring your reconciliation out of balance.</p>
+        <% if counterpart %>
+          <p>This transfer has already been reconciled in <%= counterpart.name %>.</p>
+          <p>Any changes to this transaction will automatically modify the matching, reconciled transaction in <%= counterpart.name %> and may bring the reconciliation out of balance.</p>
+        <% else %>
+          <p>Saving your changes to this reconciled transaction may bring your reconciliation out of balance.</p>
+        <% end %>
         <p class="dialog__survives">Survives Cancel: the editor stays open with your typed values and nothing is saved.</p>
       </div>
       <div class="dialog__footer">
