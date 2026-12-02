@@ -3,6 +3,7 @@ require_relative "test_helpers/chromedriver_timeline"
 require_relative "test_helpers/chrome_reset_compat"
 require_relative "test_helpers/focus_before_keys"
 require_relative "test_helpers/focus_emulation"
+require_relative "test_helpers/input_readiness_gate"
 require_relative "test_helpers/failure_report"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
@@ -102,6 +103,16 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
     def page_activation_calls = @page_activation_calls || 0
     def page_activation_failures = @page_activation_failures || 0
+  end
+
+  # Input-readiness gate (see InputReadinessGate): before the first real input on
+  # a young document, prove the session delivers a trusted event end to end, or
+  # fail loudly naming the pipeline. Test harness only; no app code.
+  setup do
+    InputReadinessGate.install
+    InputReadinessGate.arm(page.driver.browser)
+  rescue StandardError => e
+    warn "INPUT_GATE setup unavailable: #{e.class}"
   end
 
   setup { activate_page }
@@ -747,3 +758,5 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     })();
   JS
 end
+
+# Guard comment: keeps the web editor from re-indenting the final line on bulk fill.
