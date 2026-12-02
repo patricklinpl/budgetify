@@ -2,31 +2,22 @@ require "json"
 require "fileutils"
 require "time"
 
-# Test harness only. Before the first real input on a young document, verify the
-# session's input pipeline delivers a trusted event end to end: dispatch one
-# benign Shift keydown/keyup through CDP (the same path chromedriver's own input
-# uses) and wait until the document-start capture listener logs it. A session
-# that cannot deliver the probe raises NotReady ("session input pipeline not
-# ready") instead of letting a test type or click into a pipeline that silently
-# drops acknowledged input (the input-loss family: every measured CI instance
-# happened within the first ~19 seconds of the Chrome session).
-#
-# Why a probe and not a sleep: the failure window is bounded by session age, not
-# by a fixed duration. The probe waits on the actual readiness signal (the event
-# arrived at the document), so a healthy session pays one round trip per young
-# document and an unready one is held only until it delivers or is named loudly.
+# Test harness only. Telemetry probe: on every document the session loads, with
+# no session-age limit, dispatch one benign Shift keydown/keyup through CDP (the
+# same path chromedriver's own input uses) before the first real input and record
+# whether the document-start capture listener logged it. It NEVER raises: a
+# failed probe is a GATE_PROBE outcome=fail line plus a JSONL row in
+# tmp/diagnostics/input_readiness.jsonl. The verdict that fails a test belongs to
+# InputDeliveryDetector, which checks every real input after it is sent.
 #
 # Why Shift: a modifier-only keydown/keyup produces no text input and no focus,
 # selection or scroll change, and every app keydown handler guards on specific
-# keys (Escape/Enter/Arrows/Home/End/z+y with meta/ctrl; verified 2026-12-02),
-# so the probe cannot alter app state.
+# keys (verified 2026-12-02), so the probe cannot alter app state.
 #
-# Every probe is logged (GATE_PROBE line on the job log, plus a JSONL row in
-# tmp/diagnostics/input_readiness.jsonl for the diagnostics artifact) with
-# session age, document age, probe latency and outcome, on green runs too, so
-# the young-session hypothesis is tested by data even when nothing fails.
+# Install order matters: InputDeliveryDetector's hook must be prepended BEFORE
+# GateHook so the gate (outermost) probes first and the detector's snapshot
+# excludes the probe's own Shift entries.
 module InputReadinessGate
-  SESSION_WINDOW = 30.0 # seconds after session boot during which young documents are probed
   PROBE_TIMEOUT = 2.0   # how long one probe waits for the event to arrive
   PROBE_PAUSE = 0.02    # poll interval inside one probe
 
@@ -89,14 +80,12 @@ module InputReadinessGate
       @sessions = {}
     end
 
-    # Probes when the armed session is young and the current document has not
-    # passed a probe yet. No-op without an armed browser.
+    # Probes when the current document has not passed a probe yet. No-op without an armed browser.
     def ensure_ready(warner: method(:warn), clock: mono, sleeper: method(:sleep), recorder: nil)
       browser, session = armed_session
       return unless session
 
       age = clock.call - session.boot
-      return if age > SESSION_WINDOW
 
       pre = begin
         JSON.parse(browser.execute_script(PRE_JS).to_s)
@@ -111,6 +100,16 @@ module InputReadinessGate
       return if pre["docId"] && session.docs[pre["docId"]]
 
       probe(browser, session, pre, age, warner: warner, clock: clock, sleeper: sleeper, recorder: recorder)
+    end
+
+    def armed_browser
+      entry = armed_session
+      entry && entry[0]
+    end
+
+    def session_age(clock: mono)
+      _browser, session = armed_session
+      session ? (clock.call - session.boot).round(2) : nil
     end
 
     private
@@ -141,11 +140,7 @@ module InputReadinessGate
       warner.call(line)
       (recorder || method(:record)).call(ok: ok, session_age_s: age.round(2),
                                          doc_age_s: doc_age_s.round(2), latency_ms: latency_ms)
-      return if ok
-
-      raise NotReady, "session input pipeline not ready: trusted Shift probe was not delivered within " \
-                      "#{PROBE_TIMEOUT}s (session age #{format('%.2f', age)}s, doc age #{format('%.2f', doc_age_s)}s). " \
-                      "Input on this document would be dropped."
+      # Telemetry only: the post-input detector (InputDeliveryDetector) owns the raise.
     end
 
     def record(fields)
