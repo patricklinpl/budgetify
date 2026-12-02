@@ -123,6 +123,6 @@ class LoanChargeEditTest < ActionDispatch::IntegrationTest
     delete ordinary
     assert_response :not_found
     assert_not @fee.reload.deleted?
-    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal(-9_800_000, @loan.reload.balance)
   end
 end

@@ -483,7 +483,11 @@ class Account < ApplicationRecord
     # exist yet at that month's start, so it is still backed out there.
     def month_start_balance(date, excluding: [])
       carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
+      # [reference, captured 2026-12-02] a loan opened in the payment's month
+      # estimates the same interest as one opened earlier ($56.88 on $9,750 at
+      # 7%), so the opening row is part of the month-start balance.
       balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month)
+        .where(opening_balance: [ false, nil ])
         .where("loan_kind IS NULL OR loan_kind <> ? OR date >= ?", ESCROW_HOLD_KIND,
           date.beginning_of_month.next_month).sum(:amount)
     end

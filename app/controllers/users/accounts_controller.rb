@@ -198,7 +198,8 @@ module Users
     # (#66 LOAN-04). [reference, observed 2026-11-30] the full amount moves;
     # the paired category's Available can go negative; Ready to Assign is
     # untouched. The source row carries payee "Payment: <loan name>".
-    # That loan was opened in the payment month, so the estimate was $0;
+    # The Nov 30 loan read a full-amount drop because it had a recorded
+    # interest that month (not its opening date);
     # LOAN-08 Slice B holds estimated interest and escrow back when the
     # month has a start balance (Account#record_loan_payment!).
     def loan_payment

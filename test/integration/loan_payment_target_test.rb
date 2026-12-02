@@ -78,7 +78,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
 
     # [reference] the prior 300 payment is retained: balances, category
     # activity and both register rows unchanged by the target.
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cash.reload.balance)
     assert_equal(-300_000, @cat.reload.month_categories.sum(:activity))
     source = @cash.transactions.not_deleted.find_by!(category_id: @cat.id)
@@ -148,7 +148,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     assert_nil @cat.goal_target
 
     # [reference] removing the target leaves the payment recorded.
-    assert_equal(-9_700_000, @loan.reload.balance)
+    assert_equal(-9_750_000, @loan.reload.balance)
     assert_equal(-300_000, @cat.month_categories.sum(:activity))
   end
 
@@ -208,7 +208,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     assert_select "dd[data-debt-target-target=summaryTime]", text: LoanPayoff.editor_time_span(24)
     assert_equal "2 years", LoanPayoff.editor_time_span(24) # pinned: the payoff is 25 payments out
     assert_select "dd[data-debt-target-target=summaryRemaining]", text: money.call(projected.total_payment)
-    assert_select "dd[data-debt-target-target=summaryPrincipal]", text: "$9,700.00"
+    assert_select "dd[data-debt-target-target=summaryPrincipal]", text: "$9,750.00"
     assert_select "dt", text: "Interest (6%)"
     assert_select "dd[data-debt-target-target=summaryInterest]", text: money.call(projected.interest_accrued)
 
@@ -278,9 +278,10 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     # [reference, captured 2026-12-01] the reference editor warns verbatim
     # and ACCEPTS the save; no payoff date is stored, the summary
     # degenerates to Time Remaining "-1 months" with zeroed figures, and
-    # the comparison lines vanish. The warning's figure here is $48.51:
-    # the exact interest (9700 @ 6% after this month's $300 payment,
-    # $48.50) rounded up to the cent plus one cent, and the trigger is
+    # the comparison lines vanish. The warning's figure here is $48.76:
+    # the exact interest (9750 @ 6% after this month's $300 payment and its
+    # held-back $50 interest, $48.75) rounded up to the cent plus one cent
+    # ($48.76, the same figure the capture showed), and the trigger is
     # equality-inclusive at the exact interest; the capture's $48.76 at
     # 9750 @ 6% follows the same rule, settling the earlier one-cent
     # deviation note. This reverses
@@ -293,7 +294,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
 
     get @target_path
     assert_select "[data-debt-target-target=warning]:not([hidden])",
-      text: "The 6% interest rate on your loan will increase your debt by $48.51 per month. Paying less than this amount means your loan will never be fully paid."
+      text: "The 6% interest rate on your loan will increase your debt by $48.76 per month. Paying less than this amount means your loan will never be fully paid."
     assert_select "[data-debt-target-target=summaryTime]", text: "-1 months"
     assert_select "[data-debt-target-target=summaryRemaining]", text: "$0.00"
     assert_select "[data-debt-target-target=summaryPrincipal]", text: "$0.00"
@@ -322,7 +323,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     # equality-inclusive at the exact unrounded interest.
     # Back-date the opening row so the loan predates the month, like the
     # reference loan.
-    @loan.transactions.where("amount < 0").update_all(date: Date.current.prev_month)
+    @loan.transactions.where(opening_balance: true).update_all(date: Date.current.prev_month)
     patch @target_path, params: { target: { amount: "40" } }
     get "#{@base}/accounts/#{@loan.public_id}/transactions"
     assert_response :success
