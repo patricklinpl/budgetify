@@ -5,7 +5,7 @@ module Users
     layout "app_shell"
 
     before_action :set_budget
-    before_action :set_account, only: %i[edit update destroy close reopen adjust loan_activity loan_payment]
+    before_action :set_account, only: %i[edit update destroy close reopen dismiss_banner adjust loan_activity loan_payment]
 
     BALANCE_PATTERN = /\A-?\d{1,12}(\.\d{1,3})?\z/
 
@@ -126,6 +126,17 @@ module Users
     def reopen
       @account.reopen!
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account reopened at zero."
+    end
+
+    # #66 LOAN-08 [reference, captured 2026-12-02]: the X on the celebration
+    # and pairing banners dismisses them for good; they stay gone after a
+    # reload and a re-open. Loans only; any other banner name is ignored.
+    BANNER_COLUMNS = { "celebration" => :celebration_dismissed_at, "pair" => :pair_banner_dismissed_at }.freeze
+
+    def dismiss_banner
+      column = BANNER_COLUMNS[params[:banner].to_s]
+      @account.update!(column => Time.current) if column && @account.loan?
+      redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
     end
 
     # Manual Balance Adjustment (TRACK-01): tracking accounts, and loans
