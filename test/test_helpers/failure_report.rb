@@ -1,5 +1,6 @@
 require "json"
 require "fileutils"
+require "timeout"
 
 # Failure report for system tests. Observation only.
 #
@@ -143,6 +144,8 @@ module FailureReport
     window = browser.execute_cdp("Browser.getWindowForTarget")
     bounds = window["bounds"] || browser.execute_cdp("Browser.getWindowBounds", windowId: window["windowId"])["bounds"]
     { targets: targets, window: bounds, handles: browser.window_handles.size }
+  rescue Timeout::Error
+    { error: "timeout" }
   rescue StandardError => e
     { error: e.class.name }
   end
@@ -164,7 +167,12 @@ module FailureReport
     return unless input_state? && @browser
 
     entry = { input: kind, at_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - @started) * 1000).round }
-    entry[:state] = browser_state(@browser)
+    # Bounded: a wedged browser must not stall the test thread here.
+    entry[:state] = begin
+      Timeout.timeout(2) { browser_state(@browser) }
+    rescue Timeout::Error
+      { error: "timeout" }
+    end
     inputs << entry
     inputs.shift while inputs.size > INPUT_RING
   rescue StandardError
@@ -249,7 +257,11 @@ module FailureReport
         return JSON.stringify({ outcome: (grew || seen) ? "delivered" : "undelivered" });
       })()
     JS
-    JSON.parse(browser.execute_script(script))["outcome"].to_s
+    result = browser.execute_script(script)
+    return result["outcome"].to_s if result.is_a?(Hash)
+    return "no-result" if result.nil?
+
+    JSON.parse(result.to_s)["outcome"].to_s
   rescue StandardError => e
     "unavailable:#{e.class.name}"
   end
@@ -268,6 +280,16 @@ module FailureReport
     counts
   rescue SystemCallError
     {}
+  end
+
+  # The chromedriver session id, however the driver exposes it.
+  def session_id(browser)
+    return browser.session_id if browser.respond_to?(:session_id)
+
+    bridge = browser.respond_to?(:bridge) ? browser.bridge : browser.instance_variable_get(:@bridge)
+    bridge&.session_id
+  rescue StandardError
+    nil
   end
 
   # One printable FAILURE_INPUT_CDP line from input_cdp_counts.
