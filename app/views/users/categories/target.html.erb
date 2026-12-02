@@ -47,7 +47,9 @@
             debt_target_minimum_value: debt_setup[:minimum],
             debt_target_escrow_value: debt_setup[:escrow],
             debt_target_first_month_value: debt_setup[:first_payment_month].iso8601,
-            debt_target_payoff_month_value: debt_setup[:payoff_month].strftime("%Y-%m")
+            debt_target_payoff_month_value: debt_setup[:payoff_month].strftime("%Y-%m"),
+            debt_target_warning_figure_value: debt_setup[:monthly_interest],
+            debt_target_exact_interest_value: debt_setup[:exact_interest]
           } : {}) do %>
       <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
         <label class="field__label" for="target_amount"><%= @category.loan_paired? ? "Monthly Payment" : "Set aside every month" %></label>
@@ -56,12 +58,14 @@
         <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
       </div>
       <% if debt_setup %>
-        <%# [reference, captured 2026-12-01] a payment below the monthly
-            interest shows the warning verbatim, with the rate and the
-            estimate interpolated ("The 6% interest rate ... increase your
-            debt by $48.76 per month. ..."). Our estimate formula yields
-            $48.75 at 9750 @ 6% where the capture showed $48.76, a one-cent
-            deviation pending the next capture session [engineering]. %>
+        <%# [reference, captured 2026-12-01] a payment at or below the
+            exact monthly interest shows the warning verbatim, with the rate
+            and the figure interpolated ("The 6% interest rate ... increase
+            your debt by $48.76 per month. ..."). The figure is the exact
+            interest rounded up to the cent plus one cent ($48.76 at 9750 @
+            6%, $56.89 at 9750 @ 7%) and the trigger is equality-inclusive
+            at exact arithmetic; this settles the earlier one-cent
+            deviation note. %>
         <p class="plan-settings__warning" role="alert" data-debt-target-target="warning"<%= " hidden" unless debt_setup[:never_pays] %>>The <%= number_to_percentage(debt_setup[:rate], precision: 2, strip_insignificant_zeros: true) %> interest rate on your loan will increase your debt by <%= shell_money(debt_setup[:monthly_interest]) %> per month. Paying less than this amount means your loan will never be fully paid.</p>
         <div class="field">
           <span class="field__label" id="target_payoff_label">Payoff Date</span>
@@ -101,9 +105,12 @@
         </section>
         <%# [reference] header comparison against the minimum: "Paying
             +$100.00 extra every month / $243.34 Interest Savings / 9
-            months Time Savings" (400 vs 300 at 9750 @ 6%). [engineering]
-            the at-minimum and below-minimum wordings mirror the payoff
-            simulator (unobserved here). %>
+            months Time Savings" (400 vs 300 at 9750 @ 6%). [reference,
+            captured 2026-12-01] below the minimum: "Paying -$243.11 less
+            than minimum every month / $69,761.28 Additional Interest / 115
+            years Additional Time" plus the fees note. [engineering] the
+            at-minimum wording mirrors the payoff simulator (unobserved
+            here). %>
         <% if debt_setup[:amount] == debt_setup[:minimum] %>
           <% heading = "Paying the minimum every month"; i_figure = debt_setup[:neutral].interest_accrued; i_label = "Interest Remaining"
              t_figure = LoanPayoff.time_span(debt_setup[:neutral].payments_remaining); t_label = "Time Remaining" %>
@@ -111,13 +118,16 @@
           <% heading = "Paying +#{shell_money(debt_setup[:amount] - debt_setup[:minimum])} extra every month"; i_figure = debt_setup[:savings][:interest]; i_label = "Interest Savings"
              t_figure = LoanPayoff.time_span(debt_setup[:savings][:months]); t_label = "Time Savings" %>
         <% else %>
-          <% heading = "Paying #{shell_money(debt_setup[:minimum] - debt_setup[:amount])} less than the minimum every month"; i_figure = debt_setup[:savings][:interest]; i_label = "Interest Savings"
-             t_figure = LoanPayoff.time_span(debt_setup[:savings][:months]); t_label = "Time Savings" %>
+          <% heading = "Paying -#{shell_money(debt_setup[:minimum] - debt_setup[:amount])} less than minimum every month"; i_figure = LoanPayoff.cent(debt_setup[:plan].interest_accrued) - LoanPayoff.cent(debt_setup[:neutral].interest_accrued); i_label = "Additional Interest"
+             t_figure = LoanPayoff.time_span(debt_setup[:plan].payments_remaining - debt_setup[:neutral].payments_remaining); t_label = "Additional Time" %>
         <% end %>
         <section class="plan-settings__section" aria-label="Compared with the minimum" data-debt-target-target="comparisonBlock"<%= " hidden" if debt_setup[:never_pays] || debt_setup[:neutral].status != :paid_off %>>
           <p><strong data-debt-target-target="comparisonHeading"><%= heading %></strong></p>
           <p><strong data-debt-target-target="interestFigure"><%= shell_money(i_figure) %></strong> <span data-debt-target-target="interestLabel"><%= i_label %></span></p>
           <p><strong data-debt-target-target="timeFigure"><%= t_figure %></strong> <span data-debt-target-target="timeLabel"><%= t_label %></span></p>
+          <%# [reference, captured 2026-12-01] the fees note shows only
+              below the minimum. %>
+          <p data-debt-target-target="feesNote"<%= " hidden" unless debt_setup[:amount] < debt_setup[:minimum] %>>Your lender may also charge fees, which would further increase your time and interest costs.</p>
         </section>
         <%# #66 LOAN-08 Slice D spec item 5: the payoff simulator is one
             click away. [engineering] the link's placement and label come
