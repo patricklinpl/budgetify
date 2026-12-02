@@ -56,7 +56,8 @@
 
   <% closed_accounts = shell_closed_accounts(@budget) %>
   <% if closed_accounts.any? %>
-    <details class="app-shell-account-group" <%= "open" if @selected_account&.closed %>>
+    <%# YNAB's CLOSED section has a chevron, collapses on click and is expanded by default; no group total, plain name and balance [reference, captured 2026-12-02]. YNAB keeps the collapse across a reload; here it is not persisted (gap). %>
+    <details class="app-shell-account-group app-shell-account-group--closed" open>
       <summary class="app-shell-account-group-header">
         <span class="app-shell-account-group-name">CLOSED</span>
       </summary>
@@ -67,7 +68,8 @@
             <%= link_to users_budget_path(@budget.public_id, account: account.public_id),
                         class: "app-shell-account#{' app-shell-account--selected' if selected}",
                         aria: { current: (selected ? "page" : nil) } do %>
-              <span class="app-shell-account-name"><%= account.name %> (closed)</span>
+              <span class="app-shell-account-name"><%= account.name %></span>
+              <span class="<%= shell_money_class(account.balance) %>"><%= shell_money(account.balance) %></span>
             <% end %>
           </li>
         <% end %>
