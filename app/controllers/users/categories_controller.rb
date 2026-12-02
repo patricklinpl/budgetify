@@ -199,15 +199,14 @@ module Users
       end
 
       # True when the amount (net of escrow) never pays the paired loan
-      # off: below the first interest (:infinite) or exactly covering it
-      # (:constant, the balance never moves; unobserved in the reference,
-      # same family [engineering]).
+      # off: at or below the exact unrounded monthly interest [reference,
+      # captured 2026-12-01: equality never-pays, 48.75 at 9750 @ 6%].
       def debt_projection_never_pays?(category, amount)
         account = category.paired_loan_account
         return false unless account&.interest_rate && account&.minimum_payment
 
-        LoanPayoff.project(principal: [ -account.balance, 0 ].max, rate_percent: account.interest_rate,
-          payment: amount - account.escrow.to_i).status != :paid_off
+        LoanPayoff.warning_threshold?(principal: [ -account.balance, 0 ].max, rate_percent: account.interest_rate,
+          payment: amount - account.escrow.to_i)
       end
 
       def render_target_error(message, field: false)
