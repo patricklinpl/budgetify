@@ -175,7 +175,10 @@ class Account < ApplicationRecord
   # balance equals target without rewriting history.
   def adjust_balance!(target)
     raise Blocked, "Only tracking and loan accounts can have their balance adjusted here." unless tracking? || loan?
-    raise Blocked, "This account is closed. Reopen it before changing its balance." if closed?
+    # [reference, captured 2026-12-02] a closed loan still takes Update Balance:
+    # the adjustment posts and the loan stays closed. A closed tracking account
+    # was not captured, so it stays refused [engineering].
+    raise Blocked, "This account is closed. Reopen it before changing its balance." if closed? && !loan?
     delta = target - balance
     return nil if delta.zero?
 
