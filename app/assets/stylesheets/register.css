@@ -126,3 +126,11 @@
   line-height: 1;
   color: inherit;
 }
+
+/* #66 LOAN-08 loan page header line and buttons [reference, captured 2026-12-02]. */
+.loan-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) 0; }
+.loan-header__meta { display: flex; gap: var(--space-3, 0.75rem); margin: 0; font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.loan-header__updated { display: inline-flex; align-items: center; gap: 0.35rem; }
+.loan-header__lock { width: 0.8rem; height: 0.8rem; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='7' width='10' height='7' rx='1.5' fill='%239b9caa'/><path d='M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2' fill='none' stroke='%239b9caa' stroke-width='1.6'/></svg>") center / contain no-repeat; }
+.loan-header__actions { display: flex; gap: var(--space-2); }
+.loan-header__disabled { opacity: 0.5; cursor: not-allowed; }
