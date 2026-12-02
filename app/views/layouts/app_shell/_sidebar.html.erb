@@ -56,8 +56,8 @@
 
   <% closed_accounts = shell_closed_accounts(@budget) %>
   <% if closed_accounts.any? %>
-    <%# YNAB's CLOSED section has a chevron, collapses on click and is expanded by default; no group total, plain name and balance [reference, captured 2026-12-02]. YNAB keeps the collapse across a reload; here it is not persisted (gap). %>
-    <details class="app-shell-account-group app-shell-account-group--closed" open>
+    <%# YNAB's CLOSED section has a chevron, collapses on click and is expanded by default; no group total, plain name and balance [reference, captured 2026-12-02]. YNAB keeps the collapse across a reload; here it is kept per browser in localStorage [engineering]. %>
+    <details class="app-shell-account-group app-shell-account-group--closed" open data-controller="remember-open" data-remember-open-key-value="budgetify.closedSectionOpen">
       <summary class="app-shell-account-group-header">
         <span class="app-shell-account-group-name">CLOSED</span>
       </summary>
