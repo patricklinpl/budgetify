@@ -171,4 +171,5 @@ class FailureReportTest < ActiveSupport::TestCase
     end
     assert_equal "FAILURE_INPUT_CDP session=? none", FailureReport.input_cdp_line({})
   end
-    end
+end
+# End of FailureReport diagnostics tests.
