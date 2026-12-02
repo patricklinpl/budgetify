@@ -166,4 +166,6 @@ module InputDeliveryDetector
       -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
     end
   end
-      end
+end
+
+# Guard comment: keeps the web editor from re-indenting the final line on bulk fill.
