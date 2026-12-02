@@ -4,8 +4,8 @@ require "application_system_test_case"
 # interaction only. [reference] oracle values observed in YNAB's own
 # simulator (audit 2026-11-23): at 300 Dec 2029 / 37 payments / interest
 # $966.62 / total $10,966.62; at 400 Feb 2029 / interest $709.20 / savings
-# $257.42 / 10 months saved; Reset All preserves the original minimum and
-# debt and nothing persists. Synthetic data; the date is frozen so the
+# $257.42 / 10 months saved; "Reset all changes" preserves the original
+# minimum and debt and nothing persists. Synthetic data; the date is frozen so the
 # payoff months are deterministic.
 class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
   setup do
@@ -25,7 +25,7 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
-  test "simulating a higher payment recomputes the projection and Reset All restores the defaults" do
+  test "simulating a higher payment recomputes the projection and Reset all changes restores the defaults" do
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
     page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
 
@@ -40,7 +40,7 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
       assert_text "37 months Time Remaining"
       assert_text "Remaining to Pay $10,966.62"
       assert_text "Principal $10,000.00"
-      assert_no_button "Reset All"
+      assert_no_button "Reset all changes"
     end
     save_screenshot("c2_simulator_default.png")
 
@@ -56,18 +56,18 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
       assert_text "Your original payoff date is Dec 2029"
       assert_text "Remaining to Pay $10,709.20"
       assert_text "Interest $709.20"
-      assert_button "Reset All"
+      assert_button "Reset all changes"
     end
     save_screenshot("c2_simulator_at_400.png")
 
-    click_button "Reset All"
+    click_button "Reset all changes"
     within "#loan-simulator" do
       assert_field "Monthly Payment", with: "$300.00"
       assert_text "Dec 2029"
       assert_text "Paying the minimum every month"
       assert_text "$966.62 Interest Remaining"
       assert_no_text "Your original payoff date"
-      assert_no_button "Reset All"
+      assert_no_button "Reset all changes"
     end
     save_screenshot("c2_simulator_reset.png")
 
@@ -82,5 +82,22 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
     assert_equal 300_000, @loan.minimum_payment
     assert_equal 6, @loan.interest_rate
     assert_equal 1, @loan.transactions.not_deleted.count
+  end
+  # [engineering] at a 0% rate the exact interest is 0: the never state
+  # still can't estimate a payoff date, but the "increase your debt by
+  # $0.01" note would be nonsense (the debt never grows), so it stays
+  # hidden.
+  test "at a zero rate the never state shows no debt-increase note [engineering]" do
+    @loan.update!(interest_rate: 0)
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+    within "#loan-simulator" do
+      fill_in "Monthly Payment", with: "0"
+      find("#simulator_payment").send_keys(:enter)
+      assert_text "We can't estimate a payoff date for this payment amount."
+      assert_no_text "increase your debt by"
+      assert_no_text "$0.01"
+    end
+    save_screenshot("z_zero_rate_never_state.png")
   end
 end

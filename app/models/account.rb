@@ -102,6 +102,18 @@ class Account < ApplicationRecord
   # never accepted by the loan activity dialog (LOAN_ACTIVITY keys only).
   LOAN_PAYMENT_SIDE_KINDS = %w[interest_estimated escrow].freeze
 
+  # #66 LOAN-08 escrow on subtype switch. [reference, captured 2026-12-01]
+  # saving a mortgage with an escrow amount adds one register line,
+  # "-$50.00 Escrow Held / Set aside by your lender", and the amount folds
+  # into the balance; saving 0.00 removes the line and restores the
+  # balance with no adjustment transaction. [engineering] the payee/memo
+  # split ("Escrow Held" / "Set aside by your lender"), the row's date
+  # (the save day) and the amount-change behavior (the line tracks the
+  # new amount) are unobserved.
+  ESCROW_HOLD_KIND = "escrow_hold".freeze
+  ESCROW_HOLD_PAYEE = "Escrow Held".freeze
+  ESCROW_HOLD_MEMO = "Set aside by your lender".freeze
+
   # A repeat of the same request_id returns the first row and writes nothing.
   def record_loan_payment!(from_account:, amount:, date:, memo: nil, request_id: nil, history: nil)
     raise Blocked, "Payments can only be recorded on a loan." unless loan?
@@ -174,6 +186,34 @@ class Account < ApplicationRecord
         amount: delta, cleared: "cleared", approved: true, memo: ADJUSTMENT_PAYEE_NAME)
       entry.apply_amounts!(+1)
       entry
+    end
+  end
+
+  # Keeps the one escrow hold line in step with the stored escrow amount:
+  # create when an amount appears, retarget when it changes, remove when
+  # it goes to zero or the subtype leaves mortgage (removal restores the
+  # balance by deleting the line, never by posting a reversal).
+  def sync_escrow_hold!(new_amount)
+    row = transactions.not_deleted.find_by(loan_kind: ESCROW_HOLD_KIND)
+    amount = new_amount.to_i
+    transaction do
+      if amount <= 0
+        next unless row
+        row.apply_amounts!(-1)
+        row.update!(deleted: true)
+      elsif row
+        next if row.amount == -amount
+        row.apply_amounts!(-1)
+        row.update!(amount: -amount)
+        row.apply_amounts!(+1)
+      else
+        payee = budget.payees.not_deleted.where("LOWER(name) = ?", ESCROW_HOLD_PAYEE.downcase).first ||
+          budget.payees.create!(name: ESCROW_HOLD_PAYEE)
+        entry = budget.transactions.create!(account: self, payee: payee, date: Date.current,
+          amount: -amount, cleared: "cleared", approved: true,
+          memo: ESCROW_HOLD_MEMO, loan_kind: ESCROW_HOLD_KIND)
+        entry.apply_amounts!(+1)
+      end
     end
   end
 

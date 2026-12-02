@@ -2,8 +2,8 @@ import { Controller } from "@hotwired/stimulus"
 
 // Loan payoff simulator (#66 LOAN-02): recomputes the projection in-page
 // when the Monthly Payment or one-time extra changes (Enter or leaving the
-// field), shows Reset All once anything differs from the defaults, and
-// never persists anything.
+// field), shows "Reset all changes" [reference, captured 2026-12-01] once
+// anything differs from the defaults, and never persists anything.
 // [reference, 2026-11-30] the math is YNAB's closed-form fractional-count
 // formula, identical to LoanPayoff on the server and verified against the
 // live simulator and audit oracle points:
@@ -118,11 +118,19 @@ export default class extends Controller {
       // "$".
       this.payableBlockTarget.hidden = true
       this.noPayoffTarget.hidden = false
-      const figure = Math.ceil(exactInterest / 10) * 10 + 10
-      this.neverNoteTarget.textContent =
-        `The ${this.rateValue}% interest rate on your loan will increase your debt by ` +
-        `${this.money(figure)} per month. Paying less than this amount means your loan will never be fully paid.`
-      this.neverNoteTarget.hidden = false
+      // [engineering] at a 0% rate the exact interest is 0 and the note
+      // would read "increase your debt by $0.01"; the debt never grows at
+      // 0%, so the note stays hidden (the "can't estimate" line still
+      // shows).
+      if (exactInterest > 0) {
+        const figure = Math.ceil(exactInterest / 10) * 10 + 10
+        this.neverNoteTarget.textContent =
+          `The ${this.rateValue}% interest rate on your loan will increase your debt by ` +
+          `${this.money(figure)} per month. Paying less than this amount means your loan will never be fully paid.`
+        this.neverNoteTarget.hidden = false
+      } else {
+        this.neverNoteTarget.hidden = true
+      }
       if (this.hasPaymentHintTarget) {
         this.paymentHintTarget.textContent = `${this.money(payment)} is less than your estimated monthly interest.`
       }

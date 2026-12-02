@@ -50,8 +50,14 @@ class LoanSubtypesTest < ActionDispatch::IntegrationTest
       assert_select "select#account_type option[value=#{value}][selected]"
       assert_select "#account_rate"
       assert_select "#account_payment"
-      # [reference, captured 2026-12-01] escrow is a mortgage-only question.
-      assert_select "#account_escrow", { count: 0 }, value
+      # [reference, captured 2026-12-01] escrow is a mortgage-only question:
+      # the field sits in the DOM so an in-dialog switch to Mortgage can
+      # reveal it, but stays hidden and disabled for every other subtype.
+      if value == "mortgage"
+        assert_select "#account_escrow:not([disabled])", { count: 1 }, value
+      else
+        assert_select "div[data-escrow-gate-target=escrow][hidden] #account_escrow[disabled]", { count: 1 }, value
+      end
     end
   end
 
