@@ -138,6 +138,14 @@ class FailureReportTest < ActiveSupport::TestCase
     assert_equal "unavailable:TypeError", FailureReport.canary(broken_browser)
   end
 
+  test "[engineering] canary script returns a value for the driver's function body" do
+    recorder = Object.new
+    def recorder.scripts = @scripts ||= []
+    def recorder.execute_script(script) = (scripts << script && { "outcome" => "delivered" })
+    assert_equal "delivered", FailureReport.canary(recorder)
+    assert_match(/\A\s*return \(\(\)/, recorder.scripts.first)
+  end
+
   test "[engineering] session_id reads the driver however it exposes it" do
     direct = Object.new
     def direct.session_id = "abc123"

@@ -246,8 +246,10 @@ module FailureReport
   # "delivered" means the listeners still fire, so a lost trusted input died
   # below the DOM; "undelivered" means the listener path itself is broken.
   def canary(browser)
+    # The driver wraps the script as a function body, so it needs an explicit
+    # return; without one the result is undefined and the probe never runs.
     script = <<~JS
-      (() => {
+      return (() => {
         if (!window.__inputLog) return JSON.stringify({ outcome: "no-capture" });
         const before = window.__inputLog.length;
         const target = document.activeElement || document.documentElement;
