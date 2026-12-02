@@ -128,7 +128,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     patch @target_path, params: { target: { amount: "400", due_day: "15" } }
     follow_redirect!
     @cat.reload
-    skip "due day not saved by this editor" unless @cat.goal_day == 15
+    flunk "due day not saved by this editor (goal_day=#{@cat.goal_day.inspect})" unless @cat.goal_day == 15
 
     get @base
     row = css_select("tr.data-table__row").find { |r| r.at_css(".budget-grid__label")&.text&.strip == "Car Cat" }
@@ -278,10 +278,12 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     # [reference, captured 2026-12-01] the reference editor warns verbatim
     # and ACCEPTS the save; no payoff date is stored, the summary
     # degenerates to Time Remaining "-1 months" with zeroed figures, and
-    # the comparison lines vanish. The warning's estimate here is $48.50
-    # (9700 @ 6% after this month's $300 payment); the capture's $48.76
-    # where our formula yields $48.75 at 9750 @ 6% is a one-cent deviation
-    # pending the next capture session [engineering]. This reverses
+    # the comparison lines vanish. The warning's figure here is $48.51:
+    # the exact interest (9700 @ 6% after this month's $300 payment,
+    # $48.50) rounded up to the cent plus one cent, and the trigger is
+    # equality-inclusive at the exact interest; the capture's $48.76 at
+    # 9750 @ 6% follows the same rule, settling the earlier one-cent
+    # deviation note. This reverses
     # Slice D's deliberate refusal (#266) on capture evidence.
     patch @target_path, params: { target: { amount: "40" } }
     assert_redirected_to @target_path
@@ -291,7 +293,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
 
     get @target_path
     assert_select "[data-debt-target-target=warning]:not([hidden])",
-      text: "The 6% interest rate on your loan will increase your debt by $48.50 per month. Paying less than this amount means your loan will never be fully paid."
+      text: "The 6% interest rate on your loan will increase your debt by $48.51 per month. Paying less than this amount means your loan will never be fully paid."
     assert_select "[data-debt-target-target=summaryTime]", text: "-1 months"
     assert_select "[data-debt-target-target=summaryRemaining]", text: "$0.00"
     assert_select "[data-debt-target-target=summaryPrincipal]", text: "$0.00"
@@ -314,8 +316,10 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
 
   test "the register warns while the paired target is below the estimated interest [reference]" do
     # [reference, captured 2026-12-01] the account page carries the warning
-    # verbatim. The estimate is the month-start balance x rate/12
-    # ($50.00 at 10,000 @ 6% here; $48.75/$48.76 deviation pending capture).
+    # verbatim. The figure is the exact month-start interest (10,000 @ 6%,
+    # $50.00) rounded up to the cent plus one cent, $50.01 - this settles
+    # the earlier $48.75/$48.76 deviation note - and the trigger is
+    # equality-inclusive at the exact unrounded interest.
     # Back-date the opening row so the loan predates the month, like the
     # reference loan.
     @loan.transactions.where("amount < 0").update_all(date: Date.current.prev_month)
@@ -323,7 +327,14 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     get "#{@base}/accounts/#{@loan.public_id}/transactions"
     assert_response :success
     assert_select "p.plan-settings__warning",
-      text: "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.00, or to the account minimum of $300.00"
+      text: "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.01, or to the account minimum of $300.00"
+
+    # [reference, captured 2026-12-01] equality warns: a target of exactly
+    # the exact interest still never pays off.
+    patch @target_path, params: { target: { amount: "50" } }
+    get "#{@base}/accounts/#{@loan.public_id}/transactions"
+    assert_select "p.plan-settings__warning",
+      text: "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least $50.01, or to the account minimum of $300.00"
 
     patch @target_path, params: { target: { amount: "400" } }
     get "#{@base}/accounts/#{@loan.public_id}/transactions"
