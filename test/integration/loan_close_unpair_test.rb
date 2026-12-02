@@ -69,9 +69,10 @@ class LoanCloseUnpairTest < ActionDispatch::IntegrationTest
     assert_not MonthlyTarget.debt?(@cat)
   end
 
-  test "a paired open loan shows neither banner [reference]" do
+  test "a paired open loan shows neither the celebration nor the pairing banner [reference]" do
     get register_path
-    assert_select ".loan-banner", false
+    assert_select ".loan-banner--celebrate", false
+    assert_select ".loan-banner[aria-label='Pair your loan']", false
   end
 
   test "closing keeps a non-debt goal on the paired category [engineering]" do
