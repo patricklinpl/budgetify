@@ -299,10 +299,14 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
     state_at_failure = FailureReport.browser_state(page.driver.browser)
     warn FailureReport.failure_lines(capture, state_at_failure, FailureReport.keys).join("\n")
+    canary = FailureReport.canary(page.driver.browser)
+    warn "FAILURE_CANARY test=#{self.class}##{name} outcome=#{canary}"
+    cdp_counts = FailureReport.input_cdp_counts(ChromedriverTimeline.enabled? ? ChromedriverTimeline.current_path : nil)
+    warn FailureReport.input_cdp_line(cdp_counts, session: FailureReport.session_id(page.driver.browser))
     path = FailureReport.write(@test_position, "#{self.class}##{name}", {
       summary: summary, browser_state_at_failure: state_at_failure,
       window_trace: @window_trace, input_capture: capture, recent_inputs: FailureReport.inputs,
-      driver_tail: driver_tail
+      driver_tail: driver_tail, canary_at_failure: canary, input_cdp_counts: cdp_counts
     })
     warn "FAILURE_SUMMARY record=#{path}" if path
   rescue StandardError => e
