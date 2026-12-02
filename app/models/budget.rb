@@ -62,6 +62,9 @@ class Budget < ApplicationRecord
     Date.current.beginning_of_month
   end
 
+  # #66 LOAN-08 [reference-inferred]: true until the simulator banner is dismissed anywhere in this plan.
+  def simulator_banner? = simulator_banner_dismissed_at.nil?
+
   private
     def assign_public_id
       self.public_id ||= SecureRandom.uuid
@@ -80,4 +83,4 @@ class Budget < ApplicationRecord
       group = category_groups.create!(name: INTERNAL_GROUP_NAME, internal: true, hidden: true)
       group.categories.create!(budget: self, name: INFLOW_CATEGORY_NAME, internal: true, hidden: true)
     end
-end
+  end
