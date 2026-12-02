@@ -237,8 +237,9 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     account.close!
     get "#{@base}?account=#{account.public_id}"
     assert_response :ok
-    assert_select ".app-shell-sidebar details.app-shell-account-group[open] a.app-shell-account--selected[aria-current=page]", /Old Asset \(closed\)/
-    assert_select ".app-shell-phone-accounts a.app-shell-phone-accounts__link", /Old Asset \(closed\)/
+    # YNAB: plain name plus $0.00 under an always-open CLOSED section, no "(closed)" suffix [reference, 2026-12-02].
+    assert_select ".app-shell-sidebar .app-shell-account-group--closed a.app-shell-account--selected[aria-current=page]", /Old Asset\s*\$0\.00/
+    assert_select ".app-shell-phone-accounts a.app-shell-phone-accounts__link", /Old Asset\s*\$0\.00/
     assert_select ".app-shell-sidebar .app-shell-account-group-name", text: "CLOSED"
     assert_select ".app-shell-phone-accounts__group", text: "CLOSED"
   end
