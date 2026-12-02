@@ -1,0 +1,45 @@
+<% content_for :title, "Edit Balance Adjustment" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @account.name %></p>
+    <h1 class="app-shell-page-title">Edit Balance Adjustment</h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <%# [reference, captured 2026-12-02] the dialog's explainer text, with
+      "Budgetify" substituted for "YNAB" [engineering]. %>
+  <p>Budgetify made this adjustment during a balance update. After editing, make sure you update your balance again to make sure your account balance in Budgetify still matches your financial institution.</p>
+
+  <% if @errors.any? %>
+    <div class="form-errors" role="alert">
+      <p>The adjustment was not changed.</p>
+      <ul><% @errors.each do |error| %><li><%= error %></li><% end %></ul>
+    </div>
+  <% end %>
+
+  <%= form_with url: users_budget_account_balance_adjustment_path(@budget.public_id, @account.public_id, @adjustment.public_id), method: :patch, scope: :adjustment, class: "plan-settings__form" do %>
+    <div class="field">
+      <label class="field__label" for="adjustment_date">Date</label>
+      <input class="field__input" id="adjustment_date" name="adjustment[date]" type="date" value="<%= @form[:date] %>" required>
+    </div>
+    <div class="field">
+      <label class="field__label" for="adjustment_amount">Balance Adjustment Amount</label>
+      <input class="field__input field__input--money" id="adjustment_amount" name="adjustment[amount]" inputmode="decimal" value="<%= @form[:amount] %>" required>
+    </div>
+    <div class="field">
+      <label class="field__label" for="adjustment_memo">Memo</label>
+      <input class="field__input" id="adjustment_memo" name="adjustment[memo]" value="<%= @form[:memo] %>" maxlength="200">
+    </div>
+    <div class="plan-settings__actions">
+      <button type="submit" class="btn btn--primary">Save</button>
+      <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
+    </div>
+  <% end %>
+
+  <section class="plan-settings__fresh">
+    <%# [reference, captured 2026-12-02] Delete Adjustment is a red button
+        and removes the row; no confirmation step was recorded. %>
+    <%= button_to "Delete Adjustment", users_budget_account_balance_adjustment_path(@budget.public_id, @account.public_id, @adjustment.public_id), method: :delete, class: "btn btn--destructive" %>
+  </section>
+</section>
