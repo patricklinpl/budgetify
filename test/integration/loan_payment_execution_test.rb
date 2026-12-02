@@ -208,6 +208,23 @@ class LoanPaymentExecutionTest < ActionDispatch::IntegrationTest
     assert_equal(-20_000, home.transactions.not_deleted.find_by!(loan_kind: "escrow").amount)
   end
 
+  # [reference, captured 2026-12-01 s6] Auto Loan $9,750.00 at 6%, switched to
+  # Mortgage with $50.00 escrow (balance folds to $9,800.00), then a $400.00
+  # payment on Dec 1 splits into estimated interest $49.00 (on the
+  # escrow-INCLUSIVE balance, not $48.75), escrow $50.00 and principal $301.00.
+  test "a payment on a switched escrow mortgage splits 49.00 interest, 50.00 escrow, 301.00 principal [reference]" do
+    @loan.update!(type: "mortgage", escrow: 50_000)
+    @loan.sync_escrow_hold!(50_000)
+    assert_equal(-9_800_000, @loan.reload.balance)
+
+    record("400")
+
+    @loan.reload
+    assert_equal(-9_499_000, @loan.balance)
+    assert_equal(-49_000, @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated").amount)
+    assert_equal(-50_000, @loan.transactions.not_deleted.find_by!(loan_kind: "escrow").amount)
+  end
+
   test "a recorded-interest month moves the full payment [reference]" do
     record_interest("48.75")
     assert_equal(-9_798_750, @loan.reload.balance)
