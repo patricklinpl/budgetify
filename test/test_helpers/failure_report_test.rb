@@ -102,4 +102,29 @@ class FailureReportTest < ActiveSupport::TestCase
       end
     end
   end
+  test "[engineering] input_cdp_counts pairs commands with responses and formats the line" do
+    Dir.mktmpdir do |tmp|
+      path = File.join(tmp, "driver.log")
+      File.write(path, <<~LOG)
+        [1796174612.651][DEBUG]: DevTools WebSocket Command: Input.dispatchKeyEvent (id=612) 06a211718256c7711a8059ad2cd30557 {}
+        [1796174612.652][DEBUG]: DevTools WebSocket Response: Input.dispatchKeyEvent (id=612) 06a211718256c7711a8059ad2cd30557 {}
+        [1796174612.653][DEBUG]: DevTools WebSocket Command: Input.dispatchMouseEvent (id=664) 06a211718256c7711a8059ad2cd30557 {}
+      LOG
+      counts = FailureReport.input_cdp_counts(path)
+      assert_equal 1, counts["Input.dispatchKeyEvent command"]
+      assert_equal 1, counts["Input.dispatchKeyEvent response"]
+      assert_equal 1, counts["Input.dispatchMouseEvent command"]
+      assert_equal 0, counts["Input.dispatchMouseEvent response"]
+      assert_equal "FAILURE_INPUT_CDP session=06a21171 key=1/1 mouse=1/0",
+                   FailureReport.input_cdp_line(counts, session: "06a211718256c7711a8059ad2cd30557")
+    end
+  end
+
+  test "[engineering] input_cdp_counts is empty without a log" do
+    Dir.mktmpdir do |tmp|
+      assert_empty FailureReport.input_cdp_counts(nil)
+      assert_empty FailureReport.input_cdp_counts(File.join(tmp, "missing.log"))
+    end
+    assert_equal "FAILURE_INPUT_CDP session=? none", FailureReport.input_cdp_line({})
+  end
 end
