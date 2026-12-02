@@ -302,7 +302,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     canary = FailureReport.canary(page.driver.browser)
     warn "FAILURE_CANARY test=#{self.class}##{name} outcome=#{canary}"
     cdp_counts = FailureReport.input_cdp_counts(ChromedriverTimeline.enabled? ? ChromedriverTimeline.current_path : nil)
-    warn FailureReport.input_cdp_line(cdp_counts, session: driver_session_id)
+    warn FailureReport.input_cdp_line(cdp_counts, session: FailureReport.session_id(page.driver.browser))
     path = FailureReport.write(@test_position, "#{self.class}##{name}", {
       summary: summary, browser_state_at_failure: state_at_failure,
       window_trace: @window_trace, input_capture: capture, recent_inputs: FailureReport.inputs,
@@ -321,13 +321,6 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     ChromedriverTimeline.tail(ChromedriverTimeline.current_path, from: @driver_log_mark)
   rescue StandardError
     []
-  end
-
-  # The chromedriver session id, for the FAILURE_INPUT_CDP line. Read only.
-  def driver_session_id
-    page.driver.browser.bridge.session_id
-  rescue StandardError
-    nil
   end
 
   # Passing tests, only with DIAG_PASS_CONTROL=1: one line with the counts of the
