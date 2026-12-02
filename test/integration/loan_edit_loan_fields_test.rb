@@ -33,12 +33,16 @@ class LoanEditLoanFieldsTest < ActionDispatch::IntegrationTest
     patch "#{@base}/accounts/#{@loan.public_id}", params: { account: { name: @loan.name, note: "", rate: "6", payment: "300" }.merge(fields) }
   end
 
-  test "the edit form prefills the loan fields; escrow is mortgage-only [reference]" do
+  # the escrow field now always renders so the dialog can reveal it without
+  # a reload [engineering]; hidden+disabled keeps it out of the page and the
+  # submission for non-mortgage types, matching YNAB's mortgage-only field
+  # [reference].
+  test "the edit form prefills the loan fields; the escrow field stays hidden for non-mortgage [reference]" do
     get @edit_path
     assert_response :success
     assert_select "input#account_rate[value=?]", "6"
     assert_select "input#account_payment[value=?]", "300.00"
-    assert_select "input#account_escrow", 0
+    assert_select "div[data-escrow-gate-target=escrow][hidden] input#account_escrow[disabled]", 1
 
     post "#{@base}/accounts", params: { account: { name: "Home", type: "mortgage", balance: "1000", rate: "5", payment: "100", escrow_choice: "yes", escrow: "20", pair: "none" } }
     mortgage = @plan.accounts.find_by!(name: "Home")
@@ -109,7 +113,9 @@ class LoanEditLoanFieldsTest < ActionDispatch::IntegrationTest
     MonthlyTarget.clear!(@cat)
     get @edit_path
     assert_response :success
-    assert_select "[data-loan-simulator-target=neverNote]:not([hidden])"
+    # the never state still applies, but at a 0% rate the exact interest is
+    # 0 so the "increase your debt by $0.01" note stays hidden [engineering]
+    assert_select "[data-loan-simulator-target=neverNote][hidden]"
   end
 
   test "invalid loan input re-renders with the error and keeps the values" do
