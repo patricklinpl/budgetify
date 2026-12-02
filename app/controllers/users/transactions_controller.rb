@@ -122,7 +122,11 @@ module Users
       end
 
       begin
-        Transaction.transaction { writer.update!(@transaction, attributes_for(@form).merge(unexposed_attributes), rebuild_subs: false) }
+        Transaction.transaction do
+          attrs = attributes_for(@form).merge(unexposed_attributes)
+          replacing, side_rows = revised_loan_side_rows(attrs)
+          writer.update!(@transaction, attrs, rebuild_subs: false, extra_rows: side_rows, replacing: replacing)
+        end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
         @field_errors = {}
@@ -137,7 +141,9 @@ module Users
         return render :confirm_delete, status: :unprocessable_entity
       end
 
-      Transaction.transaction { writer.destroy!(@transaction) }
+      # [reference, captured 2026-12-02] deleting a loan payment from the source
+      # register also removes its estimated-interest and escrow lines.
+      Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction deleted."
     end
@@ -216,6 +222,42 @@ module Users
         @amounts[:inflow].to_i - @amounts[:outflow].to_i != @transaction.amount.to_i
       end
 
+      # The loan a payment row transfers into, when the row is a loan payment.
+      def payment_loan(transaction)
+        loan = transaction.transfer_account
+        loan if loan&.loan? && transaction.account_id != loan.id
+      end
+
+      def loan_side_rows(transaction)
+        loan = payment_loan(transaction)
+        loan ? loan.loan_payment_side_rows_for(transaction).to_a : []
+      end
+
+      # [engineering] editing a loan payment from its source register re-derives
+      # the estimated-interest and escrow lines exactly as the loan's Edit Payment
+      # does (the values only move when the amount falls below interest plus
+      # escrow or the date moves months). Moving the payment off the loan drops them.
+      def revised_loan_side_rows(attrs)
+        loan = payment_loan(@transaction)
+        return [ [], [] ] unless loan
+
+        still_loan = attrs["transfer_account_id"].present? && attrs["transfer_account_id"] == loan.public_id
+        return [ loan_side_rows(@transaction), [] ] unless still_loan
+
+        loan.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"]))
+      end
+
+      # The other side of a reconciled transfer when it is reconciled too: the
+      # reference dialogs name it. [engineering] a reconciled transfer whose other
+      # side is not reconciled keeps the plain transaction wording (uncaptured).
+      def reconciled_counterpart
+        return unless @transaction&.cleared == "reconciled"
+
+        other = @transaction.transfer_transaction
+        other.account if other && !other.deleted? && other.cleared == "reconciled"
+      end
+      helper_method :reconciled_counterpart
+
       def stored_form = form_from_transaction(@transaction)
       helper_method :stored_form
 
@@ -272,7 +314,8 @@ module Users
             # The category is replaced, as in the reference: a card payment uses
             # the card's Credit Card Payments category, other transfers need none.
             attributes["transfer_account_id"] = target.public_id
-            attributes["category_id"] = nil
+            # [reference, captured 2026-12-01] a payment to a loan keeps the loan's paired category.
+            attributes["category_id"] = target.loan? ? target.paired_category&.public_id : nil
             attributes.delete("payee_name")
           end
           # Editing: an emptied payee or category clears it.
@@ -313,7 +356,9 @@ module Users
       # category (from either side) or "Category not needed".
       def transfer_category_label(target)
         card = [ target, @account ].find(&:credit?)
-        card ? "Credit Card Payments: #{card.name}" : "Category not needed"
+        return "Credit Card Payments: #{card.name}" if card
+        paired = target.loan? && @account.id != target.id ? target.paired_category : nil
+        paired ? "#{paired.category_group.name}: #{paired.name}" : "Category not needed"
       end
       helper_method :transfer_category_label
 
