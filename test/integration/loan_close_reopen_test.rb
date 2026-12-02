@@ -44,6 +44,28 @@ class LoanCloseReopenTest < ActionDispatch::IntegrationTest
     assert_equal rta_before, rta
   end
 
+  test "a closed loan still takes Update Balance and stays closed [reference]" do
+    post "#{@acct}/close"
+    assert @loan.reload.closed
+
+    get "#{@acct}/edit"
+    assert_select "input#adjustment_balance"
+
+    assert_difference -> { Transaction.count }, +1 do
+      post "#{@acct}/adjust", params: { adjustment: { balance: "500" } }
+    end
+    assert_equal(-500_000, @loan.reload.balance)
+    assert @loan.closed
+
+    get "#{@acct}/edit"
+    assert_select "input#adjustment_balance[value=?]", "$500.00"
+  end
+
+  test "the loan progress row carries a chevron [reference]" do
+    get "#{@acct}/transactions"
+    assert_select "summary.loan-progress__summary .loan-progress__chevron"
+  end
+
   test "closing a zero-balance loan writes nothing [reference]" do
     post "#{@acct}/adjust", params: { adjustment: { balance: "0" } }
     assert_equal 0, @loan.reload.balance
