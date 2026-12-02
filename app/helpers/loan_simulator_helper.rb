@@ -28,15 +28,21 @@ module LoanSimulatorHelper
 
     paired = account.paired_category
     target = paired && MonthlyTarget.debt?(paired) ? paired.goal_target.to_i : 0
+    principal = [ -account.balance, 0 ].max
     {
-      principal: [ -account.balance, 0 ].max,
+      principal: principal,
       rate: account.interest_rate,
       minimum: account.minimum_payment,
       escrow: account.escrow.to_i,
       target: target.positive? ? target : nil,
       payment: target.positive? ? target : account.minimum_payment,
       first_payment_month: loan_first_payment_month(account),
-      extra_month_label: Date.current.strftime("%b")
+      extra_month_label: Date.current.strftime("%b"),
+      # #66 LOAN-08: the never-state's exact interest and its display
+      # figure [reference, captured 2026-12-01] - exact decimal values for
+      # the page's threshold checks, never float-derived.
+      exact_interest: LoanPayoff.exact_month_interest(principal, account.interest_rate).to_f,
+      warning_figure: LoanPayoff.warning_figure(principal, account.interest_rate)
     }
   end
 
@@ -60,7 +66,11 @@ module LoanSimulatorHelper
     # date clears, the summary shows Time Remaining "-1 months" with
     # Remaining to Pay / Principal / Interest all $0.00, and the
     # extra/savings/time lines vanish.
-    never_pays = projected.status != :paid_off
+    # [reference, captured 2026-12-01] the warning and the degenerate
+    # summary trigger at or below the EXACT unrounded monthly interest
+    # (equality warns: 48.75 at 9750 @ 6%), not at the projection's
+    # float-derived boundary.
+    never_pays = LoanPayoff.warning_threshold?(principal: principal, rate_percent: account.interest_rate, payment: net)
     # [engineering] a payment that never pays off shows no date; fall back
     # to the first payment month so the picker has a value (unobserved).
     shown_month = category.goal_target_date ||
@@ -80,7 +90,12 @@ module LoanSimulatorHelper
       payoff_month: shown_month.beginning_of_month,
       due_day: category.goal_day,
       never_pays: never_pays,
-      monthly_interest: LoanPayoff.cent((principal * account.interest_rate.to_f / 100 / 12).round),
+      # [reference, captured 2026-12-01] the warning's figure is the exact
+      # interest rounded up to the cent plus one cent ($48.76 at 9750 @
+      # 6%, $56.89 at 9750 @ 7%) - this settles the earlier one-cent
+      # deviation note; exact_month_interest feeds the JS threshold check.
+      monthly_interest: LoanPayoff.warning_figure(principal, account.interest_rate),
+      exact_interest: LoanPayoff.exact_month_interest(principal, account.interest_rate).to_f,
       time_remaining: never_pays ? "-1 months" : LoanPayoff.editor_time_span(months_remaining),
       remaining_to_pay: never_pays ? 0 : projected.total_payment,
       summary_principal: never_pays ? 0 : principal,
@@ -92,23 +107,25 @@ module LoanSimulatorHelper
   end
 
   # [reference, captured 2026-12-01] a loan whose paired Debt Payment
-  # Target is below the estimated monthly interest carries a persistent
-  # warning on the account page: "We estimate the interest charges for
-  # this loan will be greater than your monthly target. Increase your
-  # target to at least $X, or to the account minimum of $Y". X is the
-  # month-start-balance interest estimate; the capture showed $48.76 where
-  # that formula yields $48.75 (9750 @ 6%), a one-cent deviation pending
-  # the next capture session [engineering]. The equality case is
-  # unobserved; only a strictly-greater estimate warns [engineering].
+  # Target is at or below the estimated monthly interest carries a
+  # persistent warning on the account page: "We estimate the interest
+  # charges for this loan will be greater than your monthly target.
+  # Increase your target to at least $X, or to the account minimum of $Y".
+  # X is the month-start-balance interest rounded up to the cent plus one
+  # cent ($48.76 at 9750 @ 6%, $56.89 at 9750 @ 7%; this settles the
+  # earlier one-cent deviation note), and the trigger is the exact
+  # unrounded interest, equality included, as in the target editor and
+  # the simulator.
   def loan_below_interest_warning(account, fmt)
     return nil unless account.loan? && !account.closed? && account.interest_rate && account.minimum_payment
 
     category = account.paired_category
     return nil unless category && MonthlyTarget.debt?(category)
 
-    estimate = account.estimated_month_interest(Date.current)
-    return nil unless estimate > category.goal_target.to_i
+    principal = account.month_start_balance(Date.current).abs
+    return nil unless LoanPayoff.warning_threshold?(principal: principal, rate_percent: account.interest_rate, payment: category.goal_target.to_i)
 
-    "We estimate the interest charges for this loan will be greater than your monthly target. "       "Increase your target to at least #{money_with_exact(fmt, estimate)}, "       "or to the account minimum of #{money_with_exact(fmt, account.minimum_payment)}"
+    figure = LoanPayoff.warning_figure(principal, account.interest_rate)
+    "We estimate the interest charges for this loan will be greater than your monthly target. "       "Increase your target to at least #{money_with_exact(fmt, figure)}, "       "or to the account minimum of #{money_with_exact(fmt, account.minimum_payment)}"
   end
 end
