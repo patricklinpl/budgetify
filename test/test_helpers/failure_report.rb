@@ -17,6 +17,10 @@ require "fileutils"
 #
 # For a passing test, DIAG_PASS_CONTROL=1 prints one INPUT_OK line (counts of the
 # captured keydown, input and click events), so a log shows the capture works.
+# For a failed test it also prints the failure-time canary (a synthetic keydown
+# through the DOM, to tell dead listeners from a lost trusted input) and the
+# Input.dispatch* command/response counts from the chromedriver verbose log
+# (a command without a response was never acknowledged by the browser).
 #
 # The test data is synthetic. Raw driver and Chrome logs in the artifact carry
 # URLs, element ids and field values of that synthetic data.
@@ -229,4 +233,52 @@ module FailureReport
 
     Selenium::WebDriver::Element.prepend(ElementHook)
   end
-end
+  # Failure-time canary (diagnostics only): dispatches one synthetic keydown
+  # through the DOM and reports whether the page capture listeners saw it.
+  # "delivered" means the listeners still fire, so a lost trusted input died
+  # below the DOM; "undelivered" means the listener path itself is broken.
+  def canary(browser)
+    script = <<~JS
+      (() => {
+        if (!window.__inputLog) return JSON.stringify({ outcome: "no-capture" });
+        const before = window.__inputLog.length;
+        const target = document.activeElement || document.documentElement;
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "F24", bubbles: true }));
+        const grew = window.__inputLog.length > before;
+        const seen = window.__inputLog.slice(before).some((e) => String(e).includes("F24"));
+        return JSON.stringify({ outcome: (grew || seen) ? "delivered" : "undelivered" });
+      })()
+    JS
+    JSON.parse(browser.execute_script(script))["outcome"].to_s
+  rescue StandardError => e
+    "unavailable:#{e.class.name}"
+  end
+
+  # Counts Input.dispatch* commands and responses in a chromedriver verbose
+  # log. A command without a response was never acknowledged by the browser.
+  def input_cdp_counts(log_path)
+    counts = Hash.new(0)
+    return counts if log_path.to_s.empty? || !File.file?(log_path)
+
+    File.foreach(log_path) do |line|
+      next unless line =~ /WebSocket (Command|Response): (Input\.dispatch\w+)/
+
+      counts["#{$2} #{$1.downcase}"] += 1
+    end
+    counts
+  rescue SystemCallError
+    {}
+  end
+
+  # One printable FAILURE_INPUT_CDP line from input_cdp_counts.
+  def input_cdp_line(counts, session: nil)
+    sid = session.to_s
+    sid = "?" if sid.empty?
+    kinds = counts.keys.map { |key| key.split(" ").first }.uniq.sort
+    parts = kinds.map do |kind|
+      short = kind.sub("Input.dispatch", "").sub("Event", "").downcase
+      "#{short}=#{counts["#{kind} command"]}/#{counts["#{kind} response"]}"
+    end
+    "FAILURE_INPUT_CDP session=#{sid[0, 8]} #{parts.empty? ? 'none' : parts.join(' ')}"
+  end
+  end
