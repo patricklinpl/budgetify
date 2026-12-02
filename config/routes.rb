@@ -69,6 +69,9 @@ Rails.application.routes.draw do
         # #66 LOAN-08: Edit Payment / Delete Payment for a recorded loan
         # payment (the mirror row on the loan register names the pair).
         resources :loan_payments, only: %i[edit update destroy], param: :public_id, controller: "loan_payments"
+        # #66 LOAN-08 item 8: Edit Balance Adjustment / Delete Adjustment
+        # for a row written by Account#adjust_balance!.
+        resources :balance_adjustments, only: %i[edit update destroy], param: :public_id, controller: "balance_adjustments"
         resource :reconciliation, only: %i[show create]
         resource :import_preview, only: :create, path: "import/preview"
         resource :import_confirm, only: :create, path: "import/confirm"
