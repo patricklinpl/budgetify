@@ -1,0 +1,22 @@
+<%# #66 LOAN-08 [reference, captured 2026-12-01/02]: a closed loan shows the
+    celebration banner, and a loan with no paired category shows the pairing
+    prompt (closing unpairs, so both appear after a close). [engineering]
+    the reference keeps the celebration after a re-open until dismissed;
+    dismissal state is not stored here, so it shows only while closed. %>
+<% if account.closed? %>
+  <aside class="loan-banner loan-banner--celebrate" aria-label="Loan paid off">
+    <div>
+      <p class="loan-banner__title">Another debt bites the dust.</p>
+      <p>This calls for confetti. We're loading the cannon.</p>
+    </div>
+  </aside>
+<% end %>
+<% unless account.paired_category %>
+  <aside class="loan-banner" aria-label="Pair your loan">
+    <div>
+      <p class="loan-banner__title">Pair your loan and get more out of your plan</p>
+      <p>Pairing your loan with a plan category helps you better keep track of your payments in your plan.</p>
+    </div>
+    <%= link_to "Get Started", edit_users_budget_account_path(@budget.public_id, account.public_id, anchor: "account_pair_category"), class: "shell-button shell-button--primary" %>
+  </aside>
+<% end %>
