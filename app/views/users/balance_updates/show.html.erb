@@ -1,0 +1,110 @@
+<% content_for :title, "Update Balance" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @account.name %></p>
+    <h1 class="app-shell-page-title">Update Balance</h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <% if @error %>
+    <div class="form-errors" role="alert"><ul><li><%= @error %></li></ul></div>
+  <% end %>
+
+  <% case @step %>
+  <% when 1 %>
+    <%# [reference, captured 2026-12-02] step 1 wording and No / Yes. %>
+    <section class="plan-settings__fresh">
+      <h2>Update Balance</h2>
+      <p>Is your current balance at your lender <strong><%= shell_money(@account.balance) %></strong>?</p>
+      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
+        <input type="hidden" name="step" value="1">
+        <div class="plan-settings__actions">
+          <button type="submit" class="btn btn--secondary" name="matches" value="no">No</button>
+          <button type="submit" class="btn btn--primary" name="matches" value="yes">Yes</button>
+        </div>
+      <% end %>
+      <p><%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "budget-back-link" %></p>
+    </section>
+
+  <% when 2 %>
+    <%# [reference] step 2: account row, then the lender balance field. %>
+    <section class="plan-settings__fresh">
+      <h2>Update Balance</h2>
+      <p><strong><%= @account.name %></strong><br>
+        Current balance in YNAB<br>
+        <%= shell_money(@account.balance) %></p>
+      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
+        <input type="hidden" name="step" value="2">
+        <div class="field">
+          <label class="field__label" for="balance">Current balance at your financial institution</label>
+          <input class="field__input field__input--money" id="balance" name="balance" inputmode="decimal" value="<%= @entered %>" required>
+        </div>
+        <div class="plan-settings__actions">
+          <button type="submit" class="btn btn--primary">Next</button>
+          <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
+        </div>
+      <% end %>
+    </section>
+
+  <% when 3 %>
+    <% difference = (BigDecimal(@entered) * 1000).to_i - @account.balance %>
+    <%# [reference] step 3: Difference (entered minus recorded, signed), the
+        check text, the prefilled rate, and the keep checkbox checked. %>
+    <section class="plan-settings__fresh">
+      <h2>Update Balance</h2>
+      <p class="loan-stat"><strong class="loan-stat__value"><%= shell_money(difference) %></strong><span class="loan-stat__label">Difference</span></p>
+      <p>The balance recorded in Budgetify doesn't match your account. First of all, let's make sure the information we have is correct.</p>
+      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
+        <input type="hidden" name="step" value="3">
+        <input type="hidden" name="balance" value="<%= @entered %>">
+        <div class="field">
+          <label class="field__label" for="rate">Interest rate</label>
+          <input class="field__input" id="rate" name="rate" inputmode="decimal" value="<%= @rate || ("%g" % @account.interest_rate.to_f) %>" required>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" name="keep" value="1" <%= "checked" if @keep.nil? || @keep %>> Keep this new interest rate going forward</label>
+        </div>
+        <div class="plan-settings__actions">
+          <button type="submit" class="btn btn--primary">Next</button>
+          <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
+        </div>
+      <% end %>
+    </section>
+
+  <% when 4 %>
+    <% difference = (BigDecimal(@entered) * 1000).to_i - @account.balance %>
+    <%# [reference] step 4: summary text and the Changes list. %>
+    <section class="plan-settings__fresh">
+      <h2>Update Balance</h2>
+      <p class="loan-stat"><strong class="loan-stat__value"><%= shell_money(difference) %></strong><span class="loan-stat__label">Difference</span></p>
+      <p>Since it looks like there is still a difference between your account balance in Budgetify and at your lender, we'll create a balance adjustment to get you back on track.</p>
+      <h3>Changes</h3>
+      <p>Balance Adjustment <strong><%= difference.negative? ? shell_money(difference) : "+#{shell_money(difference)}" %></strong></p>
+      <% if @keep && BigDecimal(@rate) != @account.interest_rate %>
+        <p>Your interest rate has been changed to <%= "%g" % BigDecimal(@rate).to_f %>% for <%= Date.current.strftime("%B") %> and going forward.</p>
+      <% end %>
+      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
+        <input type="hidden" name="step" value="4">
+        <input type="hidden" name="balance" value="<%= @entered %>">
+        <input type="hidden" name="rate" value="<%= @rate %>">
+        <input type="hidden" name="keep" value="<%= @keep ? "1" : "0" %>">
+        <div class="plan-settings__actions">
+          <button type="submit" class="btn btn--primary">Next</button>
+          <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
+        </div>
+      <% end %>
+    </section>
+
+  <% when 5 %>
+    <%# [reference] step 5: the success step for both the Yes and No paths. %>
+    <section class="plan-settings__fresh">
+      <h2>Update Balance</h2>
+      <p><strong>Your balance has been updated! Time for the reconciliation dance.</strong></p>
+      <p>Remember to update your balance before making a payment to get the most accurate information.</p>
+      <div class="plan-settings__actions">
+        <%= link_to "Done", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--primary" %>
+      </div>
+    </section>
+  <% end %>
+</section>
