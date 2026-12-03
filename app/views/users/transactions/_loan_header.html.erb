@@ -8,14 +8,14 @@
     "<subtype> | lock Updated <when>", beside pencil / Update Balance / Add
     Activity buttons. Add Activity is greyed on a closed loan. Update Balance
     on a closed loan is an UNCAPTURED GAP: shown as on an open loan. [engineering]
-    Update Balance and Add Activity link to the edit page's balance and
-    activity sections (no modal here). %>
+    Update Balance opens the multi-step wizard (#298); Add Activity links to
+    the edit page's activity section (no modal here). %>
 <% stats = loan_header_stats(account) %>
 <div class="loan-header" role="group" aria-label="Loan summary">
   <p class="loan-header__meta"><span class="loan-header__subtype"><%= loan_subtype_label(account) %></span>
     <span class="loan-header__updated"><span class="loan-header__lock" aria-hidden="true"></span><%= loan_updated_label(account) %></span></p>
   <div class="loan-header__actions">
-    <%= link_to "Update Balance", edit_users_budget_account_path(@budget.public_id, account.public_id, anchor: "adjustment_balance"), class: "shell-button" %>
+    <%= link_to "Update Balance", users_budget_account_balance_update_path(@budget.public_id, account.public_id), class: "shell-button" %>
     <% if account.closed? %>
       <span class="shell-button loan-header__disabled" aria-disabled="true">Add Activity</span>
     <% else %>

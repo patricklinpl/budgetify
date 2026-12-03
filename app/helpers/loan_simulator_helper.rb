@@ -179,7 +179,9 @@ module LoanSimulatorHelper
   end
 
   def loan_updated_label(account, today: Date.current)
-    last = account.transactions.not_deleted.where(memo: Account::ADJUSTMENT_PAYEE_NAME).maximum(:date)
+    last = account.transactions.not_deleted.joins(:payee).where("LOWER(payees.name) = ?", Account::ADJUSTMENT_PAYEE_NAME.downcase).maximum(:date)
+    checked = account.balance_checked_at&.to_date
+    last = [ last, checked ].compact.max
     return "Updated never" unless last
     days = (today - last).to_i
     return "Updated today" if days <= 0
