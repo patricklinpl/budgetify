@@ -173,7 +173,11 @@ class Account < ApplicationRecord
 
   # Records an auditable, category-less Manual Balance Adjustment so the
   # balance equals target without rewriting history.
-  def adjust_balance!(target)
+  # The memo on a wizard-posted adjustment [reference, captured 2026-12-02:
+  # "Entered automatically by YNAB", brand substituted].
+  WIZARD_ADJUSTMENT_MEMO = "Entered automatically by Budgetify".freeze
+
+  def adjust_balance!(target, memo: ADJUSTMENT_PAYEE_NAME)
     raise Blocked, "Only tracking and loan accounts can have their balance adjusted here." unless tracking? || loan?
     # [reference, captured 2026-12-02] a closed loan still takes Update Balance:
     # the adjustment posts and the loan stays closed. A closed tracking account
@@ -186,10 +190,17 @@ class Account < ApplicationRecord
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", ADJUSTMENT_PAYEE_NAME.downcase).first ||
         budget.payees.create!(name: ADJUSTMENT_PAYEE_NAME)
       entry = budget.transactions.create!(account: self, payee: payee, date: Date.current,
-        amount: delta, cleared: "cleared", approved: true, memo: ADJUSTMENT_PAYEE_NAME)
+        amount: delta, cleared: "cleared", approved: true, memo: memo)
       entry.apply_amounts!(+1)
       entry
     end
+  end
+
+  # #66 LOAN-08 (#298): the Update Balance wizard's Yes path writes no
+  # transaction but advances the account's "Updated" timestamp [reference,
+  # captured 2026-12-02].
+  def mark_balance_checked!
+    update!(balance_checked_at: Time.current)
   end
 
   # Keeps the one escrow hold line in step with the stored escrow amount:
