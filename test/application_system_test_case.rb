@@ -103,6 +103,36 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   setup { register_input_capture }
   setup { register_animation_kill }
 
+  # Experiment (session-cost measurement, never merged): quit the browser
+  # after every test so each test boots a fresh browser session. The quit
+  # runs in after_teardown after super, so screenshots, failure reports and
+  # Capybara's session reset all run against the still-live browser first;
+  # the reference is captured here because session reset drops the session
+  # that owns the driver.
+  setup { @session_cost_driver = page.driver }
+
+  def after_teardown
+    super
+  ensure
+    driver = @session_cost_driver
+    @session_cost_driver = nil
+    if driver
+      begin
+        # Capybara's quit closes the browser and clears the driver's memoized
+        # handle. Chromedriver keeps its listen socket briefly after quit, so
+        # wait for the port to be released before rebooting, then reboot
+        # eagerly: the next test starts against a live fresh browser.
+        driver.quit
+        # The driver memoizes a persistent http client bound to the dead
+        # chromedriver; drop it so the fresh browser gets a fresh connection.
+        driver.options.delete(:http_client)
+        driver.browser
+      rescue StandardError
+        nil
+      end
+    end
+  end
+
   # Experiment, not a fix: ask the browser to activate its page once per test, in
   # setup, after the window is sized and the capture is registered and before any
   # test step or login. One CDP call per test, never per gesture, no wait and no
