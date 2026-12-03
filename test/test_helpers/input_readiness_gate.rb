@@ -40,12 +40,25 @@ module InputReadinessGate
     })();
   JS
 
+  SETTLED_JS = <<~JS.freeze
+    return (function () {
+      if (!window.__inputLogInstalled) return "boot";
+      var d = window.__docId || "none";
+      if (document.readyState !== "complete") return "loading:" + d;
+      var life = window.__lifecycle || [];
+      for (var i = 0; i < life.length; i++) {
+        if (life[i].indexOf("turbo:load") >= 0 || life[i].indexOf("pageshow") >= 0) return "settled:" + d;
+      }
+      return "loading:" + d;
+    })();
+  JS
+
   DISPATCH = [
     { type: "rawKeyDown", windowsVirtualKeyCode: 16, key: "Shift", code: "ShiftLeft" },
     { type: "keyUp", windowsVirtualKeyCode: 16, key: "Shift", code: "ShiftLeft" }
   ].freeze
 
-  Session = Struct.new(:boot, :docs)
+  Session = Struct.new(:boot, :docs, :observed)
 
   # Wraps the native element's click and send_keys. The probe runs before the
   # command; a passed probe is never repeated for the same document.
@@ -73,7 +86,7 @@ module InputReadinessGate
     def arm(browser, clock: mono)
       return unless browser.respond_to?(:execute_cdp)
 
-      sessions[browser] ||= Session.new(clock.call, {})
+      sessions[browser] ||= Session.new(clock.call, {}, {})
     end
 
     def disarm
@@ -86,6 +99,8 @@ module InputReadinessGate
       return unless session
 
       age = clock.call - session.boot
+
+      observe_settle(browser, where: "pre-input", warner: warner)
 
       pre = begin
         JSON.parse(browser.execute_script(PRE_JS).to_s)
@@ -105,6 +120,61 @@ module InputReadinessGate
     def armed_browser
       entry = armed_session
       entry && entry[0]
+    end
+
+    # One-shot benign Shift probe on the current document; true when the
+    # document-start capture hears it within `timeout` seconds. Telemetry only.
+    def probe_once(browser, timeout: PROBE_TIMEOUT, clock: mono, sleeper: method(:sleep))
+      pre = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      return false unless pre["installed"]
+
+      started = clock.call
+      DISPATCH.each { |event| browser.execute_cdp("Input.dispatchKeyEvent", **event) }
+      loop do
+        return true if browser.execute_script(format(SEEN_JS, len: pre["len"].to_i)) == true
+
+        left = timeout - (clock.call - started)
+        return false unless left.positive?
+
+        sleeper.call([ PROBE_PAUSE, left ].min)
+      end
+    rescue StandardError
+      false
+    end
+
+    # True when the given document id is no longer the current document (or the
+    # page cannot be read at all).
+    def document_gone?(browser, doc_id)
+      cur = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      !cur["installed"] || cur["docId"] != doc_id
+    rescue StandardError
+      true
+    end
+
+    # Diagnostics only: records the current document's settle state (readyState
+    # plus capture-logged turbo:load or pageshow) once per document per contact
+    # point. Never blocks, never waits, never changes what the harness does.
+    # Wedged documents (the sign-in landing wedge) report "settled" here, which
+    # is exactly why this can only be telemetry, not a guard.
+    def observe_settle(browser, where:, warner: method(:warn))
+      session = sessions[browser]
+      return unless session
+
+      raw = begin
+        browser.execute_script(SETTLED_JS).to_s
+      rescue StandardError
+        "error"
+      end
+      verdict, doc_id = raw.split(":", 2)
+      return if verdict == "boot" || verdict == "error" || doc_id.nil?
+
+      key = "#{where}:#{doc_id}"
+      return if session.observed.key?(key)
+
+      session.observed[key] = true
+      warner.call("SETTLE where=#{where} state=#{verdict} doc=#{doc_id}")
+    rescue StandardError
+      nil
     end
 
     def session_age(clock: mono)

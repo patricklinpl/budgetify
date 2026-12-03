@@ -20,6 +20,7 @@ require_relative "input_readiness_gate"
 # is recorded with outcome=doc_changed and the check never raises.
 module InputDeliveryDetector
   DELIVERY_BUDGET = 0.2 # seconds to wait for the capture log to show the input
+  RECOVERY_PROBES = [ 1, 2, 5 ].freeze # benign Shift re-probes after a lost verdict; each delay follows the previous probe
   POLL_PAUSE = 0.02
   KEY_TYPES = %w[keydown].freeze
   CLICK_TYPES = %w[pointerdown mousedown click].freeze
@@ -116,6 +117,8 @@ module InputDeliveryDetector
       # evidence of loss, so it is telemetry only and never raises.
       return if outcome[:ok] || outcome[:doc_changed]
 
+      recovery_probes(browser, before, clock: clock, sleeper: sleeper, warner: warner)
+
       line = "INPUT_CHECK outcome=lost #{row.map { |k, v| "#{k}=#{v.inspect}" }.join(' ')} doc=#{before['docId']}"
       warner.call(line)
       raise InputReadinessGate::NotReady,
@@ -124,6 +127,26 @@ module InputDeliveryDetector
             "(input ##{state.index}, doc #{before['docId']}, " \
             "doc age #{outcome[:doc_age_s]}s, session age #{row[:session_age_s]}s, matched #{outcome[:matched]}). " \
             "Input was dropped below the DOM."
+    end
+
+    # Diagnostics only: after a lost verdict, re-probe the SAME document with
+    # a benign Shift at +1s, +3s and +8s (cumulative) and record whether the
+    # input path recovers on its own (CI evidence 2026-12-03: it does not).
+    # The lost verdict still raises afterwards; nothing is retried or re-sent.
+    def recovery_probes(browser, before, clock:, sleeper:, warner:)
+      cumulative = 0
+      RECOVERY_PROBES.each do |delay|
+        sleeper.call(delay)
+        cumulative += delay
+        if InputReadinessGate.document_gone?(browser, before["docId"])
+          warner.call("RECOVERY_PROBE delay_s=#{cumulative} outcome=doc_changed doc=#{before['docId']}")
+          break
+        end
+        heard = InputReadinessGate.probe_once(browser, timeout: 0.3, clock: clock, sleeper: sleeper)
+        warner.call("RECOVERY_PROBE delay_s=#{cumulative} outcome=#{heard ? 'heard' : 'not_heard'} doc=#{before['docId']}")
+      end
+    rescue StandardError => e
+      warner.call("RECOVERY_PROBE outcome=error detail=#{e.class}")
     end
 
     def snapshot(browser)

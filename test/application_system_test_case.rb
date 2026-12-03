@@ -24,6 +24,19 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     Minitest.after_run { ChromedriverTimeline.cleanup }
   end
 
+  # Diagnostics only: record the outgoing and freshly committed document's
+  # settle state around every visit. No waiting, no pacing, no behavior change
+  # (see InputReadinessGate.observe_settle).
+  def visit(*args, **kwargs)
+    if (b = InputReadinessGate.armed_browser)
+      InputReadinessGate.observe_settle(b, where: "pre-visit")
+    end
+    super
+    if (b = InputReadinessGate.armed_browser)
+      InputReadinessGate.observe_settle(b, where: "post-visit")
+    end
+  end
+
   def before_setup
     @driver_log_mark = ChromedriverTimeline.enabled? ? ChromedriverTimeline.mark : nil
     # Plain counter for the failure report (position of this test in the process).
