@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [ main ]
+    branches: [ main, experiment-session-cost-fresh ]
 
 # When a pull request gets a newer run, its older still-running run is
 # cancelled (one group per PR number; other PRs are separate groups). A
@@ -189,3 +189,5 @@ jobs:
           # 90 days is the longest GitHub keeps an artifact.
           retention-days: 30
           if-no-files-found: ignore
+
+# session-cost-fresh bump: 1
