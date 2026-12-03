@@ -56,7 +56,7 @@ module InputReadinessGate
     end
 
     def send_keys(*args)
-      InputReadinessGate.ensure_ready
+      InputReadinessGate.ensure_ready(element: self)
       super
     end
   end
@@ -81,7 +81,7 @@ module InputReadinessGate
     end
 
     # Probes when the current document has not passed a probe yet. No-op without an armed browser.
-    def ensure_ready(warner: method(:warn), clock: mono, sleeper: method(:sleep), recorder: nil)
+    def ensure_ready(element: nil, warner: method(:warn), clock: mono, sleeper: method(:sleep), recorder: nil)
       browser, session = armed_session
       return unless session
 
@@ -100,11 +100,43 @@ module InputReadinessGate
       return if pre["docId"] && session.docs[pre["docId"]]
 
       probe(browser, session, pre, age, warner: warner, clock: clock, sleeper: sleeper, recorder: recorder)
+      return unless element
+
+      editable_probe(browser, session, element, pre["docId"], age, warner: warner, clock: clock, sleeper: sleeper, recorder: recorder)
     end
 
     def armed_browser
       entry = armed_session
       entry && entry[0]
+    end
+
+    # One-shot benign Shift probe on the current document; true when the
+    # document-start capture hears it within `timeout` seconds. Telemetry only.
+    def probe_once(browser, timeout: PROBE_TIMEOUT, clock: mono, sleeper: method(:sleep))
+      pre = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      return false unless pre["installed"]
+
+      started = clock.call
+      DISPATCH.each { |event| browser.execute_cdp("Input.dispatchKeyEvent", **event) }
+      loop do
+        return true if browser.execute_script(format(SEEN_JS, len: pre["len"].to_i)) == true
+
+        left = timeout - (clock.call - started)
+        return false unless left.positive?
+
+        sleeper.call([ PROBE_PAUSE, left ].min)
+      end
+    rescue StandardError
+      false
+    end
+
+    # True when the given document id is no longer the current document (or the
+    # page cannot be read at all).
+    def document_gone?(browser, doc_id)
+      cur = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      !cur["installed"] || cur["docId"] != doc_id
+    rescue StandardError
+      true
     end
 
     def session_age(clock: mono)
@@ -114,7 +146,7 @@ module InputReadinessGate
 
     private
 
-    def probe(browser, session, pre, age, warner:, clock:, sleeper:, recorder:)
+    def probe(browser, session, pre, age, warner:, clock:, sleeper:, recorder:, path: "body")
       started = clock.call
       begin
         DISPATCH.each { |event| browser.execute_cdp("Input.dispatchKeyEvent", **event) }
@@ -135,12 +167,39 @@ module InputReadinessGate
       latency_ms = ((clock.call - started) * 1000).round
       doc_age_s = pre["docAgeMs"].to_f / 1000
       session.docs[pre["docId"]] = true if ok && pre["docId"]
-      line = "GATE_PROBE outcome=#{ok ? 'pass' : 'fail'} session_age_s=#{format('%.2f', age)} " \
+      line = "GATE_PROBE path=#{path} outcome=#{ok ? 'pass' : 'fail'} session_age_s=#{format('%.2f', age)} " \
              "doc_age_s=#{format('%.2f', doc_age_s)} latency_ms=#{latency_ms}"
       warner.call(line)
       (recorder || method(:record)).call(ok: ok, session_age_s: age.round(2),
-                                         doc_age_s: doc_age_s.round(2), latency_ms: latency_ms)
+                                         doc_age_s: doc_age_s.round(2), latency_ms: latency_ms, path: path)
       # Telemetry only: the post-input detector (InputDeliveryDetector) owns the raise.
+    end
+
+    # Diagnostic (experiment branches): when the impending input is send_keys
+    # on an editable element, focus it and run a second benign Shift probe
+    # through the editable path. A whole-document wedge (sub-case A) fails both
+    # probes; a dead editable/IME path with a live document (sub-case B) passes
+    # on body and fails here. Telemetry only.
+    def editable_probe(browser, session, element, doc_id, age, warner:, clock:, sleeper:, recorder:)
+      return unless editable?(element)
+
+      begin
+        browser.execute_script("arguments[0].focus();", element)
+        pre = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      rescue StandardError => e
+        warner.call("GATE_PROBE path=editable outcome=error detail=#{e.class}")
+        return
+      end
+      return unless pre["installed"] && pre["docId"] == doc_id
+
+      probe(browser, session, pre, age, warner: warner, clock: clock, sleeper: sleeper, recorder: recorder, path: "editable")
+    end
+
+    def editable?(element)
+      tag = element.tag_name.to_s.downcase
+      %w[input textarea].include?(tag) || element.attribute("contenteditable").to_s == "true"
+    rescue StandardError
+      false
     end
 
     def record(fields)
