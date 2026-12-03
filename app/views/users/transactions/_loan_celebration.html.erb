@@ -26,8 +26,8 @@
       <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "celebration"),
                     class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
     </aside>
-    <canvas class="celebrate-confetti" data-confetti-target="canvas" aria-hidden="true"></canvas>
     <dialog id="dlg-celebrate" class="dialog dialog--celebrate" aria-labelledby="dlg-celebrate-t" data-dialog-name="Celebrate" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <canvas class="celebrate-confetti" data-confetti-target="canvas" aria-hidden="true"></canvas>
       <div class="dialog__header">
         <h2 class="dialog__title" id="dlg-celebrate-t">Celebrate your Budgetify win!</h2>
         <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "celebration"),
