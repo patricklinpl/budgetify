@@ -32,7 +32,7 @@
     <section class="plan-settings__fresh">
       <h2>Update Balance</h2>
       <p><strong><%= @account.name %></strong><br>
-        Current balance in YNAB<br>
+        Current balance in Budgetify<br>
         <%= shell_money(@account.balance) %></p>
       <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
         <input type="hidden" name="step" value="2">
