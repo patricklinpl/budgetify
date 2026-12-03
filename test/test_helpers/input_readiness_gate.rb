@@ -20,6 +20,7 @@ require "time"
 module InputReadinessGate
   PROBE_TIMEOUT = 2.0   # how long one probe waits for the event to arrive
   PROBE_PAUSE = 0.02    # poll interval inside one probe
+  SETTLE_TIMEOUT = 2.0  # bounded wait for one fresh document to report settled
 
   class NotReady < StandardError; end
 
@@ -40,12 +41,25 @@ module InputReadinessGate
     })();
   JS
 
+  SETTLED_JS = <<~JS.freeze
+    return (function () {
+      if (!window.__inputLogInstalled) return "boot";
+      var d = window.__docId || "none";
+      if (document.readyState !== "complete") return "loading:" + d;
+      var life = window.__lifecycle || [];
+      for (var i = 0; i < life.length; i++) {
+        if (life[i].indexOf("turbo:load") >= 0 || life[i].indexOf("pageshow") >= 0) return "settled:" + d;
+      }
+      return "loading:" + d;
+    })();
+  JS
+
   DISPATCH = [
     { type: "rawKeyDown", windowsVirtualKeyCode: 16, key: "Shift", code: "ShiftLeft" },
     { type: "keyUp", windowsVirtualKeyCode: 16, key: "Shift", code: "ShiftLeft" }
   ].freeze
 
-  Session = Struct.new(:boot, :docs)
+  Session = Struct.new(:boot, :docs, :settled)
 
   # Wraps the native element's click and send_keys. The probe runs before the
   # command; a passed probe is never repeated for the same document.
@@ -73,7 +87,7 @@ module InputReadinessGate
     def arm(browser, clock: mono)
       return unless browser.respond_to?(:execute_cdp)
 
-      sessions[browser] ||= Session.new(clock.call, {})
+      sessions[browser] ||= Session.new(clock.call, {}, {})
     end
 
     def disarm
@@ -86,6 +100,8 @@ module InputReadinessGate
       return unless session
 
       age = clock.call - session.boot
+
+      wait_for_settle(browser, where: "pre-input", warner: warner, clock: clock, sleeper: sleeper)
 
       pre = begin
         JSON.parse(browser.execute_script(PRE_JS).to_s)
@@ -105,6 +121,75 @@ module InputReadinessGate
     def armed_browser
       entry = armed_session
       entry && entry[0]
+    end
+
+    # One-shot benign Shift probe on the current document; true when the
+    # document-start capture hears it within `timeout` seconds. Telemetry only.
+    def probe_once(browser, timeout: PROBE_TIMEOUT, clock: mono, sleeper: method(:sleep))
+      pre = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      return false unless pre["installed"]
+
+      started = clock.call
+      DISPATCH.each { |event| browser.execute_cdp("Input.dispatchKeyEvent", **event) }
+      loop do
+        return true if browser.execute_script(format(SEEN_JS, len: pre["len"].to_i)) == true
+
+        left = timeout - (clock.call - started)
+        return false unless left.positive?
+
+        sleeper.call([ PROBE_PAUSE, left ].min)
+      end
+    rescue StandardError
+      false
+    end
+
+    # True when the given document id is no longer the current document (or the
+    # page cannot be read at all).
+    def document_gone?(browser, doc_id)
+      cur = JSON.parse(browser.execute_script(PRE_JS).to_s)
+      !cur["installed"] || cur["docId"] != doc_id
+    rescue StandardError
+      true
+    end
+
+    # Paces harness actions against the fresh-document input-loss race: six CI
+    # reds showed wire-acknowledged inputs dropped on documents under ~2.4s old,
+    # right after back-to-back navigation commits, and a wedged document never
+    # recovers (re-probed at +1/+3/+8s). Wait, bounded, until the current
+    # document reports readyState complete AND the capture has logged turbo:load
+    # or pageshow for it. Each document waits at most once; a timeout only
+    # warns and proceeds, so a wedged document stays countable instead of
+    # hanging the suite. Not a retry: nothing is ever re-sent.
+    def wait_for_settle(browser, where:, warner: method(:warn), clock: mono, sleeper: method(:sleep))
+      session = sessions[browser]
+      return unless session
+
+      started = clock.call
+      waited = false
+      loop do
+        raw = begin
+          browser.execute_script(SETTLED_JS).to_s
+        rescue StandardError
+          "error"
+        end
+        verdict, doc_id = raw.split(":", 2)
+        return if verdict == "boot" || verdict == "error"
+        return if doc_id && session.settled.key?(doc_id)
+        break if verdict == "settled"
+
+        left = SETTLE_TIMEOUT - (clock.call - started)
+        unless left.positive?
+          session.settled[doc_id] = true if doc_id
+          warner.call("SETTLE outcome=timeout where=#{where} doc=#{doc_id} waited_s=#{format('%.2f', clock.call - started)}")
+          return
+        end
+        waited = true
+        sleeper.call([ PROBE_PAUSE, left ].min)
+      end
+      session.settled[doc_id] = true if doc_id
+      warner.call("SETTLE outcome=waited where=#{where} doc=#{doc_id} waited_s=#{format('%.2f', clock.call - started)}") if waited
+    rescue StandardError
+      nil
     end
 
     def session_age(clock: mono)
