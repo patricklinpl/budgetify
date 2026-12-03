@@ -45,6 +45,7 @@ class LoanPayoffCelebrationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Paid So Far"
     assert response.body.index("Another debt bites the dust.") < response.body.index("Your Loan's Progress"),
       "the banner belongs above Your Loan's Progress [reference]"
+    assert_select "[aria-label='Loan paid off']", count: 1
   end
 
   test "the Celebrate modal carries the captured copy and omits Share Your Win [reference]" do
