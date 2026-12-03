@@ -1,0 +1,50 @@
+<%# #66 LOAN-08 (#302) [reference, captured 2026-12-02]: the payoff
+    celebration. When the loan's remaining balance reaches $0.00 a green card
+    with a party-popper icon shows ABOVE "Your Loan's Progress": "Another
+    debt bites the dust." / "This calls for confetti. We're loading the
+    cannon." with a primary [Let's Celebrate] and an icon-only X.
+    [Let's Celebrate] opens the Celebrate modal: confetti over the page, an
+    illustration with NO number (the reference figure matched nothing on the
+    loan and may be fixed art), "Celebrate your Budgetify win!" (brand
+    substituted), "You paid off $N." where N is the Paid So Far figure (not
+    the adjustment), and "Make this moment a memory by sharing it.".
+    "Share Your Win" is OMITTED: its destination was never captured and the
+    flow is owned by separate work; do not invent it.
+    [engineering, unverified] Not Now and the modal's X both dismiss the
+    prompt permanently (the capture only showed Not Now closing it and the
+    banner gone afterwards), and the banner's X matches them. %>
+<% progress = loan_progress(account) %>
+<% if account.celebration_banner? %>
+  <div data-controller="dialog confetti">
+    <aside class="loan-banner loan-banner--celebrate" aria-label="Loan paid off">
+      <span class="loan-banner__icon" aria-hidden="true">🎉</span>
+      <div>
+        <p class="loan-banner__title">Another debt bites the dust.</p>
+        <p>This calls for confetti. We're loading the cannon.</p>
+      </div>
+      <button type="button" class="shell-button shell-button--primary" data-dialog-id="dlg-celebrate" data-action="click->dialog#open click->confetti#fire">Let's Celebrate</button>
+      <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "celebration"),
+                    class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
+    </aside>
+    <canvas class="celebrate-confetti" data-confetti-target="canvas" aria-hidden="true"></canvas>
+    <dialog id="dlg-celebrate" class="dialog dialog--celebrate" aria-labelledby="dlg-celebrate-t" data-dialog-name="Celebrate" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <div class="dialog__header">
+        <h2 class="dialog__title" id="dlg-celebrate-t">Celebrate your Budgetify win!</h2>
+        <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "celebration"),
+                      class: "loan-banner__dismiss dialog__close", form_class: "loan-banner__dismiss-form", "aria-label": "Close" %>
+      </div>
+      <div class="dialog__body dialog__body--celebrate">
+        <svg class="celebrate-art" viewBox="0 0 160 80" role="img" aria-label="A falling balance curve">
+          <path d="M8 12 C 40 12, 48 40, 80 52 S 130 66, 152 72" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          <path d="M140 62 L 152 72 L 138 74" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <p>You paid off <%= shell_money(progress[:paid]).sub(/\.\d+\z/, "") %>.</p>
+        <p>Make this moment a memory by sharing it.</p>
+      </div>
+      <div class="dialog__footer">
+        <%= button_to "Not Now", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "celebration"),
+                      class: "btn btn--secondary btn--text", form_class: "plan-settings__cancel-form" %>
+      </div>
+    </dialog>
+  </div>
+<% end %>
