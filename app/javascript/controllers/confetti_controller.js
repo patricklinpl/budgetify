@@ -9,12 +9,12 @@ export default class extends Controller {
   disconnect() { this.stop() }
 
   fire() {
+    this.stop()
     const canvas = this.canvasTarget
     const ctx = canvas.getContext("2d")
     canvas.width = window.innerWidth
     canvas.height = window.innerHeight
     canvas.hidden = false
-    this.stop()
 
     const colors = [ "#5b5bd6", "#22a06b", "#e8a13d", "#d64550", "#3d9be8" ]
     this.particles = Array.from({ length: 160 }, () => ({
