@@ -24,17 +24,16 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     Minitest.after_run { ChromedriverTimeline.cleanup }
   end
 
-  # Spaces rapid back-to-back navigation commits, the measured trigger of the
-  # fresh-document input wedge: wait for the outgoing document to settle
-  # before navigating, and for the freshly committed document before the test
-  # continues. Bounded and once per document (InputReadinessGate.wait_for_settle).
+  # Diagnostics only: record the outgoing and freshly committed document's
+  # settle state around every visit. No waiting, no pacing, no behavior change
+  # (see InputReadinessGate.observe_settle).
   def visit(*args, **kwargs)
     if (b = InputReadinessGate.armed_browser)
-      InputReadinessGate.wait_for_settle(b, where: "pre-visit")
+      InputReadinessGate.observe_settle(b, where: "pre-visit")
     end
     super
     if (b = InputReadinessGate.armed_browser)
-      InputReadinessGate.wait_for_settle(b, where: "post-visit")
+      InputReadinessGate.observe_settle(b, where: "post-visit")
     end
   end
 
