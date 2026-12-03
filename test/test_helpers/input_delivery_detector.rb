@@ -129,10 +129,10 @@ module InputDeliveryDetector
             "Input was dropped below the DOM."
     end
 
-    # After a lost verdict, re-probe the SAME document with a benign Shift at
-    # +1s, +3s and +8s (cumulative) and record whether the input path recovers
-    # on its own (CI evidence 2026-12-03: it does not). Telemetry only; the
-    # lost verdict still raises afterwards.
+    # Diagnostics only: after a lost verdict, re-probe the SAME document with
+    # a benign Shift at +1s, +3s and +8s (cumulative) and record whether the
+    # input path recovers on its own (CI evidence 2026-12-03: it does not).
+    # The lost verdict still raises afterwards; nothing is retried or re-sent.
     def recovery_probes(browser, before, clock:, sleeper:, warner:)
       cumulative = 0
       RECOVERY_PROBES.each do |delay|
