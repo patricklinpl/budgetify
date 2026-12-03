@@ -20,7 +20,6 @@ require "time"
 module InputReadinessGate
   PROBE_TIMEOUT = 2.0   # how long one probe waits for the event to arrive
   PROBE_PAUSE = 0.02    # poll interval inside one probe
-  SETTLE_TIMEOUT = 2.0  # bounded wait for one fresh document to report settled
 
   class NotReady < StandardError; end
 
@@ -59,7 +58,7 @@ module InputReadinessGate
     { type: "keyUp", windowsVirtualKeyCode: 16, key: "Shift", code: "ShiftLeft" }
   ].freeze
 
-  Session = Struct.new(:boot, :docs, :settled)
+  Session = Struct.new(:boot, :docs, :observed)
 
   # Wraps the native element's click and send_keys. The probe runs before the
   # command; a passed probe is never repeated for the same document.
@@ -101,7 +100,7 @@ module InputReadinessGate
 
       age = clock.call - session.boot
 
-      wait_for_settle(browser, where: "pre-input", warner: warner, clock: clock, sleeper: sleeper)
+      observe_settle(browser, where: "pre-input", warner: warner)
 
       pre = begin
         JSON.parse(browser.execute_script(PRE_JS).to_s)
@@ -152,42 +151,28 @@ module InputReadinessGate
       true
     end
 
-    # Paces harness actions against the fresh-document input-loss race: six CI
-    # reds showed wire-acknowledged inputs dropped on documents under ~2.4s old,
-    # right after back-to-back navigation commits, and a wedged document never
-    # recovers (re-probed at +1/+3/+8s). Wait, bounded, until the current
-    # document reports readyState complete AND the capture has logged turbo:load
-    # or pageshow for it. Each document waits at most once; a timeout only
-    # warns and proceeds, so a wedged document stays countable instead of
-    # hanging the suite. Not a retry: nothing is ever re-sent.
-    def wait_for_settle(browser, where:, warner: method(:warn), clock: mono, sleeper: method(:sleep))
+    # Diagnostics only: records the current document's settle state (readyState
+    # plus capture-logged turbo:load or pageshow) once per document per contact
+    # point. Never blocks, never waits, never changes what the harness does.
+    # Wedged documents (the sign-in landing wedge) report "settled" here, which
+    # is exactly why this can only be telemetry, not a guard.
+    def observe_settle(browser, where:, warner: method(:warn))
       session = sessions[browser]
       return unless session
 
-      started = clock.call
-      waited = false
-      loop do
-        raw = begin
-          browser.execute_script(SETTLED_JS).to_s
-        rescue StandardError
-          "error"
-        end
-        verdict, doc_id = raw.split(":", 2)
-        return if verdict == "boot" || verdict == "error"
-        return if doc_id && session.settled.key?(doc_id)
-        break if verdict == "settled"
-
-        left = SETTLE_TIMEOUT - (clock.call - started)
-        unless left.positive?
-          session.settled[doc_id] = true if doc_id
-          warner.call("SETTLE outcome=timeout where=#{where} doc=#{doc_id} waited_s=#{format('%.2f', clock.call - started)}")
-          return
-        end
-        waited = true
-        sleeper.call([ PROBE_PAUSE, left ].min)
+      raw = begin
+        browser.execute_script(SETTLED_JS).to_s
+      rescue StandardError
+        "error"
       end
-      session.settled[doc_id] = true if doc_id
-      warner.call("SETTLE outcome=waited where=#{where} doc=#{doc_id} waited_s=#{format('%.2f', clock.call - started)}") if waited
+      verdict, doc_id = raw.split(":", 2)
+      return if verdict == "boot" || verdict == "error" || doc_id.nil?
+
+      key = "#{where}:#{doc_id}"
+      return if session.observed.key?(key)
+
+      session.observed[key] = true
+      warner.call("SETTLE where=#{where} state=#{verdict} doc=#{doc_id}")
     rescue StandardError
       nil
     end
