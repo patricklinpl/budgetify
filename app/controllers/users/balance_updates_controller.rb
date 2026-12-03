@@ -59,9 +59,16 @@ module Users
         @step = 3
         render :show, status: :unprocessable_entity
       when 3
-        @entered = params[:balance].to_s
+        @entered = params[:balance].to_s.strip.gsub(/[$,]/, "")
         @rate = params[:rate].to_s.strip
         @keep = params[:keep] == "1"
+        # Re-validate: a tampered POST must never reach the view's
+        # BigDecimal(@entered) and raise.
+        unless @entered.match?(BALANCE_PATTERN)
+          @error = "Enter the balance as a number such as 9750.00 or -9750.00."
+          @step = 2
+          return render(:show, status: :unprocessable_entity)
+        end
         unless @rate.match?(RATE_PATTERN) && BigDecimal(@rate) <= 100
           @error = "Enter the interest rate as a number between 0 and 100."
           @step = 3
@@ -70,9 +77,24 @@ module Users
         @step = 4
         render :show, status: :unprocessable_entity
       when 4
-        entered_milli = (BigDecimal(params[:balance].to_s) * 1000).to_i
-        rate = BigDecimal(params[:rate].to_s)
+        # Re-validate before committing: a tampered POST with a malformed
+        # balance or rate must answer 422, never BigDecimal::ArgumentError.
+        @entered = params[:balance].to_s.strip.gsub(/[$,]/, "")
+        @rate = params[:rate].to_s.strip
         keep = params[:keep] == "1"
+        unless @entered.match?(BALANCE_PATTERN)
+          @error = "Enter the balance as a number such as 9750.00 or -9750.00."
+          @step = 2
+          return render(:show, status: :unprocessable_entity)
+        end
+        unless @rate.match?(RATE_PATTERN) && BigDecimal(@rate) <= 100
+          @error = "Enter the interest rate as a number between 0 and 100."
+          @step = 3
+          @keep = keep
+          return render(:show, status: :unprocessable_entity)
+        end
+        entered_milli = (BigDecimal(@entered) * 1000).to_i
+        rate = BigDecimal(@rate)
         if entered_milli - @account.balance == 0
           # [engineering] unverified: an equal balance was not captured;
           # treated like the Yes path (no adjustment).
