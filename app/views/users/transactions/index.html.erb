@@ -21,6 +21,7 @@
   <% if alert %><div class="plan-settings__errors" role="alert"><p><%= alert %></p></div><% end %>
   <%= render "layouts/app_shell/balance_summary", account: @account, details: false %>
   <%= render "users/transactions/loan_header", account: @account if @account.loan? %>
+  <%= render "users/transactions/loan_celebration", account: @account if @account.loan? %>
   <%= render "users/transactions/loan_progress", account: @account if @account.loan? %>
   <%= render "users/transactions/loan_paired_panel", account: @account if @account.loan? %>
   <%= render "users/transactions/loan_banners", account: @account if @account.loan? %>
