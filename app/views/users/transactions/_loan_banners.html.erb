@@ -13,16 +13,6 @@
                   class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
   </aside>
 <% end %>
-<% if account.celebration_banner? %>
-  <aside class="loan-banner loan-banner--celebrate" aria-label="Loan paid off">
-    <div>
-      <p class="loan-banner__title">Another debt bites the dust.</p>
-      <p>This calls for confetti. We're loading the cannon.</p>
-    </div>
-    <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "celebration"),
-                  class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
-  </aside>
-<% end %>
 <% if account.pair_banner? %>
   <aside class="loan-banner" aria-label="Pair your loan">
     <div>
