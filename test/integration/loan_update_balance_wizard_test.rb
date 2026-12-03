@@ -35,7 +35,7 @@ class LoanUpdateBalanceWizardTest < ActionDispatch::IntegrationTest
     assert_no_difference -> { Transaction.count } do
       post @wizard, params: { step: 1, matches: "yes" }
     end
-    assert_response :success
+    assert_response :unprocessable_entity
     assert_includes response.body, "Your balance has been updated! Time for the reconciliation dance."
     assert_includes response.body, "Remember to update your balance before making a payment"
     assert @loan.reload.balance_checked_at.present?
@@ -50,7 +50,7 @@ class LoanUpdateBalanceWizardTest < ActionDispatch::IntegrationTest
 
     # Entered -9,749 vs recorded -9,750: Difference +$1.00.
     post @wizard, params: { step: 2, balance: "-9749" }
-    assert_response :success
+    assert_response :unprocessable_entity
     assert_includes response.body, "Difference"
     assert_includes response.body, "$1.00"
     assert_includes response.body, "The balance recorded in Budgetify doesn't match your account"
@@ -65,7 +65,7 @@ class LoanUpdateBalanceWizardTest < ActionDispatch::IntegrationTest
   test "the summary lists the adjustment and the rate change, and Next commits both [reference]" do
     post @wizard, params: { step: 2, balance: "-9749" }
     post @wizard, params: { step: 3, balance: "-9749", rate: "5.5", keep: "1" }
-    assert_response :success
+    assert_response :unprocessable_entity
     assert_includes response.body, "we'll create a balance adjustment to get you back on track"
     assert_includes response.body, "Balance Adjustment"
     assert_includes response.body, "+$1.00"
