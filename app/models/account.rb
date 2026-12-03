@@ -203,6 +203,14 @@ class Account < ApplicationRecord
     update!(balance_checked_at: Time.current)
   end
 
+  # #66 LOAN-08 (#302) [reference, captured 2026-12-02]: the payoff
+  # celebration appears when the loan's remaining balance reaches $0.00,
+  # not only when the loan is closed. Armed once: paid_off_at stays set
+  # even if the balance later leaves 0 [engineering, unverified].
+  def arm_paid_off!
+    update!(paid_off_at: Time.current) if loan? && balance.zero? && paid_off_at.nil?
+  end
+
   # Keeps the one escrow hold line in step with the stored escrow amount:
   # create when an amount appears, retarget when it changes, remove when
   # it goes to zero or the subtype leaves mortgage (removal restores the
@@ -304,8 +312,9 @@ class Account < ApplicationRecord
     self
   end
 
-  # Celebration banner: armed by the first close, shown until dismissed, also
-  # after a re-open [reference, spec section 12 and capture 2026-12-02].
+  # Celebration banner: armed by the first close or by the balance
+  # reaching $0.00 (#302), shown until dismissed, also after a re-open
+  # [reference, spec section 12 and captures 2026-12-02].
   def celebration_banner? = paid_off_at.present? && celebration_dismissed_at.nil?
 
   # Pairing prompt: a loan with no paired category, until dismissed.
