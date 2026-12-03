@@ -42,7 +42,7 @@ class LoanPayoffCelebrationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "This calls for confetti. We're loading the cannon."
     assert_includes response.body, "Let's Celebrate"
     assert_includes response.body, "Remaining Balance"
-    assert_includes response.body, "Paid So Far"
+    assert_select ".loan-progress__paid", /\$250 \(100\.0%\) Paid So Far/
     assert response.body.index("Another debt bites the dust.") < response.body.index("Your Loan's Progress"),
       "the banner belongs above Your Loan's Progress [reference]"
     assert_select "[aria-label='Loan paid off']", count: 1
@@ -56,6 +56,16 @@ class LoanPayoffCelebrationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Make this moment a memory by sharing it."
     assert_includes response.body, "Not Now"
     assert_not_includes response.body, "Share Your Win"
+  end
+
+  test "the modal keeps real cents in the paid figure [engineering, unverified: the capture's figure was whole dollars]" do
+    payee = @plan.payees.create!(name: "Transfer cents")
+    cash = @plan.accounts.find_by!(name: "Cash")
+    @plan.transactions.create!(account: @loan, payee: payee, transfer_account: cash, date: Date.new(2026, 11, 20),
+      amount: 500, cleared: "cleared", approved: true).apply_amounts!(+1)
+    @loan.adjust_balance!(0)
+    get @register
+    assert_includes response.body, "You paid off $250.50."
   end
 
   test "Not Now dismisses the prompt and it stays gone [reference]" do
