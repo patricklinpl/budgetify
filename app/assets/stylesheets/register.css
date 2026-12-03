@@ -164,3 +164,21 @@
 .loan-activity__heading { display: flex; justify-content: space-between; margin: 0; padding: .75rem 1rem; font-size: 1rem; background: var(--surface-muted, #f2f1ea); }
 .loan-activity__line { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .6rem 1rem; border-top: 1px solid var(--border, #e3e1d8); }
 .loan-activity__line > strong { flex: 0 0 14rem; }
+
+/* #66 LOAN-08 (#302) [reference, captured 2026-12-02]: the payoff
+   celebration card sits above "Your Loan's Progress" with a party-popper
+   icon; the Celebrate modal shows confetti over the page behind it, a
+   falling-curve illustration with no number, and Not Now. */
+.loan-banner__icon { font-size: var(--font-size-lg, 1.125rem); align-self: flex-start; }
+
+.celebrate-confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dialog--celebrate { text-align: center; }
+.dialog--celebrate .dialog__header { position: relative; }
+.dialog--celebrate .dialog__close { position: absolute; top: 0; right: 0; }
+.dialog__body--celebrate .celebrate-art { width: 10rem; color: var(--color-status-positive); }
+.btn--text { border: 0; background: none; text-decoration: underline; }
