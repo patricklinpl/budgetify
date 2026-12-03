@@ -38,7 +38,7 @@
           <path d="M8 12 C 40 12, 48 40, 80 52 S 130 66, 152 72" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
           <path d="M140 62 L 152 72 L 138 74" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <p>You paid off <%= shell_money(progress[:paid]).sub(/\.\d+\z/, "") %>.</p>
+        <p>You paid off <%= shell_money(progress[:paid]).sub(/\.00\z/, "") %>.</p>
         <p>Make this moment a memory by sharing it.</p>
       </div>
       <div class="dialog__footer">

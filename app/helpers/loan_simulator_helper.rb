@@ -192,19 +192,22 @@ module LoanSimulatorHelper
   # 2026-12-02] a $400 payment on a $9,750 loan at 7% (estimated interest
   # $56.88) left $9,406.88 and read "$343 (3.5%) Paid So Far": paid is the
   # principal that reached the loan (the loan-side payment rows, interest
-  # held back), whole dollars, and the percent is paid / starting balance
-  # truncated to a tenth (an earlier $250 on $9,750 read 2.5%, not 2.6%).
-  # Balance Remaining reads 100 - that percent (96.5%). [engineering] the
-  # starting balance is the opening row; no opening row hides the percent.
+  # held back), whole dollars, and the percent truncates to a tenth (an
+  # earlier $250 on $9,750 read 2.5%, not 2.6%). Balance Remaining reads
+  # 100 - that percent (96.5%). [reference, captured 2026-12-02, #302] the
+  # denominator is paid + remaining, not the opening row: a $9,750 loan with
+  # $250 paid that reached $0.00 through an Update Balance adjustment read
+  # "$250 (100.0%) Paid So Far". [engineering] a zero denominator (no
+  # payments and no balance) hides the percent.
   def loan_progress(account)
-    opening = account.transactions.not_deleted.where(opening_balance: true).sum(:amount).abs
     paid = account.transactions.not_deleted.where(loan_kind: nil).where.not(transfer_account_id: nil)
       .where("amount > 0").sum(:amount)
     # The estimated-interest and escrow rows a payment holds back are
     # negative loan-side rows; they come off the payment, leaving principal.
     paid += account.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS).sum(:amount)
     paid = [ paid, 0 ].max
-    pct = opening.positive? ? ((BigDecimal(paid.to_s) * 1000 / opening).floor / 10.0) : nil
+    total = paid + [ -account.balance, 0 ].max
+    pct = total.positive? ? ((BigDecimal(paid.to_s) * 1000 / total).floor / 10.0) : nil
     footer = nil
     if account.interest_rate && account.minimum_payment && !account.closed?
       plan = LoanPayoff.project(principal: [ -account.balance, 0 ].max, rate_percent: account.interest_rate,
