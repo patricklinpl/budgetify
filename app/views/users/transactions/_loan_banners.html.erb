@@ -1,11 +1,8 @@
-<%# #66 LOAN-08 [reference, captured 2026-12-01/02]: the first close of a loan
-    shows the celebration banner and (closing unpairs) the pairing prompt.
-    Each has an X; the dismissal is remembered, so it stays gone after a reload
-    and a re-open. The celebration also stays after a re-open until dismissed
-    (spec section 12). [engineering] state is stored on the account
-    (paid_off_at, *_dismissed_at). Not built: the [Let's Celebrate] modal (its
-    "You paid off $N" figure needs the Paid So Far figure, and the Share Your
-    Win flow was not captured). %>
+<%# #66 LOAN-08 [reference, captured 2026-12-01/02]: the payoff celebration
+    moved to _loan_celebration (#302); this partial keeps the simulator and
+    pairing prompts. Each has an X; the dismissal is remembered, so it stays
+    gone after a reload and a re-open (spec section 12). [engineering] state
+    is stored on the account (*_dismissed_at) or the budget (simulator). %>
 <% if !account.closed? && @budget.simulator_banner? %>
   <aside class="loan-banner" aria-label="Loan payoff simulator">
     <div>
