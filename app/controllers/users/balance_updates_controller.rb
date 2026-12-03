@@ -34,6 +34,9 @@ module Users
       @step = 1
     end
 
+    # Step transitions re-render the same page from a POST. Turbo Drive
+    # only swaps the body on a redirect or a 4xx/5xx response, so every
+    # re-render (valid or not) answers 422; GET show stays 200.
     def create
       @step = params[:step].to_i
       case @step
@@ -45,7 +48,7 @@ module Users
         else
           @step = 2
         end
-        render :show
+        render :show, status: :unprocessable_entity
       when 2
         @entered = params[:balance].to_s.strip.gsub(/[$,]/, "")
         unless @entered.match?(BALANCE_PATTERN)
@@ -54,7 +57,7 @@ module Users
           return render(:show, status: :unprocessable_entity)
         end
         @step = 3
-        render :show
+        render :show, status: :unprocessable_entity
       when 3
         @entered = params[:balance].to_s
         @rate = params[:rate].to_s.strip
@@ -65,7 +68,7 @@ module Users
           return render(:show, status: :unprocessable_entity)
         end
         @step = 4
-        render :show
+        render :show, status: :unprocessable_entity
       when 4
         entered_milli = (BigDecimal(params[:balance].to_s) * 1000).to_i
         rate = BigDecimal(params[:rate].to_s)
@@ -80,7 +83,7 @@ module Users
         end
         @account.update!(interest_rate: rate) if keep && rate != @account.interest_rate
         @step = 5
-        render :show
+        render :show, status: :unprocessable_entity
       else
         redirect_to users_budget_account_balance_update_path(@budget.public_id, @account.public_id)
       end
