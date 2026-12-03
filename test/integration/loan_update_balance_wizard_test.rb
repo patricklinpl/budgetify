@@ -106,6 +106,29 @@ class LoanUpdateBalanceWizardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Enter the balance as a number"
   end
 
+  test "tampered step 3 and 4 POSTs re-validate and never raise" do
+    # A malformed balance at step 3 must not reach the view's BigDecimal.
+    post @wizard, params: { step: 3, balance: "abc", rate: "6", keep: "1" }
+    assert_response :unprocessable_entity
+    assert_includes response.body, "Enter the balance as a number"
+
+    # Step 4 commits: re-validate both fields and refuse with 422.
+    assert_no_difference -> { Transaction.count } do
+      post @wizard, params: { step: 4, balance: "abc", rate: "6", keep: "1" }
+    end
+    assert_response :unprocessable_entity
+    assert_includes response.body, "Enter the balance as a number"
+    assert_equal(-9_750_000, @loan.reload.balance)
+
+    assert_no_difference -> { Transaction.count } do
+      post @wizard, params: { step: 4, balance: "-9749", rate: "lots", keep: "1" }
+    end
+    assert_response :unprocessable_entity
+    assert_includes response.body, "Enter the interest rate"
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal BigDecimal("6"), @loan.interest_rate
+  end
+
   test "the wizard still runs on a closed loan and the loan stays closed [reference]" do
     post "#{@base}/accounts/#{@loan.public_id}/close"
     assert @loan.reload.closed?
