@@ -77,6 +77,11 @@
     </details>
   <% end %>
 
+  <%# Export Plan [reference, issue #62 capture 2026-12-04]: plan menu > Export Plan asks first, with the reference wording, then downloads one ZIP. It is a page rather than a dialog so no dialog sits on every shell page [engineering]. %>
+  <div class="app-shell-export">
+    <%= link_to "Export Plan", users_budget_export_path(@budget.public_id), class: "shell-button", title: "Export Plan" %>
+  </div>
+
   <div class="app-shell-sidebar-footer">
     <%= button_to "Sign out", session_path, method: :delete, class: "app-shell-signout", title: "Sign out", form: { class: "app-shell-signout-form" }, data: { initial: "S" } %>
   </div>
