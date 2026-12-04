@@ -1,0 +1,17 @@
+<% content_for :title, "Export Plan" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @budget.name %></p>
+    <h1 class="app-shell-page-title">Export Plan</h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings" aria-label="Export Plan">
+  <%# [reference, captured 2026-12-04] wording of the Export Plan dialog. The "Don't show again" box is not offered: its behaviour is [unverified]. %>
+  <p>Your data is just that&mdash;yours! All the requested data will be exported in CSV format so it's easy to open in other applications.</p>
+  <p>The download is one ZIP with Plan.csv (assigned, activity and available for each category by month) and Register.csv (every transaction).</p>
+  <%= form_with url: users_budget_export_path(@budget.public_id), method: :post, local: true, data: { turbo: false } do %>
+    <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
+    <button type="submit" class="btn btn--primary">Export</button>
+  <% end %>
+</section>
