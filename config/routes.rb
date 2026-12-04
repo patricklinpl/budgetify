@@ -38,6 +38,7 @@ Rails.application.routes.draw do
         get :moves
       end
       resource :reflect, only: :show, controller: "reflect"
+      resource :reflect_trends, only: :show, path: "reflect/trends", controller: "reflect_trends"
       resource :auto_assign, only: %i[show create], controller: "auto_assigns"
       resources :payees, only: %i[index update], param: :public_id
       resources :saved_views, only: %i[create update destroy] do
