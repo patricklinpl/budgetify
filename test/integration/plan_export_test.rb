@@ -98,11 +98,29 @@ class PlanExportTest < ActionDispatch::IntegrationTest
     assert_not_includes plan, "Inflow: Ready to Assign"
   end
 
-  test "[reference] a closed account and a scheduled transaction are included, the latter dated at its next occurrence" do
+  test "[reference] a scheduled transaction is included, dated at its next occurrence" do
     st = @plan.scheduled_transactions.create!(account: @checking, date_first: Date.new(2026, 12, 25), date_next: Date.new(2026, 12, 25), frequency: "never", amount: -5_000, category: @groceries)
     assert st.persisted?
     register = download.values.find { |text| text.start_with?('"Account"') }
     assert_includes register.split("\r\n"), %("Checking","","25/12/2026","","Needs: Groceries","Needs","Groceries","",$5.00,$0.00,"Uncleared")
+  end
+
+  test "[reference] a closed account keeps its rows and its Closed Account adjustment row" do
+    tracking = Account.open!(budget: @plan, attributes: { "name" => "Brokerage", "type" => "otherAsset", "balance" => 50_000 })
+    tracking.close!
+    assert tracking.reload.closed?
+    register = download.values.find { |text| text.start_with?('"Account"') }.split("\r\n")
+    assert_includes register, %("Brokerage","","04/12/2026","Manual Balance Adjustment","","","","Closed Account",$50.00,$0.00,"Cleared")
+    assert(register.any? { |l| l.start_with?('"Brokerage"') && l.include?("Starting Balance") }, "the closed account's earlier rows stay")
+  end
+
+  test "[reference] split lines stay in order, (1/2) before (2/2), within a transaction" do
+    attrs = { "account_id" => @checking.public_id, "date" => "2026-03-12", "payee_name" => "Mart", "amount" => -30_000,
+              "subtransactions" => [ { "amount" => -10_000, "category_id" => @groceries.public_id }, { "amount" => -20_000, "category_id" => @groceries.public_id } ] }
+    @writer.persist_new!(@writer.build(attrs))
+    register = download.values.find { |text| text.start_with?('"Account"') }.split("\r\n")
+    memos = register.grep(/Split \(/).map { |l| l[/Split \(\d\/\d\)/] }
+    assert_equal [ "Split (1/2)", "Split (2/2)" ], memos
   end
 
   test "[engineering] another user's plan is a 404 for the page and the download" do
