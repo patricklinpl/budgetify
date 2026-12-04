@@ -12,6 +12,7 @@
 
 <section class="budget-grid" aria-label="Spending Breakdown">
   <h2>Spending Breakdown</h2>
+  <%= render "users/reflect/tabs", current: :breakdown %>
 
   <p class="reflect-presets" aria-label="Date range presets">
     <%= link_to "This month", users_budget_reflect_path(@budget.public_id, request.query_parameters.except("drill").merge("start" => @today.strftime("%Y-%m"), "end" => @today.strftime("%Y-%m"))) %>

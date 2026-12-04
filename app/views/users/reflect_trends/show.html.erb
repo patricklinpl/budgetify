@@ -1,0 +1,125 @@
+<% content_for :title, "Reflect: Spending Trends" %>
+<% fmt = @fmt %>
+<% report = @report %>
+<% money = ->(milliunits) { fmt.format_milliunits(milliunits) } %>
+<% cents = ->(value) { ReportQuery::Rounding.cents(value) * 10 } %>
+<% keep = request.query_parameters.slice("accounts", "categories") %>
+<% range_params = ->(start, finish) { keep.merge("start" => start.strftime("%Y-%m"), "end" => finish.strftime("%Y-%m")) } %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @budget.name %></p>
+    <h1 class="app-shell-page-title">Reflect</h1>
+  </div></div></div>
+<% end %>
+
+<section class="budget-grid" aria-label="Spending Trends">
+  <h2>Spending Trends</h2>
+  <%= render "users/reflect/tabs", current: :trends %>
+
+  <p class="reflect-presets" aria-label="Date range">
+    <%= link_to "Previous range", users_budget_reflect_trends_path(@budget.public_id, range_params.call(@start_month << @span, @start_month << 1)), rel: "prev" %>
+    <% @presets.each do |key, label| %>
+      <%= link_to label, users_budget_reflect_trends_path(@budget.public_id, keep.merge("range" => key)) %>
+    <% end %>
+    <%= link_to "Next range", users_budget_reflect_trends_path(@budget.public_id, range_params.call(@end_month >> 1, @end_month >> @span)), rel: "next" %>
+  </p>
+
+  <%= form_with url: users_budget_reflect_trends_path(@budget.public_id), method: :get, local: true, class: "reflect-filters", data: { turbo_action: "advance" } do %>
+    <p>
+      <label for="trends_start">Custom range: start month</label>
+      <input type="month" class="field__input" id="trends_start" name="start" value="<%= @start_month.strftime('%Y-%m') %>">
+      <label for="trends_end">End month</label>
+      <input type="month" class="field__input" id="trends_end" name="end" value="<%= @end_month.strftime('%Y-%m') %>">
+    </p>
+    <fieldset>
+      <legend>Accounts</legend>
+      <% @accounts.each do |account| %>
+        <label><input type="checkbox" name="accounts[]" value="<%= account.public_id %>" <%= "checked" if @account_filter.include?(account) %>> <%= account.name %></label>
+      <% end %>
+    </fieldset>
+    <p>
+      <label for="trends_categories">Categories</label>
+      <select class="field__input" id="trends_categories" name="categories[]" multiple>
+        <% @category_options.each do |category| %>
+          <option value="<%= category.public_id %>" <%= "selected" if @category_filter.include?(category) %>><%= category.category_group.name %>: <%= category.name %></option>
+        <% end %>
+      </select>
+    </p>
+    <p>
+      <button class="btn btn--primary" type="submit">Apply</button>
+      <%= link_to "Reset", users_budget_reflect_trends_path(@budget.public_id), class: "btn btn--secondary" %>
+    </p>
+  <% end %>
+
+  <p>Range: <%= @start_month.strftime("%B %Y") %><%= " to #{@end_month.strftime('%B %Y')}" if @end_month != @start_month %>.</p>
+
+  <dl class="reflect-summary" aria-label="Summary">
+    <div><dt>Average Monthly Spending</dt><dd id="trends-average"><%= money.call(cents.call(report.monthly_average)) %></dd></div>
+    <div><dt>Total Spending</dt><dd id="trends-total"><%= money.call(report.spending_total) %></dd></div>
+  </dl>
+
+  <% if @columns.empty? %>
+    <p role="status">No spending in this range.</p>
+  <% else %>
+    <% legend = @columns.flat_map { |c| c[:segments].map { |s| s[:name] } }.uniq.sort_by { |name| [ -@columns.sum { |c| c[:segments].find { |s| s[:name] == name }&.fetch(:amount) || 0 }, name ] } %>
+    <% width = 640 %><% height = 280 %><% left = 76 %><% bottom = 32 %><% top_pad = 12 %>
+    <% plot_h = height - bottom - top_pad %><% plot_w = width - left - 8 %>
+    <% slot = plot_w.to_f / @columns.size %><% bar_w = [ slot * 0.6, 56 ].min %>
+    <% y_for = ->(milliunits) { top_pad + plot_h - (plot_h * (milliunits / 1000.0) / @axis[:top]) } %>
+    <div class="reflect-chart reflect-chart--columns">
+      <svg id="trends-chart" class="reflect-columns" viewBox="0 0 <%= width %> <%= height %>" role="img"
+           aria-label="Spending trends chart: <%= @columns.map { |c| "#{c[:month].strftime('%m/%y')} #{money.call(c[:total])}" }.join(', ') %>">
+        <% @axis[:ticks].each do |tick| %>
+          <% y = y_for.call(tick * 1000) %>
+          <line x1="<%= left %>" x2="<%= width - 8 %>" y1="<%= y.round(2) %>" y2="<%= y.round(2) %>" class="reflect-columns__grid"/>
+          <text x="<%= left - 6 %>" y="<%= (y + 4).round(2) %>" text-anchor="end" class="reflect-columns__label"><%= money.call(tick * 1000) %></text>
+        <% end %>
+        <% @columns.each_with_index do |column, i| %>
+          <% x = left + slot * i + (slot - bar_w) / 2 %>
+          <% running = 0 %>
+          <% column[:segments].each do |segment| %>
+            <% y_top = y_for.call(running + segment[:amount]) %><% y_bottom = y_for.call(running) %>
+            <% running += segment[:amount] %>
+            <rect x="<%= x.round(2) %>" y="<%= y_top.round(2) %>" width="<%= bar_w.round(2) %>" height="<%= (y_bottom - y_top).round(2) %>" class="reflect-seg reflect-seg--<%= legend.index(segment[:name]) % 6 %>">
+              <title><%= segment[:name] %>: <%= money.call(segment[:amount]) %> (<%= ReportQuery::Rounding.percent_tenths(segment[:amount], column[:total]) %>% of Total)</title>
+            </rect>
+          <% end %>
+          <circle cx="<%= (x + bar_w / 2).round(2) %>" cy="<%= y_for.call(column[:total]).round(2) %>" r="3.5" class="reflect-columns__total"><title>Total <%= money.call(column[:total]) %></title></circle>
+          <text x="<%= (x + bar_w / 2).round(2) %>" y="<%= height - 10 %>" text-anchor="middle" class="reflect-columns__label"><%= column[:month].strftime("%m/%y") %></text>
+        <% end %>
+      </svg>
+      <ul class="reflect-legend" aria-label="Chart legend">
+        <% legend.each_with_index do |name, i| %>
+          <li><span class="reflect-swatch reflect-swatch--<%= i % 6 %>" aria-hidden="true"></span><%= name %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="data-table-wrap">
+    <table class="data-table" aria-label="Spending by month">
+      <thead>
+        <tr><th>Month</th><th class="data-table__money">Total Spending</th><th class="data-table__money">Compared to Average</th></tr>
+      </thead>
+      <tbody>
+        <% @trend.reverse.each do |entry| %>
+          <% dev = cents.call(entry.deviation) %>
+          <tr class="data-table__row" data-month="<%= entry.month.strftime('%Y-%m') %>">
+            <td data-label="Month"><%= entry.month.strftime("%B %Y") %></td>
+            <td class="data-table__money" data-label="Total Spending"><%= money.call(entry.amount) %></td>
+            <td class="data-table__money" data-label="Compared to Average">
+              <% if dev.zero? %>
+                <%= money.call(0) %><%= " (#{entry.percent.abs}%)" if entry.percent %>
+              <% else %>
+                <%# [reference] arrow, signed amount with a real minus sign, percent of the average in parentheses. Zero difference and a zero average are [unverified]. %>
+                <span aria-hidden="true"><%= dev.positive? ? "↑" : "↓" %></span>
+                <%= dev.positive? ? "+" : "−" %><%= money.call(dev.abs) %><%= " (#{entry.percent.abs}%)" if entry.percent %>
+              <% end %>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <p class="reflect-footnote">This column highlights the difference between your spending in individual months and your average monthly spending for the selected time period.</p>
+</section>
