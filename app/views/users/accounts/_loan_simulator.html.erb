@@ -1,0 +1,115 @@
+<%# Loan payoff simulator (#66 LOAN-02). [reference, 2026-11-30] the section
+    mirrors YNAB's "Loan Payoff Simulator" modal: required minimum, Monthly
+    Payment input defaulting to the paired debt target, payoff date and
+    payments remaining, comparison against paying the minimum, and the
+    Remaining to Pay / Principal / Interest block. [engineering] YNAB's
+    modal becomes an inline section here (no Done button, no chart);
+    [reference, captured 2026-12-01] "Reset all changes" restores the
+    defaults and nothing ever persists. %>
+<% sim = loan_simulator_setup(@account) %>
+<% if sim %>
+  <%# [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
+      paymentAmount - escrowAmount, so the projections run on the payment
+      net of escrow; the displayed payment and minimum stay the full
+      lender amounts. %>
+  <% plan = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:payment] - sim[:escrow]) %>
+  <% neutral = LoanPayoff.project(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:minimum] - sim[:escrow]) %>
+  <% savings = LoanPayoff.savings(neutral: neutral, plan: plan) %>
+  <section class="plan-settings__fresh" id="loan-simulator"
+           data-controller="loan-simulator"
+           data-loan-simulator-principal-value="<%= sim[:principal] %>"
+           data-loan-simulator-rate-value="<%= sim[:rate] %>"
+           data-loan-simulator-minimum-value="<%= sim[:minimum] %>"
+           data-loan-simulator-escrow-value="<%= sim[:escrow] %>"
+           data-loan-simulator-default-payment-value="<%= sim[:payment] %>"
+           data-loan-simulator-first-month-value="<%= sim[:first_payment_month].iso8601 %>">
+    <h2>Loan Payoff Simulator</h2>
+    <p><strong><%= shell_money(sim[:minimum]) %></strong> Required Minimum Payment</p>
+    <% if sim[:escrow].positive? %>
+      <%# [reference, captured 2026-12-01] the account page metric reads
+          "$50.00 Escrow". %>
+      <p><strong><%= shell_money(sim[:escrow]) %></strong> Escrow</p>
+    <% end %>
+    <div class="field">
+      <label class="field__label" for="simulator_payment">Monthly Payment</label>
+      <input class="field__input field__input--money" id="simulator_payment" inputmode="decimal"
+             value="<%= shell_money(sim[:payment]) %>"
+             data-loan-simulator-target="payment" data-action="keydown->loan-simulator#enter change->loan-simulator#recalculate">
+      <% if sim[:target] %>
+        <%# [reference, captured 2026-12-01] a paying payment shows
+            "$400.00 is your current monthly target."; a never-paying one
+            shows "$40.00 is less than your estimated monthly interest."
+            (`paying` is defined below; duplicate its condition here). %>
+        <p class="field__hint" data-loan-simulator-target="paymentHint"><%= LoanPayoff.warning_threshold?(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:payment] - sim[:escrow]) ? "#{shell_money(sim[:payment])} is less than your estimated monthly interest." : "#{shell_money(sim[:target])} is your current monthly target." %></p>
+      <% end %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="simulator_extra">One time extra in <%= sim[:extra_month_label] %></label>
+      <input class="field__input field__input--money" id="simulator_extra" inputmode="decimal" placeholder="$0.00"
+             data-loan-simulator-target="extra" data-action="keydown->loan-simulator#enter change->loan-simulator#recalculate">
+      <p class="field__hint">Extra one-off payments can have a large impact on your loan.</p>
+    </div>
+
+    <%# [reference, captured 2026-12-01] the never state triggers at or
+        below the EXACT unrounded monthly interest (equality included:
+        48.75 at 9750 @ 6% never pays; 48.76 projects Oct 2168). It shows
+        "We can't estimate a payoff date for this payment amount." in place
+        of the date, the payment hint swaps to "$40.00 is less than your
+        estimated monthly interest.", the rate note reads "The 6% interest
+        rate on your loan will increase your debt by $48.76 per month.
+        Paying less than this amount means your loan will never be fully
+        paid." (the figure is the exact interest rounded up to the cent
+        plus one cent), and the totals keep their labels with a bare "$". %>
+    <% paying = !LoanPayoff.warning_threshold?(principal: sim[:principal], rate_percent: sim[:rate], payment: sim[:payment] - sim[:escrow]) %>
+    <div data-loan-simulator-target="payableBlock"<%= " hidden" unless paying %>>
+      <p>Payoff Date <strong data-loan-simulator-target="payoffDate"><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") if paying %></strong></p>
+      <p>You have <strong data-loan-simulator-target="paymentsRemaining"><%= plan.payments_remaining if paying %></strong> payments remaining on your loan.</p>
+    </div>
+    <p data-loan-simulator-target="noPayoff"<%= " hidden" if paying %>>Payoff Date <strong>We can't estimate a payoff date for this payment amount.</strong></p>
+    <%# [engineering] at a 0% rate the exact interest is 0 and the note
+        would read "increase your debt by $0.01"; the debt never grows at
+        0%, so the note stays hidden (the "can't estimate" line still
+        shows when the payment can't pay the loan off). %>
+    <p data-loan-simulator-target="neverNote"<%= " hidden" if paying || sim[:exact_interest] <= 0 %>>The <%= number_to_percentage(sim[:rate], precision: 2, strip_insignificant_zeros: true) %> interest rate on your loan will increase your debt by <%= shell_money(sim[:warning_figure]) %> per month. Paying less than this amount means your loan will never be fully paid.</p>
+    <p data-loan-simulator-target="originalPayoff" hidden>
+      <% if paying %>
+        Your original payoff date is
+        <strong><%= plan.payoff_month(sim[:first_payment_month]).strftime("%b %Y") %></strong>
+      <% else %>
+        Your original payment did not pay the loan off.
+      <% end %>
+    </p>
+
+    <% if sim[:payment] == sim[:minimum] %>
+      <% heading = "Paying the minimum every month"; i_label = "Interest Remaining"; i_figure = neutral.interest_accrued
+         t_label = "Time Remaining"; t_figure = LoanPayoff.time_span(neutral.payments_remaining) %>
+    <% elsif sim[:payment] > sim[:minimum] %>
+      <% heading = "Paying +#{shell_money(sim[:payment] - sim[:minimum])} extra every month"; i_label = "Interest Savings"; i_figure = savings[:interest]
+         t_label = "Time Savings"; t_figure = LoanPayoff.time_span(savings[:months]) %>
+    <% else %>
+      <%# [engineering] paying below the minimum is unobserved in the
+          reference; the comparison stays against the minimum and can go
+          negative. %>
+      <% heading = "Paying #{shell_money(sim[:minimum] - sim[:payment])} less than the minimum every month"; i_label = "Interest Savings"; i_figure = savings[:interest]
+         t_label = "Time Savings"; t_figure = LoanPayoff.time_span(savings[:months]) %>
+    <% end %>
+    <%# [engineering] the comparison needs a paying neutral (minimum) plan;
+        against a never-paying one the savings figures are meaningless. %>
+    <div class="plan-settings__fresh" data-loan-simulator-target="comparisonBlock"<%= " hidden" unless paying && neutral.status == :paid_off %>>
+      <p><strong data-loan-simulator-target="comparisonHeading"><%= heading %></strong></p>
+      <p><strong data-loan-simulator-target="interestFigure"><%= shell_money(i_figure) %></strong>
+         <span data-loan-simulator-target="interestLabel"><%= i_label %></span></p>
+      <p><strong data-loan-simulator-target="timeFigure"><%= t_figure %></strong>
+         <span data-loan-simulator-target="timeLabel"><%= t_label %></span></p>
+    </div>
+
+    <div data-loan-simulator-target="totalsBlock">
+      <p>Remaining to Pay <strong data-loan-simulator-target="remainingTotal"><%= paying ? shell_money(plan.total_payment) : "$" %></strong></p>
+      <p>Principal <strong data-loan-simulator-target="principalFigure"><%= paying ? shell_money(sim[:principal]) : "$" %></strong></p>
+      <p>Interest <strong data-loan-simulator-target="interestFigureTotal"><%= paying ? shell_money(plan.interest_accrued) : "$" %></strong></p>
+    </div>
+
+    <button type="button" class="btn btn--secondary" data-loan-simulator-target="reset"
+            data-action="loan-simulator#reset" hidden>Reset all changes</button>
+  </section>
+<% end %>

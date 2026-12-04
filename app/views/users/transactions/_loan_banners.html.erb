@@ -1,0 +1,26 @@
+<%# #66 LOAN-08 [reference, captured 2026-12-01/02]: the payoff celebration
+    moved to _loan_celebration (#302); this partial keeps the simulator and
+    pairing prompts. Each has an X; the dismissal is remembered, so it stays
+    gone after a reload and a re-open (spec section 12). [engineering] state
+    is stored on the account (*_dismissed_at) or the budget (simulator). %>
+<% if !account.closed? && @budget.simulator_banner? %>
+  <aside class="loan-banner" aria-label="Loan payoff simulator">
+    <div>
+      <p class="loan-banner__title">Make a plan to crush your debts with the loan payoff simulator</p>
+    </div>
+    <%= link_to "Try It Now", edit_users_budget_account_path(@budget.public_id, account.public_id, anchor: "loan-simulator"), class: "shell-button shell-button--primary" %>
+    <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "simulator"),
+                  class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
+  </aside>
+<% end %>
+<% if account.pair_banner? %>
+  <aside class="loan-banner" aria-label="Pair your loan">
+    <div>
+      <p class="loan-banner__title">Pair your loan and get more out of your plan</p>
+      <p>Pairing your loan with a plan category helps you better keep track of your payments in your plan.</p>
+    </div>
+    <%= link_to "Get Started", edit_users_budget_account_path(@budget.public_id, account.public_id, anchor: "account_pair_category"), class: "shell-button shell-button--primary" %>
+    <%= button_to "×", dismiss_banner_users_budget_account_path(@budget.public_id, account.public_id, banner: "pair"),
+                  class: "loan-banner__dismiss", form_class: "loan-banner__dismiss-form", "aria-label": "Dismiss" %>
+  </aside>
+<% end %>

@@ -161,6 +161,7 @@ jobs:
           CHROMEDRIVER_LOG_KEEP: "1"
           DIAG_CHROME_LOG: "1"
           DIAG_PASS_CONTROL: "1"
+          DIAG_INPUT_STATE: "1"
           # Reads targets and window bounds over CDP right AFTER each element click
           # and send_keys returned (a few ms; the input itself is not delayed).
           # Remove this line to turn the per-input read off.
@@ -169,6 +170,12 @@ jobs:
         run: |
           trap 'exit 143' TERM
           trap 'exit 130' INT
+          # Diagnostics only, not a fix: passive 1s host telemetry (loadavg,
+          # vmstat steal/iowait, free mem, >=50% CPU processes) so a red can be
+          # read against host contention. The logs land in tmp/diagnostics and
+          # upload with the rest only when the job failed.
+          bash script/host_sampler.sh "${{ github.workspace }}/tmp/diagnostics/hostload"
+          trap 'kill $(cat "${{ github.workspace }}/tmp/diagnostics/hostload.pids" 2>/dev/null) 2>/dev/null || true' EXIT
           bin/rails db:test:prepare && bin/rails test:system -v
 
       - name: Keep diagnostics and screenshots from a failed system test run

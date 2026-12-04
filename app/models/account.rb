@@ -13,8 +13,17 @@ class Account < ApplicationRecord
   # carries as category debt instead of reducing next month's Ready to
   # Assign (spec: AccountType).
   CREDIT_TYPES = %w[creditCard lineOfCredit].freeze
+  # Loan types the web form can set up (#66 LOAN-01). Auto Loan and Mortgage
+  # have observed setups; the other loan types stay unavailable.
+  # [reference, captured 2026-12-01] YNAB's "Mortgages and Loans" group
+  # offers exactly these six types, in this order.
+  LOAN_TYPES = %w[mortgage autoLoan studentLoan personalLoan medicalDebt otherDebt].freeze
 
   belongs_to :budget
+  # The optional plan category a loan is paired with (#66 LOAN-01). Setup and
+  # a later category delete leave the pairing as plain data: nothing is
+  # assigned or moved by pairing.
+  belongs_to :paired_category, class_name: "Category", optional: true
   has_many :transactions, dependent: :destroy
   has_one :transfer_payee, -> { where(deleted: false) }, class_name: "Payee",
     foreign_key: :transfer_account_id, inverse_of: :transfer_account, dependent: :destroy
@@ -32,6 +41,9 @@ class Account < ApplicationRecord
   after_update :sync_payment_category_name, if: -> { credit? && saved_change_to_name? }
 
   validates :name, presence: true
+  validates :interest_rate, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }, allow_nil: true
+  validates :minimum_payment, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :escrow, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
   # Account POST records starting funds in the ledger atomically. Model
   # fixtures/imports can still create raw accounts without inventing
@@ -41,7 +53,9 @@ class Account < ApplicationRecord
       amount = attributes.fetch("balance")
       account = budget.accounts.create!(
         name: attributes["name"], type: attributes["type"],
-        on_budget: !%w[otherAsset otherLiability].include?(attributes["type"])
+        on_budget: !(%w[otherAsset otherLiability] + LOAN_TYPES).include?(attributes["type"]),
+        interest_rate: attributes["interest_rate"], minimum_payment: attributes["minimum_payment"],
+        escrow: attributes["escrow"], paired_category_id: attributes["paired_category_id"]
       )
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", "starting balance").first ||
         budget.payees.create!(name: "Starting Balance")
@@ -55,6 +69,93 @@ class Account < ApplicationRecord
     end
   end
 
+  LOAN_ACTIVITY = { "fee" => -1, "credit" => 1, "interest" => -1 }.freeze
+
+  # Records a loan Interest, Fee or Credit (#66 LOAN-03). [reference, observed
+  # 2026-11-30] each moves only the loan balance: no category, no Ready to
+  # Assign. `amount` is a positive milliunit figure; the kind sets the sign.
+  # `history` is the browser's UndoHistory. A repeat of the same request_id returns the first row and writes nothing.
+  def record_loan_activity!(kind:, amount:, date:, memo: nil, request_id: nil, history: nil)
+    raise Blocked, "Interest, fees and credits can only be recorded on a loan." unless loan?
+    sign = LOAN_ACTIVITY.fetch(kind) { raise Blocked, "Choose interest, a fee or a credit." }
+    raise Blocked, "Enter an amount above zero." unless amount.positive?
+    raise Blocked, "The date cannot be in the future." if date > Date.current
+
+    transaction do
+      lock!
+      raise Blocked, "This account is closed. Reopen it before recording activity." if closed?
+      existing = request_id && transactions.find_by(loan_request_id: request_id)
+      next existing if existing
+
+      entry = budget.transactions.new(account: self, date: date, amount: sign * amount,
+        cleared: "cleared", approved: true, memo: memo.presence, loan_kind: kind, loan_request_id: request_id)
+      # [engineering] recording the month's actual interest supersedes its
+      # estimated rows (the only reading that does not double-count; the
+      # estimate is balance-effective at payment time) — one tracked step.
+      replacing = kind == "interest" ? transactions.not_deleted.where(loan_kind: "interest_estimated", date: date.all_month).to_a : []
+      # Through the writer so the step is recorded for Undo and Redo.
+      TransactionWriter.new(budget, history: history).persist_new!(entry, replacing: replacing)
+    end
+  end
+
+  # #66 LOAN-08 Slice B side-row kinds: written only by record_loan_payment!,
+  # never accepted by the loan activity dialog (LOAN_ACTIVITY keys only).
+  LOAN_PAYMENT_SIDE_KINDS = %w[interest_estimated escrow].freeze
+
+  # #66 LOAN-08 escrow on subtype switch. [reference, captured 2026-12-01]
+  # saving a mortgage with an escrow amount adds one register line,
+  # "-$50.00 Escrow Held / Set aside by your lender", and the amount folds
+  # into the balance; saving 0.00 removes the line and restores the
+  # balance with no adjustment transaction. [engineering] the payee/memo
+  # split ("Escrow Held" / "Set aside by your lender"), the row's date
+  # (the save day) and the amount-change behavior (the line tracks the
+  # new amount) are unobserved.
+  ESCROW_HOLD_KIND = "escrow_hold".freeze
+  ESCROW_HOLD_PAYEE = "Escrow Held".freeze
+  ESCROW_HOLD_MEMO = "Set aside by your lender".freeze
+
+  # A repeat of the same request_id returns the first row and writes nothing.
+  def record_loan_payment!(from_account:, amount:, date:, memo: nil, request_id: nil, history: nil)
+    raise Blocked, "Payments can only be recorded on a loan." unless loan?
+    raise Blocked, "Enter an amount above zero." unless amount.to_i.positive?
+    raise Blocked, "The date cannot be in the future." if date > Date.current
+    raise Blocked, "Choose an account to pay from." if from_account.nil?
+
+    transaction do
+      lock!
+      raise Blocked, "This account is closed. Reopen it before recording a payment." if closed?
+      if from_account.id == id || from_account.budget_id != budget_id || !LOAN_PAYMENT_SOURCES.include?(from_account.type) || from_account.deleted?
+        raise Blocked, "Payments come from one of this plan's cash or credit accounts."
+      end
+      raise Blocked, "The account you pay from is closed." if from_account.closed?
+      # A consumed request id stays consumed: a match is returned unwritten
+      # whether its row is live or soft-deleted by Undo, so a stale or
+      # duplicate POST can never resurrect an undone payment, and Redo of the
+      # original step stays the only writer of that pair. A deliberate
+      # re-record arrives under the form's fresh per-render request id.
+      existing = request_id && from_account.transactions.find_by(loan_request_id: request_id)
+      next existing if existing
+
+      entry = budget.transactions.new(account: from_account, date: date, amount: -amount.to_i,
+        payee: budget.payees.not_deleted.find_or_create_by!(name: "Payment: #{name}"),
+        category: paired_category, transfer_account: self,
+        cleared: "cleared", approved: true, memo: memo.presence, loan_request_id: request_id)
+      begin
+        # [reference, audit 2026-12-01] interest-first month rule: while the
+        # month's interest is unrecorded, the estimated interest and escrow
+        # are held from the payment as loan-side rows; only the rest reduces
+        # principal. Once the month's interest is recorded the full amount
+        # moves ([reference] November LOAN-03/04 case).
+        side_rows = loan_payment_side_rows(amount.to_i, date, request_id)
+        TransactionWriter.new(budget, history: history).persist_new!(entry, extra_rows: side_rows)
+      rescue ActiveRecord::RecordNotUnique
+        # [engineering] A concurrent same-id submission won the insert between
+        # the replay check and the write; its row is the consumed record.
+        from_account.transactions.find_by!(loan_request_id: request_id)
+      end
+    end
+  end
+
   ADJUSTMENT_PAYEE_NAME = "Manual Balance Adjustment".freeze
 
   class Blocked < StandardError; end
@@ -62,15 +163,26 @@ class Account < ApplicationRecord
   # Tracking (off-budget) accounts are the only ones with a tested
   # adjustment/close reference (TRACK-01, TRACK-02). On-budget behavior
   # for these actions is untested, so it is refused rather than guessed.
+  def loan?
+    LOAN_TYPES.include?(type)
+  end
+
   def tracking?
     !on_budget?
   end
 
   # Records an auditable, category-less Manual Balance Adjustment so the
   # balance equals target without rewriting history.
-  def adjust_balance!(target)
-    raise Blocked, "Only tracking accounts can have their balance adjusted here." unless tracking?
-    raise Blocked, "This account is closed. Reopen it before changing its balance." if closed?
+  # The memo on a wizard-posted adjustment [reference, captured 2026-12-02:
+  # "Entered automatically by YNAB", brand substituted].
+  WIZARD_ADJUSTMENT_MEMO = "Entered automatically by Budgetify".freeze
+
+  def adjust_balance!(target, memo: ADJUSTMENT_PAYEE_NAME)
+    raise Blocked, "Only tracking and loan accounts can have their balance adjusted here." unless tracking? || loan?
+    # [reference, captured 2026-12-02] a closed loan still takes Update Balance:
+    # the adjustment posts and the loan stays closed. A closed tracking account
+    # was not captured, so it stays refused [engineering].
+    raise Blocked, "This account is closed. Reopen it before changing its balance." if closed? && !loan?
     delta = target - balance
     return nil if delta.zero?
 
@@ -78,9 +190,52 @@ class Account < ApplicationRecord
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", ADJUSTMENT_PAYEE_NAME.downcase).first ||
         budget.payees.create!(name: ADJUSTMENT_PAYEE_NAME)
       entry = budget.transactions.create!(account: self, payee: payee, date: Date.current,
-        amount: delta, cleared: "cleared", approved: true, memo: ADJUSTMENT_PAYEE_NAME)
+        amount: delta, cleared: "cleared", approved: true, memo: memo)
       entry.apply_amounts!(+1)
       entry
+    end
+  end
+
+  # #66 LOAN-08 (#298): the Update Balance wizard's Yes path writes no
+  # transaction but advances the account's "Updated" timestamp [reference,
+  # captured 2026-12-02].
+  def mark_balance_checked!
+    update!(balance_checked_at: Time.current)
+  end
+
+  # #66 LOAN-08 (#302) [reference, captured 2026-12-02]: the payoff
+  # celebration appears when the loan's remaining balance reaches $0.00,
+  # not only when the loan is closed. Armed once: paid_off_at stays set
+  # even if the balance later leaves 0 [engineering, unverified].
+  def arm_paid_off!
+    update!(paid_off_at: Time.current) if loan? && balance.zero? && paid_off_at.nil?
+  end
+
+  # Keeps the one escrow hold line in step with the stored escrow amount:
+  # create when an amount appears, retarget when it changes, remove when
+  # it goes to zero or the subtype leaves mortgage (removal restores the
+  # balance by deleting the line, never by posting a reversal).
+  def sync_escrow_hold!(new_amount)
+    row = transactions.not_deleted.find_by(loan_kind: ESCROW_HOLD_KIND)
+    amount = new_amount.to_i
+    transaction do
+      if amount <= 0
+        next unless row
+        row.apply_amounts!(-1)
+        row.update!(deleted: true)
+      elsif row
+        next if row.amount == -amount
+        row.apply_amounts!(-1)
+        row.update!(amount: -amount)
+        row.apply_amounts!(+1)
+      else
+        payee = budget.payees.not_deleted.where("LOWER(name) = ?", ESCROW_HOLD_PAYEE.downcase).first ||
+          budget.payees.create!(name: ESCROW_HOLD_PAYEE)
+        entry = budget.transactions.create!(account: self, payee: payee, date: Date.current,
+          amount: -amount, cleared: "cleared", approved: true,
+          memo: ESCROW_HOLD_MEMO, loan_kind: ESCROW_HOLD_KIND)
+        entry.apply_amounts!(+1)
+      end
     end
   end
 
@@ -142,13 +297,43 @@ class Account < ApplicationRecord
 
   # Close zeroes a tracking balance with an adjustment and keeps history.
   def close!
-    raise Blocked, "Only tracking accounts with a nonzero balance can be closed with a zeroing adjustment; this account is on budget." if !tracking? && !balance.zero?
+    raise Blocked, "Only tracking and loan accounts with a nonzero balance can be closed with a zeroing adjustment; this account is on budget." if !(tracking? || loan?) && !balance.zero?
     transaction do
-      adjust_balance!(0) if tracking?
-      update!(closed: true)
+      # [reference, captured 2026-12-01] closing a balanced loan zeroes it via
+      # an automatic adjustment ("Adjust Balance & Close"); the adjustment
+      # stays after reopening.
+      adjust_balance!(0) if tracking? || loan?
+      unpair_closed_loan! if loan?
+      # [engineering] the first close of a loan arms the celebration banner; a
+      # later close does not re-arm it once dismissed (observed once in the
+      # reference, 2026-12-02).
+      update!(closed: true, paid_off_at: (loan? ? (paid_off_at || Time.current) : paid_off_at))
     end
     self
   end
+
+  # Celebration banner: armed by the first close or by the balance
+  # reaching $0.00 (#302), shown until dismissed, also after a re-open
+  # [reference, spec section 12 and captures 2026-12-02].
+  def celebration_banner? = paid_off_at.present? && celebration_dismissed_at.nil?
+
+  # Pairing prompt: a loan with no paired category, until dismissed.
+  def pair_banner? = paired_category.nil? && pair_banner_dismissed_at.nil?
+
+  # #66 LOAN-08 [reference, captured 2026-12-01 and 2026-12-02, with and
+  # without escrow]: closing a loan UNPAIRS its category and deletes the
+  # category's debt payment target. Reopening and re-pairing restore the
+  # pairing only, not the target. The loan keeps its rate, minimum payment
+  # and escrow. [engineering] a category whose goal is not a debt target
+  # keeps it.
+  def unpair_closed_loan!
+    category = paired_category
+    return unless category
+
+    MonthlyTarget.clear!(category) if category.goal_type == "DEBT"
+    update!(paired_category_id: nil)
+  end
+  private :unpair_closed_loan!
 
   # Reopening returns the account at 0, not its pre-close balance.
   def reopen!
@@ -209,7 +394,142 @@ class Account < ApplicationRecord
   end
   validates :type, inclusion: { in: TYPES }
 
+  # The side rows linked to a recorded payment, by its request id
+  # suffixes (an edit re-generates them as "<rid>#<kind>", "<rid>#<kind>#g2",
+  # ... because the unique request-id index counts deleted rows). Payments
+  # without a request id predate Slice B and have none.
+  def loan_payment_side_rows_for(source)
+    return transactions.none if source.loan_request_id.blank?
+
+    # The request id is data, not a pattern: escape LIKE metacharacters so a
+    # crafted id cannot swallow another payment's side rows (#260 review).
+    rid = self.class.sanitize_sql_like(source.loan_request_id)
+    transactions.not_deleted.where(loan_kind: LOAN_PAYMENT_SIDE_KINDS)
+      .where(LOAN_PAYMENT_SIDE_KINDS.map { "loan_request_id LIKE ? ESCAPE '\\'" }.join(" OR "),
+        *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{rid}##{kind}%" })
+  end
+
+  # [engineering] editing a payment replaces its side rows outright: the
+  # old rows go, fresh ones derive from the new amount and date (a date
+  # move re-derives against the new month), inside the edit's tracked step.
+  def revised_loan_payment_side_rows(source, new_amount, new_date)
+    old = loan_payment_side_rows_for(source).to_a
+    return [ old, [] ] if month_interest_recorded?(new_date)
+
+    # The editor hands over the cash-side row; what moves this account's
+    # month-start balance is the loan-side mirror.
+    moved = source.account_id == id ? source : source.transfer_transaction
+    interest = estimated_interest_portion(new_amount, new_date, excluding: old,
+      month_start_excluding: old + [ moved ].compact)
+    [ old, build_loan_payment_side_rows(interest, new_amount, new_date, source.loan_request_id) ]
+  end
+
+
   private
+
+
+    # The estimated-interest and escrow rows a payment holds back
+    # ([reference, audit 2026-12-01]: "Interest Charges This Month — Estimated"
+    # and "Escrow Held" lines; the balance moves by exactly payment minus
+    # both). Empty when the month's interest is already recorded.
+    def loan_payment_side_rows(amount, date, request_id)
+      return [] if month_interest_recorded?(date)
+
+      build_loan_payment_side_rows(estimated_interest_portion(amount, date), amount, date, request_id)
+    end
+
+    def build_loan_payment_side_rows(interest, amount, date, request_id)
+      held = [ amount - interest, escrow.to_i ].min
+      rows = []
+      if interest.positive?
+        rows << budget.transactions.new(account: self, date: date, amount: -interest,
+          cleared: "cleared", approved: true, memo: "Estimated interest",
+          loan_kind: "interest_estimated", loan_request_id: request_id && unique_side_row_rid("#{request_id}#interest_estimated"))
+      end
+      if held.positive?
+        rows << budget.transactions.new(account: self, date: date, amount: -held,
+          cleared: "cleared", approved: true, memo: "Escrow held",
+          loan_kind: "escrow", loan_request_id: request_id && unique_side_row_rid("#{request_id}#escrow"))
+      end
+      rows
+    end
+
+    # Deleted rows keep their request id (the unique index counts them), so a
+    # re-derived side row takes the next free generation of its base id.
+    def unique_side_row_rid(base)
+      rid = base
+      n = 2
+      while transactions.where(loan_request_id: rid).exists?
+        rid = "#{base}#g#{n}"
+        n += 1
+      end
+      rid
+    end
+
+    def month_interest_recorded?(date)
+      transactions.not_deleted.exists?(loan_kind: "interest", date: date.all_month)
+    end
+
+    # Interest covered by earlier payments this month, then the new payment's
+    # portion: interest first, then escrow, then principal ([engineering] the
+    # payment-smaller-than-both case is uncaptured; YNAB's line order).
+    def estimated_interest_portion(amount, date, excluding: [], month_start_excluding: [])
+      total = estimated_month_interest(date, excluding: month_start_excluding)
+      return 0 unless total.positive?
+
+      covered = transactions.not_deleted.where(loan_kind: "interest_estimated", date: date.all_month).where.not(id: excluding.map(&:id)).sum(:amount).abs
+      [ amount, [ total - covered, 0 ].max ].min
+    end
+
+    # [engineering] the month's estimated total is derived from the balance at
+    # the start of the payment's month (current balance minus every row dated
+    # in or after that month): the only reading consistent with both reference
+    # figures ($48.75 total before AND after the balance moved). Milliunits,
+    # half-up at the cent (YNAB money has no sub-cent precision):
+    # 1,000,000 x 5%/12 = 4166.67 milli -> $4.17 = 4170; 9,750,000 x 6%/12 = 48,750.
+    # Month-start balance = current balance minus this month's rows; an edit
+    # that MOVES a payment across a month boundary also backs the moved row
+    # and its replaced side rows out of the pre-month balance (#260 review).
+    def estimated_month_interest(date, excluding: [])
+      return 0 if interest_rate.nil? || interest_rate <= 0
+
+      (BigDecimal(month_start_balance(date, excluding: excluding).abs.to_s) * interest_rate / 100 / 12 / 10).round(0).to_i * 10
+    end
+
+    # The balance at the start of date's month: the current balance minus
+    # every row dated in or after that month (see estimated_month_interest).
+    # [reference, audit 2026-12-01 s6] the Escrow Held fold is a standing part
+    # of the balance, not a month's movement: interest is estimated on the
+    # escrow-INCLUSIVE balance ($9,800.00 x 6% / 12 = $49.00, not $48.75), so
+    # that row is not backed out even when it is dated in the payment's month.
+    # [engineering] a hold row dated in a LATER month than date's month did not
+    # exist yet at that month's start, so it is still backed out there.
+    def month_start_balance(date, excluding: [])
+      carried = excluding.select { |row| row.account_id == id && row.date < date.beginning_of_month }.sum(&:amount)
+      # [reference, captured 2026-12-02] a loan opened in the payment's month
+      # estimates the same interest as one opened earlier ($56.88 on $9,750 at
+      # 7%), so the opening row is part of the month-start balance.
+      balance.to_i - carried - transactions.not_deleted.where("date >= ?", date.beginning_of_month)
+        .where(opening_balance: [ false, nil ])
+        .where("loan_kind IS NULL OR loan_kind <> ? OR date >= ?", ESCROW_HOLD_KIND,
+          date.beginning_of_month.next_month).sum(:amount)
+    end
+
+    public :estimated_month_interest, :month_start_balance
+
+    # Accounts a loan payment can come from (#66 LOAN-04). [reference, observed
+    # 2026-11-30] the From Account picker offers cash and credit accounts.
+    LOAN_PAYMENT_SOURCES = %w[checking savings cash creditCard].freeze
+
+    # Records a loan payment (#66 LOAN-04). [reference, observed 2026-11-30] the
+    # FULL amount moves: the loan balance drops by the whole payment and the
+    # register and loan page show it as one row (no principal/interest split
+    # appears per payment; YNAB's estimate copy belongs to its payoff
+    # simulator, which stays out of scope). The source register row carries payee
+    # "Payment: <loan name>" and the paired category, so the category's
+    # Available can go negative; Ready to Assign does not move. The loan side
+    # is the transfer mirror (inflow, category-less). A repeat of the same
+
     def create_payment_category
       ensure_payment_category!
     end

@@ -28,6 +28,22 @@ class PlanGrid
     "money_available" => ->(line) { line[:available].positive? }
   }.freeze
 
+  # #59 VIEW-01: keep only the categories a saved view holds. Same shape and the
+  # same group-total rule as .filter: groups with no kept row are dropped and a
+  # shown group's totals are summed over the rows that are shown. Nothing is written.
+  def self.restrict_to(rows, category_ids)
+    allowed = category_ids.to_set
+    hidden = 0
+    kept = rows.filter_map do |entry|
+      lines = entry[:rows].select { |line| allowed.include?(line[:category].id) }
+      hidden += entry[:rows].size - lines.size
+      next if lines.empty?
+      entry.merge(rows: lines, assigned: lines.sum { |r| r[:assigned] },
+        activity: lines.sum { |r| r[:activity] }, available: lines.sum { |r| r[:available] })
+    end
+    [ kept, hidden ]
+  end
+
   def self.filter(rows, key)
     test = FILTERS.fetch(key)
     hidden = 0

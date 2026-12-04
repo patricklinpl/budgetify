@@ -5,31 +5,47 @@ module Users
     layout "app_shell"
 
     before_action :set_budget
-    before_action :set_account, only: %i[edit update destroy close reopen adjust]
+    before_action :set_account, only: %i[edit update destroy close reopen dismiss_banner adjust loan_activity loan_payment]
 
     BALANCE_PATTERN = /\A-?\d{1,12}(\.\d{1,3})?\z/
 
-    # Types offered on the form. Loan types have no tested setup yet, so they
-    # are listed as unavailable instead of silently missing.
+    # Types offered on the form. [reference, captured 2026-12-01] the loan
+    # types follow YNAB's "Mortgages and Loans" order: Mortgage, Auto Loan,
+    # Student Loan, Personal Loan, Medical Debt, Other Debt (#66 LOAN-08
+    # Slice F).
     TYPE_OPTIONS = [
       [ "Checking", "checking" ], [ "Savings", "savings" ], [ "Cash", "cash" ],
       [ "Credit Card", "creditCard" ], [ "Line of Credit", "lineOfCredit" ],
-      [ "Asset (tracking)", "otherAsset" ], [ "Liability (tracking)", "otherLiability" ]
+      [ "Asset (tracking)", "otherAsset" ], [ "Liability (tracking)", "otherLiability" ],
+      [ "Mortgage", "mortgage" ], [ "Auto Loan", "autoLoan" ],
+      [ "Student Loan", "studentLoan" ], [ "Personal Loan", "personalLoan" ],
+      [ "Medical Debt", "medicalDebt" ], [ "Other Debt", "otherDebt" ]
     ].freeze
-    UNAVAILABLE_TYPES = [ "Mortgage", "Auto Loan", "Student Loan", "Personal Loan", "Medical Debt", "Other Debt" ].freeze
+    UNAVAILABLE_TYPES = [].freeze
+    RATE_PATTERN = /\A\d{1,3}(\.\d{1,3})?\z/
+    PAIR_CHOICES = %w[none existing new].freeze
+    ESCROW_CHOICES = %w[no yes].freeze
 
     def new
-      @form = { name: "", type: "", balance: "" }
+      @form = blank_form
       @errors = []
     end
 
     def create
       attrs = account_params
-      @form = { name: attrs[:name].to_s.strip, type: attrs[:type].to_s, balance: attrs[:balance].to_s.strip }
+      @form = blank_form.merge(attrs.to_h.symbolize_keys.transform_values { |v| v.to_s.strip }.slice(*blank_form.keys))
       @errors = validate_new(@form)
       return render(:new, status: :unprocessable_entity) if @errors.any?
 
-      account = Account.open!(budget: @budget, attributes: { "name" => @form[:name], "type" => @form[:type], "balance" => to_milliunits(@form[:balance]) })
+      account = nil
+      Account.transaction do
+        attributes = { "name" => @form[:name], "type" => @form[:type], "balance" => to_milliunits(@form[:balance]) }
+        if loan_type?(@form[:type])
+          attributes["balance"] = -attributes["balance"]
+          attributes.merge!(loan_attributes)
+        end
+        account = Account.open!(budget: @budget, attributes: attributes)
+      end
       redirect_to users_budget_path(@budget.public_id, account: account.public_id), notice: "Account added."
     rescue ActiveRecord::RecordInvalid => e
       @errors = [ e.record.errors.full_messages.to_sentence ]
@@ -37,19 +53,64 @@ module Users
     end
 
     def edit
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = []
     end
 
     def update
-      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note) : ActionController::Parameters.new.permit
+      attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :type, :rate, :payment, :escrow, :pair_category) : ActionController::Parameters.new.permit
       @form = { name: attrs[:name].to_s.strip, note: attrs[:note].to_s }
+      # [reference, captured 2026-12-01] Edit Account on a loan also takes the
+      # interest rate, minimum monthly payment and (mortgages only) the
+      # monthly escrow or fee amount; the loan simply recomputes, with no
+      # apply-going-forward dialog. A key absent from the submission keeps
+      # its current value; the edit form always submits all three.
+      if @account.loan?
+        current = edit_form
+        # #66 LOAN-08 Slice F: [reference, captured 2026-12-01] the Edit
+        # Account dialog's Loan Type select offers all six subtypes and the
+        # subtype is changeable in place. [engineering] the switch is
+        # relabel-only: rate, minimum, escrow, pairing and every projection
+        # carry over unchanged (the reference's own effect is unobserved -
+        # next-capture list).
+        @form[:type] = attrs.key?(:type) ? attrs[:type].to_s : @account.type
+        @form.merge!(rate: attrs.key?(:rate) ? attrs[:rate].to_s.strip : current[:rate],
+          payment: attrs.key?(:payment) ? attrs[:payment].to_s.strip : current[:payment],
+          escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow],
+          pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
+      end
       @errors = []
       @errors << name_error unless PlanLifecycle.clean_name(@form[:name])
       @errors << "The note can be up to 2000 characters." if @form[:note].length > 2000
+      @errors.concat(validate_loan_edit(@form)) if @account.loan?
       return render(:edit, status: :unprocessable_entity) if @errors.any?
 
-      @account.update!(name: @form[:name], note: @form[:note].presence)
+      updates = { name: @form[:name], note: @form[:note].presence }
+      if @account.loan?
+        updates[:type] = @form[:type]
+        updates[:interest_rate] = BigDecimal(@form[:rate])
+        updates[:minimum_payment] = to_milliunits(@form[:payment])
+        # Pair/Unpair (#66 LOAN-08 Slice C3): [reference, captured 2026-12-01]
+        # pairing is plain data - no transactions, assignments or targets move.
+        updates[:paired_category_id] = pair_category_for(@form[:pair_category])&.id
+        # [reference, captured 2026-12-01] the escrow amount is mortgage-only
+        # and saves when the dialog's Loan Type is Mortgage, whatever the
+        # account's previous subtype (Auto Loan -> Mortgage with $50.00
+        # escrow gains the escrow, its "Escrow Held" register line and the
+        # balance fold). A blank field clears the amount: the line goes and
+        # the balance restores with no adjustment transaction. [engineering]
+        # switching away from Mortgage strips the escrow and its line: the
+        # reference traps the amount into Today's Balance on save, but this
+        # Edit Account has no balance field, and stripping is the clean
+        # two-step the reference itself documents.
+        if @form[:type] == "mortgage"
+          updates[:escrow] = attrs.key?(:escrow) ? (@form[:escrow].present? ? to_milliunits(@form[:escrow]) : nil) : @account.escrow
+        else
+          updates[:escrow] = nil
+        end
+      end
+      @account.update!(updates)
+      @account.sync_escrow_hold!(updates[:escrow]) if @account.loan?
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Account saved."
     end
 
@@ -57,7 +118,7 @@ module Users
       @account.close!
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account closed."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -67,20 +128,107 @@ module Users
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account reopened at zero."
     end
 
-    # Manual Balance Adjustment (TRACK-01): tracking accounts only. On-budget
-    # adjustment has no tested reference behavior and is refused with a reason.
+    # #66 LOAN-08 [reference, captured 2026-12-02]: the X on the celebration
+    # and pairing banners dismisses them for good; they stay gone after a
+    # reload and a re-open. Loans only; any other banner name is ignored.
+    BANNER_COLUMNS = { "celebration" => :celebration_dismissed_at, "pair" => :pair_banner_dismissed_at }.freeze
+
+    # #66 LOAN-08 [reference-inferred, captured 2026-12-02]: the simulator
+    # banner's dismissal is global, so it is stored on the budget.
+    def dismiss_banner
+      if params[:banner].to_s == "simulator"
+        @budget.update!(simulator_banner_dismissed_at: Time.current)
+      else
+        column = BANNER_COLUMNS[params[:banner].to_s]
+        @account.update!(column => Time.current) if column && @account.loan?
+      end
+      redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
+    end
+
+    # Manual Balance Adjustment (TRACK-01): tracking accounts, and loans
+    # (#66 LOAN-08 Slice C2). Other on-budget adjustment has no tested
+    # reference behavior and is refused with a reason.
     def adjust
-      text = params.dig(:adjustment, :balance).to_s.strip
+      # Accept a prefilled or pasted currency value ("$9,750.00").
+      text = params.dig(:adjustment, :balance).to_s.strip.gsub(/[$,]/, "")
       unless text.match?(BALANCE_PATTERN)
-        @form = { name: @account.name, note: @account.note.to_s }
+        @form = edit_form
         @errors = [ "Enter the new balance as a number such as 1000.00 or -50.25." ]
         return render(:edit, status: :unprocessable_entity)
       end
 
-      @account.adjust_balance!(to_milliunits(text))
+      # [reference, captured 2026-12-01] a loan's Today's Balance takes the
+      # amount owed as a positive number; the automatic adjustment lands on
+      # the same side as the opening row.
+      if @account.loan? && text.start_with?("-")
+        @form = edit_form
+        @errors = [ "Enter the loan balance as the amount you owe, not a negative number." ]
+        return render(:edit, status: :unprocessable_entity)
+      end
+      target = to_milliunits(text)
+      target = -target if @account.loan?
+
+      @account.adjust_balance!(target)
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance adjusted."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
+      @errors = [ e.message ]
+      render :edit, status: :unprocessable_entity
+    end
+
+    # Loan Interest, Fee or Credit (#66 LOAN-03). Balance-only records.
+    def loan_activity
+      raw = params[:activity].is_a?(ActionController::Parameters) ? params[:activity].permit(:kind, :amount, :date, :memo, :request_id) : ActionController::Parameters.new.permit
+      text = raw[:amount].to_s.strip
+      date = Date.iso8601(raw[:date].to_s) rescue nil
+      errors = []
+      errors << "Enter the amount as a number above zero, such as 20.00." unless text.match?(/\A\d{1,12}(\.\d{1,3})?\z/) && text.to_d.positive?
+      errors << "Enter a valid date." unless date
+      errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
+      if errors.any?
+        @form = edit_form
+        @errors = errors
+        return render(:edit, status: :unprocessable_entity)
+      end
+
+      @account.record_loan_activity!(kind: raw[:kind].to_s, amount: to_milliunits(text), date: date,
+        memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
+      redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Loan #{raw[:kind]} recorded."
+    rescue Account::Blocked => e
+      @form = edit_form
+      @errors = [ e.message ]
+      render :edit, status: :unprocessable_entity
+    end
+
+    # Records a loan payment from one of the plan's cash or credit accounts
+    # (#66 LOAN-04). [reference, observed 2026-11-30] the full amount moves;
+    # the paired category's Available can go negative; Ready to Assign is
+    # untouched. The source row carries payee "Payment: <loan name>".
+    # The Nov 30 loan read a full-amount drop because it had a recorded
+    # interest that month (not its opening date);
+    # LOAN-08 Slice B holds estimated interest and escrow back when the
+    # month has a start balance (Account#record_loan_payment!).
+    def loan_payment
+      raw = params[:payment].is_a?(ActionController::Parameters) ? params[:payment].permit(:from_account_id, :amount, :date, :memo, :request_id) : ActionController::Parameters.new.permit
+      text = raw[:amount].to_s.strip
+      date = Date.iso8601(raw[:date].to_s) rescue nil
+      from = @budget.accounts.not_deleted.find_by(public_id: raw[:from_account_id].to_s)
+      errors = []
+      errors << "Choose an account to pay from." if from.nil?
+      errors << "Enter the amount as a number above zero, such as 20.00." unless text.match?(/\A\d{1,12}(\.\d{1,3})?\z/) && text.to_d.positive?
+      errors << "Enter a valid date." unless date
+      errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
+      if errors.any?
+        @form = edit_form
+        @errors = errors
+        return render(:edit, status: :unprocessable_entity)
+      end
+
+      @account.record_loan_payment!(from_account: from, amount: to_milliunits(text), date: date,
+        memo: raw[:memo].to_s.strip, request_id: raw[:request_id].to_s.presence, history: undo_history)
+      redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Payment recorded from #{from.name}."
+    rescue Account::Blocked => e
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -89,7 +237,7 @@ module Users
       @account.delete_opening_only!
       redirect_to users_budget_path(@budget.public_id), notice: "Account deleted."
     rescue Account::Blocked => e
-      @form = { name: @account.name, note: @account.note.to_s }
+      @form = edit_form
       @errors = [ e.message ]
       render :edit, status: :unprocessable_entity
     end
@@ -105,23 +253,122 @@ module Users
 
       def account_params
         raw = params[:account]
-        raw.is_a?(ActionController::Parameters) ? raw.permit(:name, :type, :balance) : ActionController::Parameters.new.permit
+        raw.is_a?(ActionController::Parameters) ? raw.permit(:name, :type, :balance, :rate, :payment, :escrow_choice, :escrow, :pair, :pair_category, :pair_name, :pair_group) : ActionController::Parameters.new.permit
+      end
+
+      def blank_form
+        { name: "", type: "", balance: "", rate: "", payment: "", escrow_choice: "no", escrow: "", pair: "none", pair_category: "", pair_name: "", pair_group: "" }
+      end
+
+      def loan_type?(type)
+        Account::LOAN_TYPES.include?(type)
       end
 
       def validate_new(form)
         errors = []
         errors << name_error unless PlanLifecycle.clean_name(form[:name])
-        errors << "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type])
+        errors << "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type]) || loan_type?(form[:type])
         errors << "Enter the current balance as a number such as 1000.00 or -50.25." unless form[:balance].match?(BALANCE_PATTERN)
+        errors.concat(validate_loan(form)) if loan_type?(form[:type]) && errors.none? { |e| e.include?("balance") }
         errors
       end
 
-      def name_error
-        "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters."
+      def validate_loan(form)
+        errors = []
+        errors << "Enter the loan balance as the amount you owe, not a negative number." if form[:balance].start_with?("-")
+        errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
+        errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+        errors << "Choose how to pair a category." unless PAIR_CHOICES.include?(form[:pair])
+        # [reference, audit 2026-11-30] a mortgage setup asks whether the loan
+        # has an escrow or impound account; Yes takes the monthly amount. The
+        # question is mortgage-only: other loan types neither validate nor
+        # store it, matching the gated form fields.
+        if form[:type] == "mortgage"
+          errors << "Choose whether the loan has an escrow account." unless ESCROW_CHOICES.include?(form[:escrow_choice])
+          if form[:escrow_choice] == "yes" && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+            errors << "Enter the monthly escrow amount as a number such as 20.00."
+          end
+        end
+        case form[:pair]
+        when "existing"
+          errors << "Choose a category to pair, or skip pairing." unless paired_category(form)
+        when "new"
+          errors << "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(form[:pair_name])
+          errors << "Choose a category group for the new category." unless pair_group(form)
+        end
+        errors
+      end
+
+      def paired_category(form)
+        @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).find_by(public_id: form[:pair_category])
+      end
+
+      def pair_group(form)
+        @budget.category_groups.not_deleted.where(internal: false).find_by(public_id: form[:pair_group])
+      end
+
+      # The new category is created inside the same transaction as the loan, so
+      # a failed setup leaves neither behind.
+      def loan_attributes
+        category = case @form[:pair]
+        when "existing" then paired_category(@form)
+        when "new" then @budget.categories.create!(category_group: pair_group(@form), name: PlanLifecycle.clean_name(@form[:pair_name]))
+        end
+        { "interest_rate" => BigDecimal(@form[:rate]), "minimum_payment" => to_milliunits(@form[:payment]),
+          "escrow" => (@form[:type] == "mortgage" && @form[:escrow_choice] == "yes" ? to_milliunits(@form[:escrow]) : nil),
+          "paired_category_id" => category&.id }
       end
 
       def to_milliunits(text)
         (BigDecimal(text) * 1000).to_i
+      end
+
+      # The edit form covers name and note for every account, plus the loan
+      # fields (rate, minimum payment, mortgage escrow) for loan accounts.
+      def edit_form
+        form = { name: @account.name, note: @account.note.to_s }
+        if @account.loan?
+          form[:type] = @account.type
+          form[:rate] = @account.interest_rate ? @account.interest_rate.to_s("F").sub(/\.0+\z/, "") : ""
+          form[:payment] = @account.minimum_payment ? from_milliunits(@account.minimum_payment) : ""
+          form[:escrow] = @account.escrow ? from_milliunits(@account.escrow) : ""
+          form[:pair_category] = @account.paired_category&.public_id.to_s
+        end
+        form
+      end
+
+      # Pair targets match setup eligibility: live, non-internal categories
+      # that are not a credit card's payment category. Blank means unpaired.
+      def pair_category_for(public_id)
+        return nil if public_id.blank?
+        @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).find_by(public_id: public_id)
+      end
+
+      def pair_categories
+        @pair_categories ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name)
+      end
+      helper_method :pair_categories
+
+      def validate_loan_edit(form)
+        errors = []
+        errors << "Choose a loan type." unless Account::LOAN_TYPES.include?(form[:type])
+        errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
+        errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+        if form[:type] == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
+          errors << "Enter the monthly escrow amount as a number such as 20.00."
+        end
+        if form.key?(:pair_category) && form[:pair_category].present? && pair_category_for(form[:pair_category]).nil?
+          errors << "Choose a category to pair, or leave the loan unpaired."
+        end
+        errors
+      end
+
+      def from_milliunits(value)
+        format("%.2f", value / 1000.0)
+      end
+
+      def name_error
+        "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters."
       end
   end
 end

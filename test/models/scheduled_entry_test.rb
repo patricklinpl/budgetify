@@ -1,4 +1,5 @@
 require "test_helper"
+require_relative "scheduled_transaction_next_date_test"
 
 # #61 Enter Now at the model level. [reference T] = the audit's persisted
 # vectors (SCHED-01, SCHED-BOUNDARY-01/02). [engineering] = refusals, Undo
@@ -39,6 +40,33 @@ class ScheduledEntryTest < ActiveSupport::TestCase
       [ transaction.date, transaction.amount, transaction.cleared, transaction.account_id, transaction.category_id, transaction.memo ]
     assert_equal Date.new(@today.year + 1, 12, 20), sched.reload.date_next
     assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], balances
+  end
+
+  # SCHED-03: the audit's twiceAMonth table as persisted end-to-end vectors.
+  # Each input is a real schedule's persisted date_next; entering posts one
+  # transaction and advances the row to the expected next date. 2026-12-20 and
+  # 2027-02-15 are the audit's observed persisted vectors [reference T]; the
+  # other 12 are its client-helper vectors [reference C], verified here end to
+  # end. Time travels to the audit date (2026-11-23) so every input is
+  # future-dated, as the vectors were captured.
+  ScheduledTransactionNextDateTest::VECTORS.each do |from, to|
+    test "persisted twiceAMonth schedule #{from} advances to #{to} when entered [SCHED-03]" do
+      travel_to Date.new(2026, 11, 23) do
+        sched = schedule(date_next: Date.parse(from))
+        assert_difference -> { @plan.transactions.where(deleted: false).count }, 1 do
+          @entry.enter_now!(sched)
+        end
+        assert_equal Date.parse(to), sched.reload.date_next
+      end
+    end
+  end
+
+  test "entering on a cash account marks the posting cleared; other accounts stay uncleared [reference: YNAB support doc, Scheduled Transactions: A Guide]" do
+    cash = @plan.accounts.create!(name: "Wallet", type: "cash")
+    on_cash = @entry.enter_now!(schedule(account: cash))
+    assert_equal "cleared", on_cash.cleared
+    on_checking = @entry.enter_now!(schedule)
+    assert_equal "uncleared", on_checking.cleared
   end
 
   test "a duplicate advances alone and the original keeps its date [reference T SCHED-BOUNDARY-01]" do
@@ -98,7 +126,7 @@ class ScheduledEntryTest < ActiveSupport::TestCase
   end
 
   test "eligibility is judged on the locked row, not on a copy loaded before a concurrent change [engineering]" do
-    { deleted: true, frequency: "monthly", transfer_account_id: @plan.accounts.create!(name: "Savings", type: "savings").id,
+    { deleted: true, frequency: "never", transfer_account_id: @plan.accounts.create!(name: "Savings", type: "savings").id,
       date_next: @today }.each do |field, value|
       sched = schedule
       stale_copy = ScheduledTransaction.find(sched.id)
@@ -145,7 +173,6 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     other_account = other_plan.accounts.create!(name: "Other", type: "checking")
     savings = @plan.accounts.create!(name: "Savings", type: "savings")
     cases = {
-      "other frequency" => schedule(frequency: "monthly"),
       "never" => schedule(frequency: "never"),
       "due today" => schedule(date_next: @today),
       "past due" => schedule(date_next: @today - 3),
@@ -169,5 +196,32 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     Transaction.transaction { writer.persist_new!(writer.build({ "account_id" => @account.public_id, "date" => @today.iso8601, "amount" => -1_000, "cleared" => "uncleared" })) }
     @history.undo!
     assert_equal 0, @plan.transactions.where(deleted: false).count
+  end
+
+  # SCHED-04 [reference, observed 2026-11-29]: Enter Now steps the anchored
+  # cadence for every repeating frequency; Monthly anchored Jan 31 went to
+  # Feb 28 then Mar 31 (month-end intent kept, no drift).
+  { "monthly" => [ Date.new(2027, 1, 31), Date.new(2027, 2, 28), Date.new(2027, 3, 31) ],
+    "daily" => [ Date.new(2027, 1, 31), Date.new(2027, 2, 1), Date.new(2027, 2, 2) ],
+    "weekly" => [ Date.new(2027, 1, 31), Date.new(2027, 2, 7), Date.new(2027, 2, 14) ],
+    "everyOtherWeek" => [ Date.new(2027, 1, 31), Date.new(2027, 2, 14), Date.new(2027, 2, 28) ],
+    "every4Weeks" => [ Date.new(2027, 1, 31), Date.new(2027, 2, 28), Date.new(2027, 3, 28) ],
+    "everyOtherMonth" => [ Date.new(2027, 1, 31), Date.new(2027, 3, 31), Date.new(2027, 5, 31) ],
+    "every3Months" => [ Date.new(2027, 1, 31), Date.new(2027, 4, 30), Date.new(2027, 7, 31) ],
+    "every4Months" => [ Date.new(2027, 1, 31), Date.new(2027, 5, 31), Date.new(2027, 9, 30) ],
+    "twiceAYear" => [ Date.new(2027, 1, 31), Date.new(2027, 7, 31), Date.new(2028, 1, 31) ],
+    "yearly" => [ Date.new(2027, 1, 31), Date.new(2028, 1, 31), Date.new(2029, 1, 31) ],
+    "everyOtherYear" => [ Date.new(2027, 1, 31), Date.new(2029, 1, 31), Date.new(2031, 1, 31) ],
+    "monthly (15th anchor)" => [ Date.new(2027, 1, 15), Date.new(2027, 2, 15), Date.new(2027, 3, 15) ],
+    "yearly (Feb 29 anchor, [engineering] clamp, not observed)" => [ Date.new(2028, 2, 29), Date.new(2029, 2, 28), Date.new(2030, 2, 28) ] }.each do |frequency, (first, second, third)|
+    test "#{frequency} schedule advances along its anchored cadence when entered twice [SCHED-04]" do
+      sched = schedule(frequency: frequency.split(" ").first, date_first: first, date_next: first)
+      [ second, third ].each do |expected|
+        assert_difference -> { counts.first }, 1 do
+          @entry.enter_now!(sched, on: @today)
+        end
+        assert_equal expected, sched.reload.date_next, "#{frequency} -> #{expected}"
+      end
+    end
   end
 end

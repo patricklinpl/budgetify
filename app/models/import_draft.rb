@@ -21,5 +21,6 @@ class ImportDraft < ApplicationRecord
   def settings = JSON.parse(settings_json).symbolize_keys.tap do |s|
     s[:date_format] = s[:date_format].to_sym
     s[:amount_format] = s[:amount_format].to_sym
+    s[:overrides] = (s[:overrides] || {}).to_h { |field, value| [ field.to_sym, value == "none" ? :none : value.to_i ] }
   end
 end

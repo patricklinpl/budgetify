@@ -33,6 +33,42 @@ class RegisterTransactionsTest < ActionDispatch::IntegrationTest
     { transaction: { date: @today.iso8601, payee: "Corner Shop", category_id: @groceries.public_id, memo: "weekly", outflow: "12.50", inflow: "" }.merge(extra) }
   end
 
+  # The reference greys out adding on a closed account's register; the
+  # toolbar hides Add Transaction and Add Scheduled there, as it already did
+  # Reconcile. [reference: YNAB closed-account register, verified 2026-11-29]
+  test "a closed account's register offers no Add Transaction or Add Scheduled" do
+    get list_path
+    assert_select "a", text: "Add Transaction"
+    assert_select "a", text: "Add Scheduled"
+
+    @account.update!(closed: true)
+    get list_path
+    assert_response :success
+    assert_select "a", text: "Add Transaction", count: 0
+    assert_select "a", text: "Add Scheduled", count: 0
+    assert_select "a", text: "Reconcile", count: 0
+  end
+
+  # Server-side half of the closed-register rule (the view hides the button;
+  # a direct visit or POST is refused too). Editing or deleting an existing row
+  # on the closed account stays open. [engineering]
+  test "a closed account refuses a new transaction on a direct visit or post" do
+    existing = @account.transactions.create!(budget: @budget, date: @today, amount: -1_000, cleared: "uncleared")
+    @account.update!(closed: true)
+
+    get new_path
+    assert_redirected_to list_path
+    assert_equal "A closed account can't take new transactions.", flash[:alert]
+
+    assert_no_difference -> { @account.transactions.count } do
+      post list_path, params: valid_params
+    end
+    assert_redirected_to list_path
+
+    get tx_path(existing, "edit")
+    assert_response :success
+  end
+
   test "an outflow with a category saves once and moves the account and category" do
     assert_difference -> { @account.transactions.count }, 1 do
       post list_path, params: valid_params
@@ -144,6 +180,23 @@ class RegisterTransactionsTest < ActionDispatch::IntegrationTest
     assert_equal(-12_500, transaction.reload.amount)
     assert_equal(-12_500, @account.reload.balance)
     assert_equal(-12_500, activity)
+  end
+
+  # Only adding is refused on a closed account; existing rows stay editable and
+  # deletable, as in the reference (editing an existing row was observed in #217). [engineering]
+  test "an existing transaction on a closed account can still be updated and deleted" do
+    post list_path, params: valid_params
+    transaction = @account.transactions.last
+    @account.update!(closed: true)
+
+    patch tx_path(transaction), params: valid_params(memo: "changed", outflow: "20")
+    assert_redirected_to list_path
+    assert_equal "changed", transaction.reload.memo
+    assert_equal(-20_000, transaction.amount)
+
+    delete tx_path(transaction)
+    assert_redirected_to list_path
+    assert transaction.reload.deleted
   end
 
   test "delete reverses the effect and removes the row from the register" do

@@ -15,6 +15,7 @@ module Users
 
     before_action :set_budget
     before_action :set_account
+    before_action :refuse_closed_account, only: %i[new create]
     before_action :set_transaction, only: %i[edit update destroy]
 
     def index
@@ -25,6 +26,10 @@ module Users
       scope = scope.where.not(cleared: "reconciled") unless @show_reconciled
       scope = apply_register_filters(scope)
       @transactions = scope.order(date: :desc, created_at: :desc).includes(:payee, :category)
+      # #61 UI slice 1: this account's scheduled rows list above the posted
+      # register rows. They change no balance and no activity (SCHED-01), and
+      # the search/date filters below do not apply to them.
+      @scheduled = @budget.scheduled_transactions.not_deleted.where(account_id: @account.id).order(:date_next, :created_at).includes(:payee, :category)
       # #60 TX-EMPTY-01 / TX-ADD-ANOTHER-01: a row saved without a category is
       # allowed and flagged for categorization. Transfers, splits, inflows (reference
       # behavior for an uncategorized inflow is unverified) and tracking
@@ -117,7 +122,11 @@ module Users
       end
 
       begin
-        Transaction.transaction { writer.update!(@transaction, attributes_for(@form).merge(unexposed_attributes), rebuild_subs: false) }
+        Transaction.transaction do
+          attrs = attributes_for(@form).merge(unexposed_attributes)
+          replacing, side_rows = revised_loan_side_rows(attrs)
+          writer.update!(@transaction, attrs, rebuild_subs: false, extra_rows: side_rows, replacing: replacing)
+        end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
         @field_errors = {}
@@ -132,7 +141,9 @@ module Users
         return render :confirm_delete, status: :unprocessable_entity
       end
 
-      Transaction.transaction { writer.destroy!(@transaction) }
+      # [reference, captured 2026-12-02] deleting a loan payment from the source
+      # register also removes its estimated-interest and escrow lines.
+      Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction deleted."
     end
@@ -146,8 +157,40 @@ module Users
         @account = @budget.accounts.not_deleted.find_by!(public_id: params[:account_public_id])
       end
 
+      # The register hides Add Transaction on a closed account; this keeps a direct
+      # visit or POST from adding anyway. Editing or deleting an existing row stays open.
+      # [reference: the closed-account register's add control is disabled; refusing server-side is engineering]
+      def refuse_closed_account
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "A closed account can't take new transactions." if @account.closed?
+      end
+
       def set_transaction
         @transaction = @budget.transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
+        # A balance adjustment is edited and deleted only through its own
+        # editor (#66 LOAN-08 item 8) [reference, captured 2026-12-02: the
+        # adjustment row opens the Edit Balance Adjustment dialog].
+        if @transaction.balance_adjustment?
+          return head :not_found if action_name == "destroy"
+
+          return redirect_to edit_users_budget_account_balance_adjustment_path(@budget.public_id, @account.public_id, @transaction.public_id)
+        end
+        # A loan charge is edited and deleted only through its own editor
+        # (#66): the ordinary form would let the sign and payee drift from the
+        # loan ledger.
+        if @transaction.loan_kind.present?
+          return head :not_found if action_name == "destroy"
+
+          return redirect_to edit_users_budget_account_loan_charge_path(@budget.public_id, @account.public_id, @transaction.public_id)
+        end
+        # A payment row on a loan register is edited and deleted only through
+        # the loan's Edit Payment editor (#66 LOAN-08), which writes the
+        # source row so the payment pair stays in sync.
+        if @account.loan? && @transaction.transfer_account_id.present? && @transaction.transfer_transaction_id.present?
+          return head :not_found if action_name == "destroy"
+
+          return redirect_to edit_users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, @transaction.public_id)
+        end
+
         # A split opens its own editor; saving here would drop it. A linked transfer is edited here
         # through the writer, which keeps the other side in step.
         return unless @transaction.sub_transactions.exists? && action_name != "destroy"
@@ -186,6 +229,47 @@ module Users
 
         @amounts[:inflow].to_i - @amounts[:outflow].to_i != @transaction.amount.to_i
       end
+
+      # The loan a payment row transfers into, when the row is a loan payment.
+      def payment_loan(transaction)
+        loan = transaction.transfer_account
+        loan if loan&.loan? && transaction.account_id != loan.id
+      end
+
+      def loan_side_rows(transaction)
+        loan = payment_loan(transaction)
+        loan ? loan.loan_payment_side_rows_for(transaction).to_a : []
+      end
+
+      # [engineering] editing a loan payment from its source register re-derives
+      # the estimated-interest and escrow lines exactly as the loan's Edit Payment
+      # does (the values only move when the amount falls below interest plus
+      # escrow or the date moves months). Moving the payment to another loan drops the
+      # old loan's lines and derives the new loan's; moving it off loans drops them.
+      def revised_loan_side_rows(attrs)
+        loan = payment_loan(@transaction)
+        return [ [], [] ] unless loan
+
+        return loan.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"])) if attrs["transfer_account_id"] == loan.public_id
+
+        # Moved to another loan: the old loan's lines go and the new loan derives
+        # its own for this amount and date. Moved off loans: they just go.
+        target = @budget.accounts.not_deleted.find_by(public_id: attrs["transfer_account_id"]) if attrs["transfer_account_id"].present?
+        return [ loan_side_rows(@transaction), [] ] unless target&.loan?
+
+        [ loan_side_rows(@transaction), target.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"])).last ]
+      end
+
+      # The other side of a reconciled transfer when it is reconciled too: the
+      # reference dialogs name it. [engineering] a reconciled transfer whose other
+      # side is not reconciled keeps the plain transaction wording (uncaptured).
+      def reconciled_counterpart
+        return unless @transaction&.cleared == "reconciled"
+
+        other = @transaction.transfer_transaction
+        other.account if other && !other.deleted? && other.cleared == "reconciled"
+      end
+      helper_method :reconciled_counterpart
 
       def stored_form = form_from_transaction(@transaction)
       helper_method :stored_form
@@ -243,13 +327,16 @@ module Users
             # The category is replaced, as in the reference: a card payment uses
             # the card's Credit Card Payments category, other transfers need none.
             attributes["transfer_account_id"] = target.public_id
-            attributes["category_id"] = nil
+            # [reference, captured 2026-12-01] a payment to a loan keeps the loan's paired category.
+            attributes["category_id"] = target.loan? ? target.paired_category&.public_id : nil
             attributes.delete("payee_name")
           end
           # Editing: an emptied payee or category clears it.
           attributes["payee_id"] = nil if form[:payee].blank?
           attributes.delete("payee_name") if form[:payee].blank?
-          attributes["category_id"] = nil if form[:category_id].blank?
+          # A transfer's Category select is disabled, so it posts blank; that must not
+          # clear the paired category a loan payment keeps.
+          attributes["category_id"] = nil if form[:category_id].blank? && !(target&.loan?)
         end
       end
 
@@ -272,19 +359,27 @@ module Users
         return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
 
         wanted = text[TRANSFER_PREFIX.length..].strip.downcase
-        transfer_accounts.select { |account| account.name.downcase == wanted }
+        matches = transfer_accounts.select { |account| account.name.downcase == wanted }
+        # Editing keeps an existing transfer's current target valid even after
+        # that account was closed; only choosing a newly closed account is refused.
+        current = @transaction&.transfer_account
+        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted
+        matches
       end
 
       # What the Category field shows for a transfer: the card's payment
       # category (from either side) or "Category not needed".
       def transfer_category_label(target)
         card = [ target, @account ].find(&:credit?)
-        card ? "Credit Card Payments: #{card.name}" : "Category not needed"
+        return "Credit Card Payments: #{card.name}" if card
+        paired = target.loan? && @account.id != target.id ? target.paired_category : nil
+        paired ? "#{paired.category_group.name}: #{paired.name}" : "Category not needed"
       end
       helper_method :transfer_category_label
 
       def transfer_accounts
-        @transfer_accounts ||= @budget.accounts.not_deleted.where.not(id: @account.id).order(:name).to_a
+        # Only open accounts can receive a transfer; closed ones are not offered.
+        @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
       end
       helper_method :transfer_accounts
 

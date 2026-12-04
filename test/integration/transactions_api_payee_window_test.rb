@@ -14,7 +14,9 @@ class TransactionsApiPayeeWindowTest < ActionDispatch::IntegrationTest
   module SecondConnectionWrite
     cattr_accessor :target_payee_id, :outcomes
 
-    def persist_new!(transaction)
+    # kwargs: persist_new! takes internal-only options (#66 LOAN-08
+    # extra_rows:/replacing:); this probe forwards whatever it receives.
+    def persist_new!(transaction, **)
       if SecondConnectionWrite.target_payee_id
         id = SecondConnectionWrite.target_payee_id
         SecondConnectionWrite.target_payee_id = nil

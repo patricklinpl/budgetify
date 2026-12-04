@@ -37,13 +37,27 @@ class TransactionWriter
     transaction
   end
 
-  # Saves a built transaction and applies its effects.
-  def persist_new!(transaction)
-    track(:create, nil) do
+  # Saves a built transaction and applies its effects. Internal-only options
+  # (#66 LOAN-08): extra_rows are additional built rows saved in the same
+  # step with their effects applied (a loan payment's estimated-interest and
+  # escrow side rows); replacing are existing rows soft-deleted in the same
+  # step with their effects reversed (recording actual interest supersedes
+  # the month's estimated rows). No API caller passes either.
+  def persist_new!(transaction, extra_rows: [], replacing: [])
+    track(:create, nil, extra: extra_rows + replacing) do
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       sync_transfer!(transaction)
       apply_all_amounts!(transaction, +1)
+      extra_rows.each do |row|
+        raise Invalid, row.errors.full_messages.to_sentence unless row.save
+
+        apply_all_amounts!(row, +1)
+      end
+      replacing.each do |row|
+        apply_all_amounts!(row, -1)
+        row.update!(deleted: true)
+      end
       transaction
     end
   end
@@ -51,25 +65,55 @@ class TransactionWriter
   # Reverses the old effects, assigns the attributes, saves, re-syncs the
   # transfer pair and applies the new effects. Run it inside a database
   # transaction so a failure after the reversal leaves balances untouched.
-  def update!(transaction, attributes, rebuild_subs:)
+  #
+  # [engineering] move_to_account MOVES the transaction to another plan
+  # account: the reversal above undoes the old account's effects, the new
+  # ones apply below, and sync_transfer! re-links the mirror, all inside the
+  # same tracked Undo step. It is an internal-only option for the loan
+  # payment editor (#66 LOAN-08): it takes an Account record, which no API
+  # parameter can supply, so the public update path cannot move rows.
+  # extra_rows/replacing are the loan payment editor's estimated-interest
+  # and escrow side rows (#66 LOAN-08 Slice B): new rows saved with effects
+  # applied, old rows soft-deleted with effects reversed, all in this step.
+  def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, extra_rows: [], replacing: [])
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
 
-    track(:edit, transaction) do
+    track(:edit, transaction, extra: extra_rows + replacing) do
       apply_all_amounts!(transaction, -1)
+      replacing.each do |row|
+        apply_all_amounts!(row, -1)
+        row.update!(deleted: true)
+      end
+      if move_to_account
+        raise Invalid, "The account_id is not valid." unless @plan.accounts.not_deleted.exists?(move_to_account.id)
+
+        transaction.account = move_to_account
+      end
       assign(transaction, attributes)
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       rebuild_sub_transactions(transaction, attributes["subtransactions"]) if rebuild_subs
       sync_transfer!(transaction)
       apply_all_amounts!(transaction, +1)
+      extra_rows.each do |row|
+        raise Invalid, row.errors.full_messages.to_sentence unless row.save
+
+        apply_all_amounts!(row, +1)
+      end
       transaction
     end
   end
 
-  def destroy!(transaction)
-    track(:delete, transaction) do
+  # replacing joins the payment's estimated-interest and escrow side rows
+  # (#66 LOAN-08 Slice B) to the delete as one step.
+  def destroy!(transaction, replacing: [])
+    track(:delete, transaction, extra: replacing) do
       apply_all_amounts!(transaction, -1)
+      replacing.each do |row|
+        apply_all_amounts!(row, -1)
+        row.update!(deleted: true)
+      end
       transaction.transfer_transaction&.update!(deleted: true)
       transaction.update!(deleted: true)
     end
@@ -220,13 +264,19 @@ class TransactionWriter
   private
     # Records an Undo step around a browser write. Runs inside the caller's
     # database transaction, so a failed record rolls the write back too.
-    def track(kind, transaction)
+    def track(kind, transaction, extra: [])
       return yield if @history.nil?
 
-      before_ids = UndoSnapshot.reachable(transaction)
+      # extra rows join the step's snapshots so one Undo reverts the whole
+      # operation; unsaved rows contribute no ids until after the yield.
+      extra_before = extra.reduce(UndoSnapshot::Ids.new([], [])) { |memo, row| memo | UndoSnapshot.reachable(row) }
+      before_ids = UndoSnapshot.reachable(transaction) | extra_before
+      before_ids = UndoSnapshot::Ids.new(before_ids.tx.compact, before_ids.sub.compact)
       before = UndoSnapshot.take(@plan, before_ids)
       result = yield
       ids = before_ids | UndoSnapshot.reachable(result.is_a?(Transaction) ? result : transaction)
+      ids = extra.reduce(ids) { |memo, row| memo | UndoSnapshot.reachable(row) }
+      ids = UndoSnapshot::Ids.new(ids.tx.compact, ids.sub.compact)
       after = UndoSnapshot.take(@plan, ids)
       @history.record!(kind: kind, before: UndoSnapshot.blank_new_rows(before, after), after: after)
       result

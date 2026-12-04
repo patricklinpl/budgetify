@@ -56,7 +56,48 @@ module Users
       return render_target_error(parsed.error, field: true) if parsed.error
 
       begin
-        MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+        if @category.loan_paired?
+          # A loan-paired category's target is a Debt Payment Target (#66
+          # LOAN-06; YNAB API defaults goal_type to DEBT there). #66 LOAN-08
+          # Slice D: the payoff month ("2029-06") and the due day ("" is the
+          # last day) persist with the amount [reference, captured
+          # 2026-12-01: the payoff date survives the save].
+          raw_payoff = params.dig(:target, :payoff_month).to_s
+          payoff_month = nil
+          if raw_payoff.present?
+            payoff_month = begin
+              Date.strptime(raw_payoff, "%Y-%m") if raw_payoff.match?(/\A\d{4}-\d{2}\z/)
+            rescue Date::Error
+              nil
+            end
+            # a malformed payoff month is a loud refusal, never a silent drop
+            return render_target_error("Enter a valid payoff month.", field: true) if payoff_month.nil?
+            return render_target_error("Choose a payoff month from this month on.", field: true) if payoff_month < cover_month.beginning_of_month
+          end
+          due_day_raw = params.dig(:target, :due_day).to_s
+          due_day = nil
+          if due_day_raw.present?
+            due_day = due_day_raw.match?(/\A\d{1,2}\z/) ? due_day_raw.to_i : nil
+            # a malformed or out-of-range due day is a loud refusal too
+            return render_target_error("Choose a day of the month from 1 to 31.", field: true) if due_day.nil? || !due_day.between?(1, 31)
+          end
+          # the editor submits an amount and a payoff month that agree by
+          # construction (each edit recomputes the other); a crafted POST
+          # that disagrees is refused, checking both directions of the
+          # editor's own rounding. [reference, captured 2026-12-01] a target
+          # below the monthly interest never pays the loan off: the
+          # reference editor WARNS but ACCEPTS it and stores no payoff date,
+          # so a never-paying pair saves with the payoff month dropped
+          # rather than refused.
+          if payoff_month && debt_projection_never_pays?(@category, parsed.milliunits)
+            payoff_month = nil
+          elsif payoff_month && !debt_amount_matches_payoff?(@category, parsed.milliunits, payoff_month)
+            return render_target_error("The amount and the payoff month don't agree; pick one of them again.", field: true)
+          end
+          MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
+        else
+          MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+        end
       rescue MonthlyTarget::Refused => e
         return render_target_error(e.message, field: true)
       end
@@ -123,6 +164,8 @@ module Users
       def render_assign_error(text, message)
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)
+        @view_rows = SavedView.ordered_rows(@budget)
+        @saved_views = @view_rows.filter_map(&:third)
         @assign_error = { id: @category.public_id, text: text, message: "#{message} Nothing was changed." }
         render "users/budgets/show", status: :unprocessable_entity
       end
@@ -131,6 +174,39 @@ module Users
         @month = cover_month
         @assigned = MonthlyTarget.assigned(@category, @month)
         @remaining = MonthlyTarget.remaining(@category, @month)
+      end
+
+      # #66 LOAN-08 Slice D: the editor's amount and payoff month agree when
+      # either the amount is the exact inverse for the month count (a date
+      # was picked last) or the amount's forward projection lands on the
+      # payoff month (the amount was typed last). Anything else is a crafted
+      # or stale pair. Mirrors debt_target_controller.js, including its
+      # escrow handling (inverse on the full principal, projection net of
+      # escrow).
+      def debt_amount_matches_payoff?(category, amount, payoff_month)
+        account = category.paired_loan_account
+        return true unless account&.interest_rate && account&.minimum_payment
+
+        principal = [ -account.balance, 0 ].max
+        first = helpers.loan_first_payment_month(account)
+        months = (payoff_month.year * 12 + payoff_month.month) - (first.year * 12 + first.month) + 1
+        return false if months <= 0
+
+        return true if amount == LoanPayoff.payment_for_months(principal: principal, rate_percent: account.interest_rate, months: months)
+
+        projected = LoanPayoff.project(principal: principal, rate_percent: account.interest_rate, payment: amount - account.escrow.to_i)
+        projected.status == :paid_off && projected.payoff_month(first) == payoff_month.beginning_of_month
+      end
+
+      # True when the amount (net of escrow) never pays the paired loan
+      # off: at or below the exact unrounded monthly interest [reference,
+      # captured 2026-12-01: equality never-pays, 48.75 at 9750 @ 6%].
+      def debt_projection_never_pays?(category, amount)
+        account = category.paired_loan_account
+        return false unless account&.interest_rate && account&.minimum_payment
+
+        LoanPayoff.warning_threshold?(principal: [ -account.balance, 0 ].max, rate_percent: account.interest_rate,
+          payment: amount - account.escrow.to_i)
       end
 
       def render_target_error(message, field: false)

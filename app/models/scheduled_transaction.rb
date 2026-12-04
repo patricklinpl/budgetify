@@ -53,6 +53,24 @@ class ScheduledTransaction < ApplicationRecord
     (date.beginning_of_month.next_month) + (date.day - 16)
   end
 
+  # Next date after entering the occurrence now due at date_next, for every
+  # frequency but "never". twiceAMonth keeps its observed stepping above; the
+  # rest step the anchored cadence from date_first so month-end intent holds
+  # [reference, observed 2026-11-29: Monthly anchored Jan 31 entered to Feb 28,
+  # then Mar 31]. Returns nil when there is no next occurrence ("never").
+  def next_date_after_entry
+    self.class.step_after(frequency, date_first, date_next)
+  end
+
+  def self.step_after(frequency, first, current)
+    return nil if frequency == "never"
+    return next_twice_a_month(current) if frequency == "twiceAMonth"
+
+    index = 0
+    index += 1 while occurrence(first, frequency, index) <= current
+    occurrence(first, frequency, index)
+  end
+
   def recompute_date_next!
     return if date_first.nil?
 
@@ -64,6 +82,15 @@ class ScheduledTransaction < ApplicationRecord
       index += 1
       self.date_next = self.class.occurrence(date_first, frequency, index)
     end
+  end
+
+  # Whether the register shows Enter Now for this row (#61 UI slice 2). The
+  # same eligibility ScheduledEntry enforces, minus the plan/deleted checks
+  # the listing already guarantees. [engineering] presentation of the entry
+  # point; the engine remains the authority.
+  def enterable_now?(on: Date.current)
+    frequency != "never" && transfer_account_id.nil? &&
+      scheduled_sub_transactions.not_deleted.none? && date_next.present? && date_next > on
   end
 
   private

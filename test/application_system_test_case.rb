@@ -2,6 +2,9 @@ require "test_helper"
 require_relative "test_helpers/chromedriver_timeline"
 require_relative "test_helpers/chrome_reset_compat"
 require_relative "test_helpers/focus_before_keys"
+require_relative "test_helpers/focus_emulation"
+require_relative "test_helpers/input_readiness_gate"
+require_relative "test_helpers/input_delivery_detector"
 require_relative "test_helpers/failure_report"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
@@ -19,6 +22,19 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   if ChromedriverTimeline.enabled?
     ActiveSupport::Testing::Parallelization.after_fork_hook { |worker| ChromedriverTimeline.after_fork(worker) }
     Minitest.after_run { ChromedriverTimeline.cleanup }
+  end
+
+  # Diagnostics only: record the outgoing and freshly committed document's
+  # settle state around every visit. No waiting, no pacing, no behavior change
+  # (see InputReadinessGate.observe_settle).
+  def visit(*args, **kwargs)
+    if (b = InputReadinessGate.armed_browser)
+      InputReadinessGate.observe_settle(b, where: "pre-visit")
+    end
+    super
+    if (b = InputReadinessGate.armed_browser)
+      InputReadinessGate.observe_settle(b, where: "post-visit")
+    end
   end
 
   def before_setup
@@ -85,6 +101,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   end
 
   setup { register_input_capture }
+  setup { register_animation_kill }
 
   # Experiment, not a fix: ask the browser to activate its page once per test, in
   # setup, after the window is sized and the capture is registered and before any
@@ -95,17 +112,36 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # calls, so a direct call from a test counts too), failures are counted in the
   # rescue, and the tally is printed once at exit only when there was a failure.
   class << self
-    attr_accessor :page_activation_warned
+    attr_accessor :page_activation_warned, :focus_emulation_warned
     attr_writer :page_activation_calls, :page_activation_failures
 
     def page_activation_calls = @page_activation_calls || 0
     def page_activation_failures = @page_activation_failures || 0
   end
 
+  # Input delivery (see InputReadinessGate and InputDeliveryDetector). The gate is
+  # telemetry only: before the first real input on each document it probes that
+  # the session delivers a trusted event and logs GATE_PROBE, never raising. The
+  # detector checks every real click and send_keys afterwards and raises NotReady
+  # when the page capture never logged it. Test harness only; no app code.
+  setup do
+    InputDeliveryDetector.install # before the gate: the gate must be outermost
+    InputReadinessGate.install
+    InputReadinessGate.arm(page.driver.browser)
+  rescue StandardError => e
+    warn "INPUT_GATE setup unavailable: #{e.class}"
+  end
+
   setup { activate_page }
 
   def activate_page
     ApplicationSystemTestCase.page_activation_calls += 1
+    # [engineering] Report the page as focused regardless of the runner's real window focus
+    # (see FocusEmulation); a refusal is warned once and the test runs as before.
+    unless FocusEmulation.enable(page.driver.browser) || ApplicationSystemTestCase.focus_emulation_warned
+      ApplicationSystemTestCase.focus_emulation_warned = true
+      warn "FOCUS_EMULATION unavailable"
+    end
     page.driver.browser.execute_cdp("Page.bringToFront")
   rescue StandardError => e
     ApplicationSystemTestCase.page_activation_failures += 1
@@ -136,6 +172,10 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
   end
 
+  class << self
+    attr_accessor :animation_kill
+  end
+
   def register_input_capture
     browser = page.driver.browser
     reg = ApplicationSystemTestCase.input_capture
@@ -146,6 +186,40 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   rescue StandardError => e
     ApplicationSystemTestCase.input_capture = { browser: browser, script_id: nil, error: e.class.name }
     warn "INPUT_CAPTURE registration unavailable: #{e.class}"
+  end
+
+  # Dialog and details open animations move click coordinates between
+  # Capybara's find and Chrome's dispatch; Turbo/Stimulus re-renders can
+  # detach the node entirely ("Node with given id does not belong to the
+  # document"). That race is the lost-input flake: the events land where the
+  # control used to be, or nowhere, and the page never logs them. System
+  # tests assert outcomes, not animation frames, so every document runs
+  # without transitions and animations from the start.
+  DISABLE_ANIMATIONS_JS = <<~'JS'
+    (function () {
+      try {
+        var apply = function () {
+          if (document.getElementById("__no_anim")) return;
+          var style = document.createElement("style");
+          style.id = "__no_anim";
+          style.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+          (document.head || document.documentElement).appendChild(style);
+        };
+        if (document.head) apply(); else document.addEventListener("DOMContentLoaded", apply, { once: true });
+      } catch (e) { /* never throw into the page */ }
+    })();
+  JS
+
+  def register_animation_kill
+    browser = page.driver.browser
+    reg = ApplicationSystemTestCase.animation_kill
+    return if reg && reg[:browser].equal?(browser)
+
+    id = browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: DISABLE_ANIMATIONS_JS)["identifier"]
+    ApplicationSystemTestCase.animation_kill = { browser: browser, script_id: id }
+  rescue StandardError => e
+    ApplicationSystemTestCase.animation_kill = { browser: browser, script_id: nil, error: e.class.name }
+    warn "DISABLE_ANIMATIONS registration unavailable: #{e.class}"
   end
 
   INPUT_CAPTURE_READ_JS = <<~JS.freeze
@@ -253,10 +327,14 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
     state_at_failure = FailureReport.browser_state(page.driver.browser)
     warn FailureReport.failure_lines(capture, state_at_failure, FailureReport.keys).join("\n")
+    canary = FailureReport.canary(page.driver.browser)
+    warn "FAILURE_CANARY test=#{self.class}##{name} outcome=#{canary}"
+    cdp_counts = FailureReport.input_cdp_counts(ChromedriverTimeline.enabled? ? ChromedriverTimeline.current_path : nil)
+    warn FailureReport.input_cdp_line(cdp_counts, session: FailureReport.session_id(page.driver.browser))
     path = FailureReport.write(@test_position, "#{self.class}##{name}", {
       summary: summary, browser_state_at_failure: state_at_failure,
       window_trace: @window_trace, input_capture: capture, recent_inputs: FailureReport.inputs,
-      driver_tail: driver_tail
+      driver_tail: driver_tail, canary_at_failure: canary, input_cdp_counts: cdp_counts
     })
     warn "FAILURE_SUMMARY record=#{path}" if path
   rescue StandardError => e
@@ -415,7 +493,14 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
         rect: [r.x, r.y, r.width, r.height].map(Math.round),
         center: [Math.round(cx), Math.round(cy)],
         top: top ? top.tagName + " '" + (top.textContent || "").trim().slice(0, 16) + "'" + (top === el || el.contains(top) ? " (same control)" : " (DIFFERENT element)") : "none",
-        connected: el.isConnected
+        connected: el.isConnected,
+        scroll: [Math.round(window.scrollX), Math.round(window.scrollY)],
+        inner: [window.innerWidth, window.innerHeight],
+        visual: window.visualViewport ? [Math.round(window.visualViewport.offsetLeft), Math.round(window.visualViewport.offsetTop), Math.round(window.visualViewport.width), Math.round(window.visualViewport.height), window.visualViewport.scale] : null,
+        dpr: window.devicePixelRatio,
+        hasFocus: document.hasFocus(),
+        visibility: document.visibilityState,
+        activeElement: document.activeElement ? document.activeElement.tagName : "none"
       });
     })(arguments[0])
   JS
@@ -502,6 +587,130 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     "diagnostics unavailable: #{e.class}: #{e.message}"
   end
 
+  # Click through the Turbo/Stimulus settle race behind the lost-input
+  # flakes: between finding a node and Chrome dispatching the click, a
+  # re-render can detach it (CDP "Node with given id does not belong to the
+  # document") or an open animation can move its coordinates, so the events
+  # land nowhere and the page never logs them. The wait only proceeds on a
+  # stable bounding rect across two animation frames, and the retry fires
+  # only on a stale-node error, re-finding the same control and clicking the
+  # live node once. Any other error raises unchanged: a control that never
+  # settles or a real regression still fails the test.
+  def settled_click_button(locator, name: locator, **options) = settled_click(:button, locator, name: name, **options)
+  # Navigation links only. A link click has an observable outcome: the page
+  # body is replaced (Turbo) or a full load happens, or the URL changes. When
+  # neither happens within CLICK_EFFECT_WAIT the click was lost and is retried
+  # once on a re-found node; if the retry also has no effect the click itself
+  # raises, so a link that never navigates fails here and not at a later
+  # assertion. A link with no href or href="#" is rejected: it has no
+  # navigation to observe, so use settled_click_button or a plain click.
+  # Tradeoff: a link slower than the wait would be clicked twice, which for a
+  # navigation link lands on the same page. Buttons are not verified this way
+  # because a second click could resubmit a form.
+  CLICK_EFFECT_WAIT = 2.0
+
+  def settled_click_link(locator, name: locator, **options)
+    assert_navigation_link!(locator, **options)
+    mark_document_for_click_effect
+    settled_click(:link, locator, name: name, **options)
+    return if click_took_effect?
+
+    # Lost-click evidence: logged even when the retry works, so a passing run
+    # still leaves the data (control geometry, what sits at its center, viewport,
+    # focus, and the page's own input log) for the first lost click.
+    warn_lost_click(name, "first attempt")
+    settled_click(:link, locator, name: "#{name} (retry: first click had no effect)", **options)
+    return if click_took_effect?
+
+    warn_lost_click(name, "after retry")
+    raise "link click had no effect after retry: #{name}\nClick trace: #{(@click_trace || []).to_json}"
+  end
+
+  # One CLICK_LOST line per lost click: what the page logged for input after the
+  # click was dispatched. Never raises and never clicks.
+  def warn_lost_click(name, stage)
+    warn "CLICK_LOST test=#{self.class}##{self.name} stage=#{stage} control=#{name} trace=#{(@click_trace || []).last(2).to_json} diagnostics=#{input_diagnostics(name)}"
+  rescue => e
+    warn "CLICK_LOST unavailable: #{e.class}"
+  end
+
+  # Buttons, only when the click has an outcome the test can observe. Without a
+  # block the outcome is a navigation or Turbo body swap (a submit or a link-like
+  # button), checked like a link click. With a block the outcome is whatever the
+  # block returns (for example a dialog closing). The click is repeated only
+  # when that outcome has NOT happened within CLICK_EFFECT_WAIT, so a submit that
+  # already went through is never sent twice; if the retry also has no effect the
+  # click raises. A button with no observable outcome keeps settled_click_button.
+  def settled_click_button_until(locator, name: locator, **options, &effect)
+    mark_document_for_click_effect unless effect
+    settled_click(:button, locator, name: name, **options)
+    return if click_took_effect?(&effect)
+
+    warn_lost_click(name, "first attempt")
+    settled_click(:button, locator, name: "#{name} (retry: first click had no effect)", **options)
+    return if click_took_effect?(&effect)
+
+    warn_lost_click(name, "after retry")
+    raise "button click had no effect after retry: #{name}\nClick trace: #{(@click_trace || []).to_json}"
+  end
+
+  def assert_navigation_link!(locator, **options)
+    href = find(:link, locator, **options).evaluate_script("this.getAttribute('href')")
+    raise ArgumentError, "settled_click_link is for navigation links; #{locator.inspect} has href #{href.inspect}" if href.blank? || href == "#"
+  end
+
+  # A marker on <body> goes away with a Turbo body swap and with a full load,
+  # so its absence (or a changed URL) is the observable effect of a link click.
+  # The marker is set once, before the first click: a body swap or URL change
+  # stays visible to the check after the retry too.
+  def mark_document_for_click_effect
+    page.execute_script("document.body.setAttribute('data-click-mark', location.href)")
+  end
+
+  # A driver error while checking counts as no effect, so the retry or the
+  # raise runs; the poll keeps trying until the deadline.
+  def click_took_effect?(&effect)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CLICK_EFFECT_WAIT
+    loop do
+      begin
+        return true if effect ? effect.call : page.evaluate_script("document.body.getAttribute('data-click-mark') !== location.href")
+      rescue Selenium::WebDriver::Error::WebDriverError
+        nil
+      end
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
+  end
+
+  def settled_click(kind, locator, name: locator, **options)
+    node = find(kind, locator, **options)
+    wait_for_stable_rect(node)
+    diag_click(node, name)
+  rescue Selenium::WebDriver::Error::StaleElementReferenceError, Selenium::WebDriver::Error::UnknownError => e
+    raise if e.is_a?(Selenium::WebDriver::Error::UnknownError) && !e.message.include?("does not belong to the document")
+
+    node = find(kind, locator, **options)
+    wait_for_stable_rect(node)
+    diag_click(node, "#{name} (retry after stale node)")
+  end
+
+  # Resolves once the control's bounding rect is unchanged across two
+  # animation frames (or after one unstable pair), so an opening dialog or
+  # details animation cannot move the click target mid-dispatch.
+  def wait_for_stable_rect(node)
+    page.evaluate_async_script(<<~JS, node)
+      const el = arguments[0], done = arguments[arguments.length - 1];
+      const rect = () => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(","); };
+      const a = rect();
+      requestAnimationFrame(() => {
+        const b = rect();
+        if (a === b) return done(true);
+        requestAnimationFrame(() => done(rect() === b));
+      });
+    JS
+  end
+
   # Re-raises an expectation failure with the diagnostics appended.
   def with_input_diagnostics(*labels)
     yield
@@ -566,3 +775,5 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     })();
   JS
 end
+
+# Guard comment: keeps the web editor from re-indenting the final line on bulk fill.

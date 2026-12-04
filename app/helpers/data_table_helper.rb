@@ -22,14 +22,34 @@ module DataTableHelper
   end
 
   # Plan grid: Assigned this month against the plan's monthly target amount, only
-  # for the built monthly target (MonthlyTarget.monthly?). It states two existing
+  # for the built monthly target (MonthlyTarget.monthly?) and a loan's Debt
+  # Payment Target (MonthlyTarget.debt?, #66 LOAN-06). It states two existing
   # facts and makes no claim about funding, carryover or the target mode. The
   # meter value is clamped for display; assigned is the actual amount.
+  # #66 LOAN-08 funded-state slice: a debt target's row follows YNAB's
+  # funded-state wording [reference, captured 2026-12-01]: nothing assigned
+  # reads "$400.00 needed by the 31st", partially funded reads "$200.00
+  # more needed by the 31st" (the remaining amount), and fully funded reads
+  # "Funded" with no amount or by-phrase. The due day is the target's due
+  # day ("by the 15th") or the viewed month's last day. A monthly target's
+  # row keeps the assigned-of text; its funded-state wording is not captured.
   def target_need(category, assigned, format)
-    return unless MonthlyTarget.monthly?(category)
+    return unless MonthlyTarget.monthly?(category) || MonthlyTarget.debt?(category)
 
     target = category.goal_target.to_i
     remaining = [ target - assigned.to_i, 0 ].max
+    if MonthlyTarget.debt?(category)
+      due = MonthlyTarget.due_phrase(category)[:row]
+      text = if remaining.zero?
+        "Funded"
+      elsif remaining < target
+        safe_join([ grid_money(format, remaining), " more needed ", due ])
+      else
+        safe_join([ grid_money(format, remaining), " needed ", due ])
+      end
+      return { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining, more: nil, text: text }
+    end
+
     { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining,
       more: (safe_join([ grid_money(format, remaining), " more needed this month" ]) if remaining.positive?),
       text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " monthly target" ]) }

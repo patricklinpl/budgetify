@@ -7,8 +7,11 @@
 # ledger row as any assignment decrease (MonthAssignment: category -> Ready
 # to Assign). No transaction, account balance or activity changes.
 #
-# Not covered by the audit (U), so refused instead of guessed: zero or
-# negative Available, payment/internal/hidden categories, months other than
+# [reference] An overspent category (Available -15) resets to assigned +15 /
+# available 0 (observed in the reference whole-plan Reset Available Amounts).
+#
+# Not covered by the audit (U), so refused instead of guessed: zero
+# Available, payment/internal/hidden categories, months other than
 # the current one, and the other reset/average modes.
 class ResetAvailable
   class Refused < StandardError; end
@@ -27,7 +30,7 @@ class ResetAvailable
       Category.where(id: category.id).lock.to_a
       current = available(category, month)
       raise Refused, "The available amount changed. Review and try again." if current != expected_available
-      raise Refused, "There is no positive available amount to reset." unless current.positive?
+      raise Refused, "There is no available amount to reset." if current.zero?
 
       before = UndoSnapshot.reset_image(category, month)
       assigned = category.month_category_for(month).budgeted.to_i

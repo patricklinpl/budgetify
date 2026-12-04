@@ -1,8 +1,8 @@
-<% content_for :title, "Monthly target" %>
+<% content_for :title, @category.loan_paired? ? "Debt payment target" : "Monthly target" %>
 <% fmt = @budget.currency_format %>
 <% content_for :shell_header do %>
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
-    <p class="shell-eyebrow">Monthly target</p>
+    <p class="shell-eyebrow"><%= @category.loan_paired? ? "Debt payment target" : "Monthly target" %></p>
     <h1 class="app-shell-page-title"><%= @category.name %></h1>
   </div></div></div>
 <% end %>
@@ -13,11 +13,22 @@
     <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"><p><%= @target_error %></p></div>
   <% end %>
   <% monthly = MonthlyTarget.monthly?(@category) %>
-  <% if MonthlyTarget.any?(@category) && !monthly %>
+  <% debt = MonthlyTarget.debt?(@category) %>
+  <% editable = monthly || debt %>
+  <%# #66 LOAN-08 Slice D: the debt editor adds the payoff date, the due
+      day, the summary and the comparison line [reference, captured
+      2026-12-01]. %>
+  <% debt_setup = debt_target_setup(@category) if @category.loan_paired? %>
+  <% if MonthlyTarget.any?(@category) && !editable %>
     <p>This category has a target that this editor does not support yet (not a plain monthly amount). It is shown only, and can be removed below. Replacing it is not built.</p>
-  <% elsif monthly %>
-    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month. <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %>,
-      <% if @remaining.positive? %>remaining <%= money_with_exact(fmt, @remaining) %>.<% else %>nothing remaining.<% end %></p>
+  <% elsif editable %>
+    <%# #66 LOAN-08 funded-state slice: the debt panel follows YNAB's inspector
+        wording [reference, captured 2026-12-01]: partially funded reads
+        "Assign $200.00 more to meet your target." and fully funded reads
+        "You've met your target!". A monthly target's panel keeps its
+        remaining/nothing-remaining wording; its funded state is not captured. %>
+    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month.<% if debt %> <%= MonthlyTarget.due_phrase(@category, month: @month)[:panel] %>.<% end %> <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %><% if debt %>. <%= @remaining.positive? ? "Assign #{money_with_exact(fmt, @remaining)} more to meet your target." : "You've met your target!" %><% else %>,
+      <% if @remaining.positive? %>remaining <%= money_with_exact(fmt, @remaining) %>.<% else %>nothing remaining.<% end %><% end %></p>
     <% if @remaining.positive? %>
       <%= form_with url: target_assign_users_budget_category_path(@budget.public_id, @category.public_id), method: :post, class: "plan-settings__form" do %>
         <input type="hidden" name="expected_remaining" value="<%= @remaining %>">
@@ -28,17 +39,110 @@
     <p>This category has no target.</p>
   <% end %>
 
-  <% unless MonthlyTarget.any?(@category) && !monthly %>
+  <%# The amount recompute must run inside the field:commit chain BEFORE
+      submit#submit: the commit's submit reads the hidden payoff month
+      synchronously, so a recompute bound to the input's own blur handler
+      ran after the request was already built and the server refused the
+      stale amount/month pair ("The amount and the payoff month don't
+      agree; pick one of them again."). %>
+  <% unless MonthlyTarget.any?(@category) && !editable %>
     <%= form_with url: target_update_users_budget_category_path(@budget.public_id, @category.public_id), method: :patch, scope: :target, class: "plan-settings__form",
-          data: { controller: "form submit", action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update field:commit->submit#submit turbo:submit-end->submit#end" } do %>
+          data: { controller: "form submit" + (debt_setup ? " debt-target" : ""), action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" + (debt_setup ? " field:commit->debt-target#amountChanged" : "") + " field:commit->submit#submit turbo:submit-end->submit#end" }.merge(debt_setup ? {
+            debt_target_principal_value: debt_setup[:principal],
+            debt_target_rate_value: debt_setup[:rate],
+            debt_target_minimum_value: debt_setup[:minimum],
+            debt_target_escrow_value: debt_setup[:escrow],
+            debt_target_first_month_value: debt_setup[:first_payment_month].iso8601,
+            debt_target_payoff_month_value: debt_setup[:payoff_month].strftime("%Y-%m"),
+            debt_target_warning_figure_value: debt_setup[:monthly_interest],
+            debt_target_exact_interest_value: debt_setup[:exact_interest]
+          } : {}) do %>
       <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
-        <label class="field__label" for="target_amount">Set aside every month</label>
-        <input class="field__input field__input--money" id="target_amount" name="target[amount]" value="<%= @amount_text %>" inputmode="decimal" autocomplete="off" required aria-describedby="target_amount-err"<%= raw(' aria-invalid="true" autofocus') if @field_error %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+        <label class="field__label" for="target_amount"><%= @category.loan_paired? ? "Monthly Payment" : "Set aside every month" %></label>
+        <input class="field__input field__input--money" id="target_amount" name="target[amount]" value="<%= @amount_text || (debt_setup ? fmt.format_milliunits(debt_setup[:amount]) : nil) %>" inputmode="decimal" autocomplete="off" required aria-describedby="target_amount-err"<%= raw(' aria-invalid="true" autofocus') if @field_error %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing"<%= raw(' data-debt-target-target="amount"') if debt_setup %>>
         <span class="field__error" id="target_amount-err" data-field-target="error" role="alert"<%= ' hidden' unless @field_error %>><%= @field_error %></span>
         <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
       </div>
+      <% if debt_setup %>
+        <%# [reference, captured 2026-12-01] a payment at or below the
+            exact monthly interest shows the warning verbatim, with the rate
+            and the figure interpolated ("The 6% interest rate ... increase
+            your debt by $48.76 per month. ..."). The figure is the exact
+            interest rounded up to the cent plus one cent ($48.76 at 9750 @
+            6%, $56.89 at 9750 @ 7%) and the trigger is equality-inclusive
+            at exact arithmetic; this settles the earlier one-cent
+            deviation note. %>
+        <p class="plan-settings__warning" role="alert" data-debt-target-target="warning"<%= " hidden" unless debt_setup[:never_pays] %>>The <%= number_to_percentage(debt_setup[:rate], precision: 2, strip_insignificant_zeros: true) %> interest rate on your loan will increase your debt by <%= shell_money(debt_setup[:monthly_interest]) %> per month. Paying less than this amount means your loan will never be fully paid.</p>
+        <div class="field">
+          <span class="field__label" id="target_payoff_label">Payoff Date</span>
+          <button type="button" class="btn btn--secondary" aria-labelledby="target_payoff_label" data-debt-target-target="dateButton" data-action="debt-target#togglePicker">
+            <span data-debt-target-target="dateLabel"><%= debt_setup[:payoff_month].strftime("%b %Y") unless debt_setup[:never_pays] %></span>
+          </button>
+          <div class="debt-target__picker" hidden data-debt-target-target="picker">
+            <div class="debt-target__picker-nav">
+              <button type="button" class="btn btn--secondary" data-action="debt-target#prevYear" aria-label="Previous year">&#8249;</button>
+              <strong data-debt-target-target="yearLabel"><%= debt_setup[:payoff_month].year %></strong>
+              <button type="button" class="btn btn--secondary" data-action="debt-target#nextYear" aria-label="Next year">&#8250;</button>
+            </div>
+            <% Date::ABBR_MONTHNAMES.compact.each_with_index do |name, i| %>
+              <button type="button" class="btn btn--secondary debt-target__month" data-action="debt-target#pickMonth" data-debt-target-month-param="<%= i + 1 %>"<%= ' disabled' if Date.new(debt_setup[:payoff_month].year, i + 1, 1) < debt_setup[:first_payment_month] %>><%= name %></button>
+            <% end %>
+          </div>
+          <input type="hidden" name="target[payoff_month]" value="<%= debt_setup[:payoff_month].strftime("%Y-%m") unless debt_setup[:never_pays] %>" data-debt-target-target="payoffField">
+        </div>
+        <div class="field">
+          <label class="field__label" for="target_due_day">Every</label>
+          <select class="field__input" id="target_due_day" name="target[due_day]">
+            <option value=""<%= ' selected' if debt_setup[:due_day].nil? %>>Last Day of Month</option>
+            <% (1..31).each do |day| %>
+              <option value="<%= day %>"<%= ' selected' if debt_setup[:due_day] == day %>><%= day.ordinalize %></option>
+            <% end %>
+          </select>
+        </div>
+        <section class="plan-settings__section" aria-label="Summary">
+          <h2>Summary</h2>
+          <dl class="debt-target__summary">
+            <div><dt>Minimum Payment</dt><dd data-debt-target-target="summaryMinimum"><%= shell_money(debt_setup[:minimum]) %></dd></div>
+            <div><dt>Time Remaining</dt><dd data-debt-target-target="summaryTime"><%= debt_setup[:time_remaining] %></dd></div>
+            <div><dt>Remaining to Pay</dt><dd data-debt-target-target="summaryRemaining"><%= shell_money(debt_setup[:remaining_to_pay]) %></dd></div>
+            <div><dt>Principal</dt><dd data-debt-target-target="summaryPrincipal"><%= shell_money(debt_setup[:summary_principal]) %></dd></div>
+            <div><dt>Interest (<%= number_to_percentage(debt_setup[:rate], precision: 2, strip_insignificant_zeros: true) %>)</dt><dd data-debt-target-target="summaryInterest"><%= shell_money(debt_setup[:interest]) %></dd></div>
+          </dl>
+        </section>
+        <%# [reference] header comparison against the minimum: "Paying
+            +$100.00 extra every month / $243.34 Interest Savings / 9
+            months Time Savings" (400 vs 300 at 9750 @ 6%). [reference,
+            captured 2026-12-01] below the minimum: "Paying -$243.11 less
+            than minimum every month / $69,761.28 Additional Interest / 115
+            years Additional Time" plus the fees note. [engineering] the
+            at-minimum wording mirrors the payoff simulator (unobserved
+            here). %>
+        <% if debt_setup[:amount] == debt_setup[:minimum] %>
+          <% heading = "Paying the minimum every month"; i_figure = debt_setup[:neutral].interest_accrued; i_label = "Interest Remaining"
+             t_figure = LoanPayoff.time_span(debt_setup[:neutral].payments_remaining); t_label = "Time Remaining" %>
+        <% elsif debt_setup[:amount] > debt_setup[:minimum] %>
+          <% heading = "Paying +#{shell_money(debt_setup[:amount] - debt_setup[:minimum])} extra every month"; i_figure = debt_setup[:savings][:interest]; i_label = "Interest Savings"
+             t_figure = LoanPayoff.time_span(debt_setup[:savings][:months]); t_label = "Time Savings" %>
+        <% else %>
+          <% heading = "Paying -#{shell_money(debt_setup[:minimum] - debt_setup[:amount])} less than minimum every month"; i_figure = LoanPayoff.cent(debt_setup[:plan].interest_accrued) - LoanPayoff.cent(debt_setup[:neutral].interest_accrued); i_label = "Additional Interest"
+             t_figure = LoanPayoff.time_span(debt_setup[:plan].payments_remaining - debt_setup[:neutral].payments_remaining); t_label = "Additional Time" %>
+        <% end %>
+        <section class="plan-settings__section" aria-label="Compared with the minimum" data-debt-target-target="comparisonBlock"<%= " hidden" if debt_setup[:never_pays] || debt_setup[:neutral].status != :paid_off %>>
+          <p><strong data-debt-target-target="comparisonHeading"><%= heading %></strong></p>
+          <p><strong data-debt-target-target="interestFigure"><%= shell_money(i_figure) %></strong> <span data-debt-target-target="interestLabel"><%= i_label %></span></p>
+          <p><strong data-debt-target-target="timeFigure"><%= t_figure %></strong> <span data-debt-target-target="timeLabel"><%= t_label %></span></p>
+          <%# [reference, captured 2026-12-01] the fees note shows only
+              below the minimum. %>
+          <p data-debt-target-target="feesNote"<%= " hidden" unless debt_setup[:amount] < debt_setup[:minimum] %>>Your lender may also charge fees, which would further increase your time and interest costs.</p>
+        </section>
+        <%# #66 LOAN-08 Slice D spec item 5: the payoff simulator is one
+            click away. [engineering] the link's placement and label come
+            from the approved spec; the reference editor's own wording is
+            unobserved. %>
+        <p><%= link_to "Open Calculator", edit_users_budget_account_path(@budget.public_id, debt_setup[:account].public_id, anchor: "loan-simulator"), class: "btn btn--secondary" %></p>
+      <% end %>
       <div class="plan-settings__actions">
-        <button type="submit" class="btn btn--primary" data-form-target="submit"><%= monthly ? "Save target" : "Create target" %></button>
+        <button type="submit" class="btn btn--primary" data-form-target="submit"><%= editable ? "Save target" : "Create target" %></button>
         <%= link_to "Back to the plan", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
       </div>
     <% end %>

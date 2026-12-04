@@ -21,14 +21,22 @@
 # manual transaction matching one row at most, the import id format, and
 # counting rows as duplicates of each other only when the file repeats them,
 # and reporting an amount with exactly three decimal digits as ambiguous.
+# [engineering] A single signed Amount column (positive inflow, negative outflow) is also read.
+# Files without a header row still read their columns by position (Date, Payee, Memo,
+# Outflow, Inflow); a signed Amount column is found by its header name only.
+# [engineering] The user can choose the column for each field (or leave an optional
+# field out), which replaces the detected one.
 class CsvImport
   FIELDS = %i[date payee memo outflow inflow].freeze
+  # Fields the user may choose a column for. Amount is the single signed column.
+  OVERRIDE_FIELDS = (FIELDS + [ :amount ]).freeze
   HEADER_NAMES = {
     date: %w[date transactiondate postingdate posteddate],
     payee: %w[payee description name merchant],
     memo: %w[memo notes note reference],
     outflow: %w[outflow debit withdrawal withdrawals paidout],
-    inflow: %w[inflow credit deposit deposits paidin]
+    inflow: %w[inflow credit deposit deposits paidin],
+    amount: %w[amount amt transactionamount]
   }.freeze
   DATE_FORMATS = { iso: "%Y-%m-%d", us: "%m/%d/%Y", eu: "%d/%m/%Y" }.freeze
   DATE_PATTERNS = { iso: %r{\A\d{4}-\d{1,2}-\d{1,2}\z}, us: %r{\A\d{1,2}/\d{1,2}/\d{4}\z}, eu: %r{\A\d{1,2}/\d{1,2}/\d{4}\z} }.freeze
@@ -41,17 +49,17 @@ class CsvImport
   # this is reported and not read. The cap is my choice, not a YNAB limit.
   MAX_ROWS = 5_000
 
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :guarded, keyword_init: true)
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, keyword_init: true)
   Problem = Struct.new(:line, :message)
   Result = Struct.new(:rows, :problems, :mapping, keyword_init: true) do
     def counts = rows.group_by(&:status).transform_values(&:size)
   end
 
-  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true)
-    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format).plan
+  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true, overrides: {})
+    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format, overrides).plan
   end
 
-  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point)
+  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point, overrides = {})
     raise ArgumentError, "amount_format must be :point or :comma" unless %i[point comma].include?(amount_format)
     @amount_format = amount_format
     raise ArgumentError, "date_format must be one of #{DATE_FORMATS.keys.inspect}" unless DATE_FORMATS.key?(date_format)
@@ -63,6 +71,7 @@ class CsvImport
     @no_header = no_header
     @swap = swap
     @include_before_start = include_before_start
+    @overrides = overrides || {}
   end
 
   def plan
@@ -77,9 +86,12 @@ class CsvImport
     end
     header = @no_header ? nil : records.shift
     mapping = @mapping || detect(header, records.first)
+    width = ([ header ] + records).compact.map(&:size).max.to_i
+    mapping, refusal = apply_overrides(mapping, width)
+    return Result.new(rows: [], problems: [ Problem.new(nil, refusal) ], mapping: mapping) if refusal
     problems = []
     missing = FIELDS.first(1) - mapping.keys
-    missing << :amount if !(mapping.key?(:outflow) || mapping.key?(:inflow))
+    missing << :amount if !(mapping.key?(:outflow) || mapping.key?(:inflow) || mapping.key?(:amount))
     return Result.new(rows: [], problems: [ Problem.new(nil, "No column found for #{missing.join(', ')}") ], mapping: mapping) if missing.any?
 
     rows = records.each_with_index.filter_map do |cells, index|
@@ -157,10 +169,48 @@ class CsvImport
         field = HEADER_NAMES.find { |_, names| names.include?(key) }&.first
         mapping[field] = index if field && !mapping.key?(field)
       end
+      # [engineering] A single signed Amount column is used only when the file has no
+      # Outflow or Inflow column, so a file with both never has its amounts read twice.
+      mapping.delete(:amount) if mapping.key?(:outflow) || mapping.key?(:inflow)
     else
       FIELDS.each_with_index { |field, index| mapping[field] = index if first_record && index < first_record.size }
     end
     mapping
+  end
+
+  # [engineering] Column choices made by the user replace what was detected: a column
+  # number (0-based here) maps the field to it, :none leaves an optional field out.
+  # Date cannot be left out. A column the file does not have, or one column chosen for
+  # two fields, is reported and nothing is previewed.
+  def apply_overrides(mapping, width)
+    return [ mapping, nil ] if @overrides.empty?
+    chosen = @overrides.select { |field, _| OVERRIDE_FIELDS.include?(field) }
+    mapping = mapping.dup
+    split_chosen = chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) }
+    if chosen[:amount].is_a?(Integer) && split_chosen
+      return [ mapping, "Amount cannot be chosen together with Outflow or Inflow. Choose one way to read amounts" ]
+    end
+    # Choosing a signed Amount column drops detected Outflow and Inflow, and the reverse.
+    if chosen[:amount].is_a?(Integer) && !chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) }
+      mapping.delete(:outflow)
+      mapping.delete(:inflow)
+    elsif chosen.slice(:outflow, :inflow).values.any? { |v| v.is_a?(Integer) } && !chosen[:amount].is_a?(Integer)
+      mapping.delete(:amount)
+    end
+    chosen.each do |field, value|
+      if value == :none
+        mapping.delete(field) unless field == :date
+      else
+        return [ mapping, "Column #{value + 1} does not exist: the file has #{width} columns" ] if value >= width
+        mapping[field] = value
+      end
+    end
+    # Checked on the final mapping, so a choice that lands on a column another field
+    # was detected at is caught too.
+    if mapping.values.uniq.size < mapping.size
+      return [ mapping, "One column is chosen for more than one field" ]
+    end
+    [ mapping, nil ]
   end
 
   def build_row(cells, line, mapping, problems)
@@ -169,6 +219,7 @@ class CsvImport
       problems << Problem.new(line, "Date is missing or not in the chosen format")
       return nil
     end
+    return build_signed_row(cells, line, mapping, problems, date) if mapping[:amount] && !mapping[:outflow] && !mapping[:inflow]
     outflow = amount_cell(cells, mapping[:outflow], "Outflow", line, problems)
     inflow = amount_cell(cells, mapping[:inflow], "Inflow", line, problems)
     return nil if outflow == :bad || inflow == :bad
@@ -181,6 +232,23 @@ class CsvImport
       return nil
     end
     amount = inflow.to_i - outflow.to_i
+    amount = -amount if @swap
+    Row.new(line: line, date: date, payee: guard(cell(cells, mapping[:payee])), memo: guard(cell(cells, mapping[:memo])), amount: amount,
+      before_start: start_date && date < start_date, guarded: [ cell(cells, mapping[:payee]), cell(cells, mapping[:memo]) ].any? { |t| formula?(t) })
+  end
+
+  # [engineering] One Amount column: positive is an inflow, negative is an outflow, and
+  # the swap option flips it. A number in parentheses is reported, as for Outflow.
+  def build_signed_row(cells, line, mapping, problems, date)
+    text = cells[mapping[:amount]].to_s.strip
+    if text.empty?
+      problems << Problem.new(line, "No amount in the Amount cell")
+      return nil
+    end
+    sign = text.start_with?("-") ? -1 : 1
+    value = amount_cell([ text.sub(/\A[-+]\s*/, "") ], 0, "Amount", line, problems)
+    return nil if value == :bad
+    amount = sign * value
     amount = -amount if @swap
     Row.new(line: line, date: date, payee: guard(cell(cells, mapping[:payee])), memo: guard(cell(cells, mapping[:memo])), amount: amount,
       before_start: start_date && date < start_date, guarded: [ cell(cells, mapping[:payee]), cell(cells, mapping[:memo]) ].any? { |t| formula?(t) })
@@ -254,6 +322,90 @@ class CsvImport
     @start_date = @account.budget.transactions.where(account_id: @account.id, opening_balance: true, deleted: false).minimum(:date)
   end
 
+  # [reference] YNAB's File-Based Import help page (Why do my transactions have
+  # unexpected payees or categories?): "File-Based Import will clean up imported
+  # payees"; it "auto-categorizes transactions based on the payee's usual category,
+  # but you can change the category"; "edit the transaction's payee to the name you
+  # want, and YNAB will automatically remember it and apply it to future imports";
+  # clean up and auto-categorization "can't be turned off". It gives no cleanup
+  # algorithm and no definition of "usual category". [engineering] Those two are
+  # this app's own: see clean_payee and pick_category. Only new rows are changed;
+  # a matched row keeps what the user entered. Everything is looked up in a fixed
+  # number of queries per 500 distinct texts, not per row.
+  LOOKUP_BATCH = 500
+
+  def enrich(rows)
+    rows = rows.select { |row| row.payee.present? }
+    return if rows.empty?
+    budget = @account.budget
+    first_by_key = rows.group_by { |row| row.payee.downcase }.transform_values(&:first)
+    originals = first_by_key.keys
+    remembered = remembered_payees(budget, originals)
+    names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
+    payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
+    categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact)
+    rows.each do |row|
+      row.payee_original = row.payee
+      name = names.fetch(row.payee.downcase)
+      payee = payees[name.downcase]
+      row.payee = payee ? payee.name : name
+      row.category = payee && categories[payee.id]
+    end
+  end
+
+  # [engineering] The payee the user ended up with for the same bank text before
+  # (the latest such transaction), when that payee still exists.
+  def remembered_payees(budget, originals)
+    found = {}
+    originals.each_slice(LOOKUP_BATCH) do |slice|
+      budget.transactions.where(deleted: false).where.not(payee_id: nil).where("LOWER(import_payee_name_original) IN (?)", slice)
+        .order(id: :desc).includes(:payee).each do |t|
+          key = t.import_payee_name_original.downcase
+          found[key] ||= (t.payee.deleted || t.payee.transfer_account_id ? nil : t.payee.name)
+        end
+    end
+    found.compact
+  end
+
+  # [engineering] Cleanup rules, in this order:
+  # 1. Squeeze runs of spaces.
+  # 2. Drop a store number written with a hash, such as "#3562".
+  # 3. Drop trailing digit groups of 5 or more digits (long numeric ids). Shorter
+  #    groups stay, so "Studio 360" and "Area 51" are kept.
+  # 4. Capitalize the name only when it is all capitals, has no "&", and every word has
+  #    5 or more letters ("STARBUCKS COFFEE" becomes "Starbucks Coffee"). Names with a
+  #    short word or an "&" ("IKEA", "H&M", "AT&T", "CVS PHARMACY") are left as written.
+  # The bank text stays on the transaction as its original import payee.
+  def clean_payee(original)
+    text = original.squish.gsub(/\s*#\s*\d+\b/, "").sub(/(\s+\d{5,})+\z/, "").squish
+    return original.squish if text.empty?
+    words = text.split
+    if text == text.upcase && text.match?(/[A-Z]/) && !text.include?("&") && words.all? { |w| w.gsub(/[^A-Za-z]/, "").size >= 5 }
+      text = words.map(&:capitalize).join(" ")
+    end
+    text
+  end
+
+  # [engineering] A payee's usual category is the one used most often on its other live
+  # transactions, the latest use winning a tie. A category that is deleted, hidden,
+  # in a deleted or hidden group, or a Credit Card Payment category is passed over for
+  # the next candidate. Nothing when none qualifies.
+  def usual_categories(budget, payees)
+    result = {}
+    usable = budget.categories.not_deleted.where(hidden: false, payment_account_id: nil)
+      .joins(:category_group).where(category_groups: { deleted: false, hidden: false }).index_by(&:id)
+    payees.map(&:id).each_slice(LOOKUP_BATCH) do |slice|
+      budget.transactions.where(deleted: false, payee_id: slice).where.not(category_id: nil)
+        .group(:payee_id, :category_id).pluck(:payee_id, :category_id, Arel.sql("COUNT(*)"), Arel.sql("MAX(date)"))
+        .group_by(&:first).each do |payee_id, rows|
+          best = rows.sort_by { |_, category_id, count, latest| [ -count, -latest.to_s.delete("-").to_i, category_id ] }
+            .find { |_, category_id, _, _| usable.key?(category_id) }
+          result[payee_id] = usable[best[1]] if best
+        end
+    end
+    result
+  end
+
   def classify(rows)
     existing = @account.budget.transactions.where(account_id: @account.id, transfer_account_id: nil).to_a.group_by(&:amount)
     taken = Set.new
@@ -281,5 +433,6 @@ class CsvImport
         row.reason = "No matching transaction"
       end
     end
+    enrich(rows.select { |r| r.status == :new })
   end
 end

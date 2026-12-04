@@ -8,14 +8,14 @@
 
 <section class="plan-settings">
   <%= render "users/accounts/errors", heading: "The account was not added." %>
-  <%= form_with url: users_budget_accounts_path(@budget.public_id), method: :post, scope: :account, class: "plan-settings__form" do %>
+  <%= form_with url: users_budget_accounts_path(@budget.public_id), method: :post, scope: :account, class: "plan-settings__form", data: { controller: "escrow-gate" } do %>
     <div class="field">
       <label class="field__label" for="account_name">Account nickname</label>
       <input class="field__input" id="account_name" name="account[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
     </div>
     <div class="field">
       <label class="field__label" for="account_type">Account type</label>
-      <select class="field__input" id="account_type" name="account[type]" required>
+      <select class="field__input" id="account_type" name="account[type]" required data-escrow-gate-target="type" data-action="escrow-gate#toggle">
         <option value="">Choose a type</option>
         <% Users::AccountsController::TYPE_OPTIONS.each do |label, value| %>
           <option value="<%= value %>" <%= "selected" if value == @form[:type] %>><%= label %></option>
@@ -28,8 +28,74 @@
     <div class="field">
       <label class="field__label" for="account_balance">Current balance</label>
       <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance_hint">
-      <span class="field__hint" id="account_balance_hint">Use a negative number for debt, for example -50.25. Recorded today as a Starting Balance.</span>
+      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for a loan, enter a positive amount owed. Recorded today as a Starting Balance.</span>
     </div>
+    <fieldset class="plan-settings__loan">
+      <legend class="field__label">Loan details</legend>
+      <p class="field__hint">For a loan, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
+      <div class="field">
+        <label class="field__label" for="account_rate">Interest rate (%)</label>
+        <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off">
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_payment">Monthly payment required by your lender</label>
+        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" aria-describedby="account_payment_hint">
+        <%# [reference, captured 2026-12-01] the same help text shows for
+            every loan subtype, verbatim. %>
+        <span class="field__hint" id="account_payment_hint">Enter the total amount you are required to pay your lender each month, including principal, interest, escrow, fees, etc. You can add extra payments as a target in your plan later.</span>
+      </div>
+      <%# [reference, audit 2026-11-30] a mortgage setup asks whether the loan
+          has an escrow or impound account; Yes takes the monthly amount.
+          [engineering] the choice is a select alongside the other loan
+          fields rather than YNAB's yes/no step. %>
+      <div data-escrow-gate-target="escrow">
+      <div class="field">
+        <label class="field__label" for="account_escrow_choice">Escrow or impound account?</label>
+        <select class="field__input" id="account_escrow_choice" name="account[escrow_choice]">
+          <option value="no" <%= "selected" if @form[:escrow_choice] == "no" %>>No</option>
+          <option value="yes" <%= "selected" if @form[:escrow_choice] == "yes" %>>Yes</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_escrow">Monthly escrow amount</label>
+        <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
+      </div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_pair">Pair a category (optional)</label>
+        <select class="field__input" id="account_pair" name="account[pair]">
+          <option value="none" <%= "selected" if @form[:pair] == "none" %>>Skip</option>
+          <option value="existing" <%= "selected" if @form[:pair] == "existing" %>>Use an existing category</option>
+          <option value="new" <%= "selected" if @form[:pair] == "new" %>>Create a new category</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_pair_category">Existing category</label>
+        <select class="field__input" id="account_pair_category" name="account[pair_category]">
+          <option value="">Choose a category</option>
+          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+            <optgroup label="<%= group.name %>">
+              <% @budget.categories.not_deleted.where(category_group_id: group.id, internal: false, payment_account_id: nil).order(:id).each do |category| %>
+                <option value="<%= category.public_id %>" <%= "selected" if category.public_id == @form[:pair_category] %>><%= category.name %></option>
+              <% end %>
+            </optgroup>
+          <% end %>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_pair_name">New category name</label>
+        <input class="field__input" id="account_pair_name" name="account[pair_name]" value="<%= @form[:pair_name] %>" maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_pair_group">New category group</label>
+        <select class="field__input" id="account_pair_group" name="account[pair_group]">
+          <option value="">Choose a group</option>
+          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+            <option value="<%= group.public_id %>" <%= "selected" if group.public_id == @form[:pair_group] %>><%= group.name %></option>
+          <% end %>
+        </select>
+      </div>
+    </fieldset>
     <div class="plan-settings__actions">
       <button type="submit" class="btn btn--primary">Add account</button>
       <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>

@@ -6,7 +6,14 @@ require "test_helper"
 # [engineering] The sums, the remainder rule for Left Over, and the filter not
 # changing them are this app's own choices. Synthetic data.
 class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
+  # The clock is frozen so the tests are date-deterministic: several tests seed
+  # relative to Date.current and one travels to January 2027 to check the
+  # year boundary; when the real date was the 1st of a month, the setup's
+  # "current month" rows collided with that test's "last month" (the $32.00
+  # red on Dec 1). Time.zone is UTC (config.time_zone unset); the fixed clock
+  # is UTC noon, clear of midnight edges.
   setup do
+    travel_to Time.utc(2026, 11, 23, 12, 0, 0)
     @user = User.create!(email_address: "summary@example.com", password: "password123")
     sign_in_as(@user)
     @budget = PlanLifecycle.create_plan(@user, name: "Summary plan")
@@ -21,6 +28,8 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
     writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601, "amount" => -30_000,
       "payee_name" => "Lender", "category_id" => @loan.public_id, "cleared" => "uncleared"))
   end
+
+  teardown { travel_back }
 
   def summary_rows
     css_select(".app-shell-inspector .shell-panel-row").first(4).to_h { |row| [ row.at_css("dt").text.strip, row.at_css("dd").text.strip ] }
@@ -114,7 +123,7 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
   end
 
   def auto_rows
-    css_select("#shell-auto-title").first.parent.css(".shell-panel-row").to_h { |row| [ row.at_css("span").text.strip, row.css("span").last.text.strip ] }
+    css_select("#shell-auto-title").first.parent.css(".shell-panel-row").to_h { |row| [ row.at_css("a, span").text.strip, row.css("span").last.text.strip ] }
   end
 
   test "Auto-Assign shows last month's and future months' assigned amounts" do
@@ -127,7 +136,7 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
     rows = auto_rows
     assert_equal "$10.00", rows["Assigned Last Month"]
     assert_equal "$3.00", rows["Assigned in Future Months"]
-    assert_equal "\u2014", rows["Underfunded"]
+    assert_equal "$27.00", rows["Underfunded"] # Loan: -30 this month plus 3 carried over = overspent by 27
   end
 
   test "Auto-Assign amounts are zero with nothing assigned outside this month and ignore deleted categories" do

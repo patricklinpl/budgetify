@@ -18,15 +18,124 @@
 <% fmt = @budget.currency_format %>
 <section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>">
   <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
+  <%# #59 VIEW-01: saved views narrow the grid to a set of categories. Presentation only. [engineering] The control placement is this app's own. %>
+  <section class="budget-views" data-controller="dialog" aria-label="Views"<%= raw ' data-dialog-open-on-load="dlg-manage-views"' if params[:manage_views] == "1" %>>
+    <% if @saved_views.any? || @active_view %>
+      <nav aria-label="Saved views">
+        <ul class="budget-views__list">
+          <% @saved_views.each do |saved_view| %>
+            <li><%= link_to saved_view.name, users_budget_path(@budget.public_id, { view: saved_view.public_id, hidden: (1 if @show_hidden) }.compact), class: "shell-chip#{' shell-chip--active' if @active_view == saved_view}", "aria-current": (@active_view == saved_view ? "true" : nil) %></li>
+          <% end %>
+          <% if @active_view %>
+            <li><%= link_to "View All", users_budget_path(@budget.public_id, { hidden: (1 if @show_hidden) }.compact), class: "budget-back-link" %></li>
+          <% end %>
+        </ul>
+      </nav>
+    <% end %>
+    <button type="button" class="shell-button" data-dialog-id="dlg-new-view" data-action="dialog#open">New View&hellip;</button>
+    <button type="button" class="shell-button" data-dialog-id="dlg-manage-views" data-action="dialog#open">Manage Views</button>
+    <%# #59 VIEW-04 [reference] YNAB shows an Edit View button in the toolbar while a custom view is active; it opens that view's editor. %>
+    <% if @active_view %>
+      <button type="button" class="shell-button" data-dialog-id="dlg-manage-views" data-open-panel="[data-view-row='<%= @active_view.public_id %>'] details.budget-views__panel" data-action="dialog#open" aria-label="Edit active view <%= @active_view.name %>">Edit View</button>
+    <% end %>
+
+    <dialog id="dlg-new-view" class="dialog" aria-labelledby="dlg-new-view-t" data-dialog-name="New View" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <%= form_with url: users_budget_saved_views_path(@budget.public_id), scope: :saved_view, method: :post do |form| %>
+        <div class="dialog__header"><h2 class="dialog__title" id="dlg-new-view-t">New Custom View</h2></div>
+        <div class="dialog__body">
+          <p>Choose a set of categories to include in this custom view.</p>
+          <div class="field">
+            <label class="field__label" for="saved_view_name">View Name</label>
+            <input class="field__input" id="saved_view_name" name="saved_view[name]" required maxlength="<%= SavedView::MAX_NAME_LENGTH %>">
+            <% if @active_view %><input type="hidden" name="return_view" value="<%= @active_view.public_id %>"><% end %>
+          </div>
+          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+            <% categories = group.categories.not_deleted.where(internal: false).order(:id) %>
+            <% next if categories.empty? %>
+            <fieldset class="budget-views__group">
+              <legend><%= group.name %></legend>
+              <% categories.each do |category| %>
+                <label class="budget-views__option"><input type="checkbox" name="saved_view[category_ids][]" value="<%= category.public_id %>"> <%= category.name %><%= " (hidden)" if category.hidden %></label>
+              <% end %>
+            </fieldset>
+          <% end %>
+        </div>
+        <div class="dialog__footer">
+          <button type="submit" class="btn btn--secondary" formmethod="dialog" formnovalidate data-dialog-close data-action="dialog#dismiss">Cancel</button>
+          <button type="submit" class="btn btn--primary">Save</button>
+        </div>
+      <% end %>
+    </dialog>
+
+    <%# #59 VIEW-02/03: rename, change categories, delete with an inline Cancel/Delete confirmation. [engineering] Panels are <details>; Reorder is a later slice. %>
+    <dialog id="dlg-manage-views" class="dialog" aria-labelledby="dlg-manage-views-t" data-dialog-name="Manage Views" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+        <div class="dialog__header"><h2 class="dialog__title" id="dlg-manage-views-t">Manage Views</h2></div>
+        <div class="dialog__body">
+          <%# [reference] YNAB lists the built-in views (not All or Overspent) in Manage Views, with no edit or delete. %>
+          <%# #59 VIEW-05 [reference] YNAB reorders the rows by drag and the order survives a reload. [engineering] Here: Move up and Move down buttons, one place at a time. %>
+          <% @view_rows.each_with_index do |(row_key, row_label, saved_view), row_index| %>
+            <% move_controls = capture do %>
+              <span class="budget-views__move">
+                <% if row_index.positive? %><%= button_to "Move up", move_users_budget_saved_views_path(@budget.public_id), method: :patch, params: { key: row_key, direction: "up", return_view: @active_view&.public_id }.compact, class: "btn btn--secondary", form: { class: "budget-views__inline" }, "aria-label": "Move #{row_label} up" %><% end %>
+                <% if row_index < @view_rows.size - 1 %><%= button_to "Move down", move_users_budget_saved_views_path(@budget.public_id), method: :patch, params: { key: row_key, direction: "down", return_view: @active_view&.public_id }.compact, class: "btn btn--secondary", form: { class: "budget-views__inline" }, "aria-label": "Move #{row_label} down" %><% end %>
+              </span>
+            <% end %>
+            <% if saved_view.nil? %>
+              <div class="budget-views__manage" data-built-in-view="<%= row_label %>" data-view-key="<%= row_key %>"><strong><%= row_label %></strong> <%= move_controls %></div>
+              <% next %>
+            <% end %>
+            <% chosen = saved_view.saved_view_categories.pluck(:category_id).to_set %>
+            <div class="budget-views__manage" data-view-row="<%= saved_view.public_id %>" data-view-key="<%= row_key %>">
+              <strong><%= saved_view.name %></strong> <%= move_controls %>
+              <details class="budget-views__panel">
+                <summary aria-label="Edit view <%= saved_view.name %>">Edit View</summary>
+                <%= form_with url: users_budget_saved_view_path(@budget.public_id, saved_view.public_id), scope: :saved_view, method: :patch do |form| %>
+                  <div class="field">
+                    <label class="field__label" for="saved_view_name_<%= saved_view.public_id %>">View Name</label>
+                    <input class="field__input" id="saved_view_name_<%= saved_view.public_id %>" name="saved_view[name]" required maxlength="<%= SavedView::MAX_NAME_LENGTH %>" value="<%= saved_view.name %>">
+                  </div>
+                  <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+                    <% categories = group.categories.not_deleted.where(internal: false).order(:id) %>
+                    <% next if categories.empty? %>
+                    <fieldset class="budget-views__group">
+                      <legend><%= group.name %></legend>
+                      <% categories.each do |category| %>
+                        <label class="budget-views__option"><input type="checkbox" name="saved_view[category_ids][]" value="<%= category.public_id %>"<%= " checked" if chosen.include?(category.id) %>> <%= category.name %><%= " (hidden)" if category.hidden %></label>
+                      <% end %>
+                    </fieldset>
+                  <% end %>
+                  <% if @active_view %><input type="hidden" name="return_view" value="<%= @active_view.public_id %>"><% end %>
+                  <button type="submit" class="btn btn--primary" aria-label="Save view <%= saved_view.name %>">Save</button>
+                <% end %>
+              </details>
+              <details class="budget-views__panel">
+                <summary aria-label="Delete view <%= saved_view.name %>">Delete</summary>
+                <p>Delete the <%= saved_view.name %> view? Categories and amounts are not deleted.</p>
+                <button type="button" class="btn btn--secondary" data-action="dialog#collapse">Cancel</button>
+                <%= button_to "Delete", users_budget_saved_view_path(@budget.public_id, saved_view.public_id), method: :delete, class: "btn btn--primary", form: { class: "budget-views__inline" }, "aria-label": "Confirm delete of view #{saved_view.name}" %>
+              </details>
+            </div>
+          <% end %>
+        </div>
+        <div class="dialog__footer">
+          <button type="button" class="btn btn--primary" data-dialog-close data-action="dialog#dismiss">Done</button>
+        </div>
+      </dialog>
+  </section>
   <p>
     <% if @show_hidden %>
-      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, ({ filter: @filter } unless @filter == "all").to_h), class: "budget-back-link" %>
+      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, (@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% elsif @hidden_count.positive? %>
-      <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter })), class: "budget-back-link" %>
+      <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% end %>
   </p>
+  <% if @active_view && @view_hidden.to_i.positive? %>
+    <%# #59 VIEW-02 [reference] YNAB: "Some categories are hidden by your current view." with a View All link; no count, no view name. %>
+    <p class="plan-settings__notice" role="status" data-view-notice>Some categories are hidden by your current view. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
+  <% end %>
   <% if @filtered_out.to_i.positive? %>
-    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
+    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @grid.empty? && @filter != "all" %>
     <p>No categories match this filter.</p>
@@ -34,6 +143,8 @@
     <p>This plan has no categories yet.</p>
   <% else %>
   <div class="data-table-wrap" data-controller="data-table">
+    <%# DISPLAY-BARS-01: document-level and remembered in this browser; amounts are untouched. [engineering] %>
+    <label class="budget-grid__bars-toggle"><input type="checkbox" checked data-action="data-table#toggleBars"> Progress bars</label>
     <table class="data-table" aria-label="Budget grid">
       <thead>
         <tr>
@@ -106,7 +217,7 @@
 <% end %>
 
 <section class="shell-card">
-  <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if notice && !@grid %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
   <p class="shell-eyebrow">Budget owner</p>
   <p>This budget belongs to <strong><%= Current.user.email_address %></strong>.</p>
   <p>

@@ -102,4 +102,82 @@ class FailureReportTest < ActiveSupport::TestCase
       end
     end
   end
+  test "[engineering] input_cdp_counts pairs commands with responses and formats the line" do
+    Dir.mktmpdir do |tmp|
+      path = File.join(tmp, "driver.log")
+      File.write(path, <<~LOG)
+        [1796174612.651][DEBUG]: DevTools WebSocket Command: Input.dispatchKeyEvent (id=612) 06a211718256c7711a8059ad2cd30557 {}
+        [1796174612.652][DEBUG]: DevTools WebSocket Response: Input.dispatchKeyEvent (id=612) 06a211718256c7711a8059ad2cd30557 {}
+        [1796174612.653][DEBUG]: DevTools WebSocket Command: Input.dispatchMouseEvent (id=664) 06a211718256c7711a8059ad2cd30557 {}
+      LOG
+      counts = FailureReport.input_cdp_counts(path)
+      assert_equal 1, counts["Input.dispatchKeyEvent command"]
+      assert_equal 1, counts["Input.dispatchKeyEvent response"]
+      assert_equal 1, counts["Input.dispatchMouseEvent command"]
+      assert_equal 0, counts["Input.dispatchMouseEvent response"]
+      assert_equal "FAILURE_INPUT_CDP session=06a21171 key=1/1 mouse=1/0",
+                   FailureReport.input_cdp_line(counts, session: "06a211718256c7711a8059ad2cd30557")
+    end
+  end
+
+  test "[engineering] canary accepts a Hash, a JSON string and nil from the driver" do
+    hash_browser = Object.new
+    def hash_browser.execute_script(*) = { "outcome" => "delivered" }
+    assert_equal "delivered", FailureReport.canary(hash_browser)
+
+    string_browser = Object.new
+    def string_browser.execute_script(*) = '{"outcome":"undelivered"}'
+    assert_equal "undelivered", FailureReport.canary(string_browser)
+
+    nil_browser = Object.new
+    def nil_browser.execute_script(*) = nil
+    assert_equal "no-result", FailureReport.canary(nil_browser)
+
+    broken_browser = Object.new
+    def broken_browser.execute_script(*) = raise(TypeError, "wedged")
+    assert_equal "unavailable:TypeError", FailureReport.canary(broken_browser)
+  end
+
+  test "[engineering] canary script returns a value for the driver's function body" do
+    recorder = Object.new
+    def recorder.scripts = @scripts ||= []
+    def recorder.execute_script(script) = (scripts << script && { "outcome" => "delivered" })
+    assert_equal "delivered", FailureReport.canary(recorder)
+    assert_match(/\A\s*return \(\(\)/, recorder.scripts.first)
+  end
+
+  test "[engineering] session_id reads the driver however it exposes it" do
+    direct = Object.new
+    def direct.session_id = "abc123"
+    assert_equal "abc123", FailureReport.session_id(direct)
+
+    bridged = Object.new
+    bridge = Object.new
+    def bridge.session_id = "def456"
+    bridged.define_singleton_method(:bridge) { bridge }
+    assert_equal "def456", FailureReport.session_id(bridged)
+
+    assert_nil FailureReport.session_id(Object.new)
+  end
+
+  test "[engineering] after_input bounds the browser_state read to a timeout" do
+    Dir.mktmpdir do |tmp|
+      with_env("DIAG_ARTIFACT_DIR" => tmp, "DIAG_INPUT_STATE" => "1") do
+        wedged = Object.new
+        def wedged.execute_cdp(*) = sleep(3)
+        FailureReport.reset_inputs(wedged)
+        FailureReport.after_input(:click)
+        assert_equal [ { error: "timeout" } ], FailureReport.inputs.map { |i| i[:state] }
+      end
+    end
+  end
+
+  test "[engineering] input_cdp_counts is empty without a log" do
+    Dir.mktmpdir do |tmp|
+      assert_empty FailureReport.input_cdp_counts(nil)
+      assert_empty FailureReport.input_cdp_counts(File.join(tmp, "missing.log"))
+    end
+    assert_equal "FAILURE_INPUT_CDP session=? none", FailureReport.input_cdp_line({})
+  end
 end
+# End of FailureReport diagnostics tests.

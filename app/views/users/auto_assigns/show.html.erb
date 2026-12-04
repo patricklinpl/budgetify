@@ -1,0 +1,60 @@
+<% fmt = @budget.currency_format %>
+<% titles = { "underfunded" => "Underfunded", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts" } %>
+<% title = titles.fetch(@plan.kind) %>
+<% content_for :title, "Auto-Assign Preview: #{title}" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow">Auto-Assign Preview</p>
+    <h1 class="app-shell-page-title"><%= title %></h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <p>This is a preview. Nothing changes until you confirm. It covers the whole plan for <%= Date.current.strftime("%B %Y") %>, not including hidden categories. Account balances and Activity do not change.</p>
+  <% if @plan.lines.empty? %>
+    <% if @plan.kind == "underfunded" && @plan.ready <= 0 %>
+      <p>There is no Ready to Assign money, so there is nothing to assign.</p>
+    <% elsif @plan.kind == "underfunded" %>
+      <p>Nothing is underfunded in the targets and overspending Budgetify can read.</p>
+    <% else %>
+      <p>No category would change.</p>
+    <% end %>
+    <% if @plan.skipped.positive? && @plan.kind == "underfunded" %>
+      <p><%= pluralize(@plan.skipped, "category") %> <%= @plan.skipped == 1 ? "has" : "have" %> a kind of target Budgetify cannot read yet, so <%= @plan.skipped == 1 ? "it was" : "they were" %> left out.</p>
+    <% end %>
+    <%= link_to "Back to the plan", users_budget_path(@budget.public_id), class: "budget-back-link" %>
+  <% else %>
+    <% if @plan.kind == "underfunded" %>
+      <% if @plan.partial_count.positive? %>
+        <p class="auto-assign-note">You don&rsquo;t have enough money to fully fund all of your categories. <%= pluralize(@plan.partial_count, "category") %> will be partially funded.</p>
+      <% end %>
+      <% if @plan.full_count.positive? %>
+        <p class="auto-assign-note"><%= pluralize(@plan.full_count, "category") %> will be fully funded.</p>
+      <% end %>
+    <% else %>
+      <p class="auto-assign-note">This will update the assigned amount for <%= pluralize(@plan.lines.size, "category") %>.</p>
+    <% end %>
+    <table class="data-table auto-assign-lines">
+      <thead><tr><th>Category</th><th class="data-table__money">Change</th></tr></thead>
+      <tbody>
+        <% @plan.lines.each do |line| %>
+          <tr>
+            <td><%= line.group_name %>: <%= line.category.name %><%= " (partly funded)" if line.partial %></td>
+            <td class="data-table__money"><%= line.delta.positive? ? "+" : "" %><%= money_with_exact(fmt, line.delta) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+    <% if @plan.kind == "underfunded" && @plan.skipped.positive? %>
+      <p><%= pluralize(@plan.skipped, "category") %> <%= @plan.skipped == 1 ? "has" : "have" %> a kind of target Budgetify cannot read yet, so <%= @plan.skipped == 1 ? "it was" : "they were" %> left out.</p>
+    <% end %>
+    <%= form_with url: users_budget_auto_assign_path(@budget.public_id), method: :post, class: "plan-settings__form" do %>
+      <input type="hidden" name="kind" value="<%= @plan.kind %>">
+      <input type="hidden" name="digest" value="<%= @plan.digest %>">
+      <div class="plan-settings__actions">
+        <button type="submit" class="btn btn--primary"><%= @plan.kind == "underfunded" ? "Assign Money" : "Update Assigned Amounts" %></button>
+        <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
+      </div>
+    <% end %>
+  <% end %>
+</section>

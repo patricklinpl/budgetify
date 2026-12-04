@@ -66,3 +66,119 @@
 .register-approval:empty { padding: 0; }
 .register-approval .register-chip { white-space: nowrap; }
 @media (max-width: 1200px) { .register-page .data-table td.register-flag-cell:empty, .register-page .data-table td.register-approval:empty { display: none; } }
+
+/* #66 LOAN-08 loan stat strip [reference, captured 2026-12-02]: a row of
+   stats, each a bold value over a small secondary label. */
+.loan-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6, 2.5rem);
+  margin: var(--space-3, 0.75rem) 0;
+}
+
+.loan-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.loan-stat__value {
+  font-size: var(--font-size-lg, 1.125rem);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.loan-stat__label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* #66 LOAN-08 loan banners [reference, captured 2026-12-01]. */
+.loan-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.loan-banner p { margin: 0; }
+
+.loan-banner__title { font-weight: var(--font-weight-semibold); }
+
+.loan-banner--celebrate {
+  border-color: var(--color-status-positive);
+  background: var(--color-status-positive-subtle);
+}
+
+/* #66 LOAN-08: the X on a loan banner [reference, captured 2026-12-02]. */
+.loan-banner__dismiss-form { margin: 0; }
+.loan-banner__dismiss {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: var(--font-size-lg, 1.125rem);
+  line-height: 1;
+  color: inherit;
+}
+
+/* #66 LOAN-08 loan page header line and buttons [reference, captured 2026-12-02]. */
+.loan-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) 0; }
+.loan-header__meta { display: flex; gap: var(--space-3, 0.75rem); margin: 0; font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.loan-header__updated { display: inline-flex; align-items: center; gap: 0.35rem; }
+.loan-header__lock { width: 0.8rem; height: 0.8rem; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='7' width='10' height='7' rx='1.5' fill='%239b9caa'/><path d='M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2' fill='none' stroke='%239b9caa' stroke-width='1.6'/></svg>") center / contain no-repeat; }
+.loan-header__actions { display: flex; gap: var(--space-2); }
+.loan-header__disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* #66 LOAN-08 Paired Plan Category panel [reference, captured 2026-12-02]. */
+.loan-paired { margin: var(--space-3, 0.75rem) 0; border: 1px solid var(--color-border, #d9dae3); border-radius: var(--radius-md, 8px); }
+.loan-paired__summary { padding: var(--space-3, 0.75rem) var(--space-4, 1rem); cursor: pointer; font-weight: var(--font-weight-semibold); }
+.loan-paired__body { display: flex; flex-wrap: wrap; gap: var(--space-3, 0.75rem) var(--space-6, 2.5rem); margin: 0; padding: var(--space-3, 0.75rem) var(--space-4, 1rem); border-top: 1px solid var(--color-border, #d9dae3); }
+.loan-paired__body dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.loan-paired__body dd { margin: 0; }
+.loan-paired__pill { display: inline-block; padding: 0.1rem 0.6rem; border-radius: 1rem; background: #fde9a2; color: #5c4400; font-weight: var(--font-weight-semibold); }
+.loan-paired__pill--met { background: #cdeec0; color: #1f4a10; }
+
+/* #66 LOAN-08 "Your Loan's Progress" panel [reference, captured 2026-12-02]. */
+.loan-progress { margin: var(--space-3, 0.75rem) 0; border: 1px solid var(--color-border, #d9dae3); border-radius: var(--radius-md, 8px); }
+.loan-progress__summary { display: flex; align-items: center; gap: var(--space-4, 1rem); padding: var(--space-3, 0.75rem) var(--space-4, 1rem); cursor: pointer; font-weight: var(--font-weight-semibold); }
+.loan-progress__chevron { margin-left: auto; width: 0.5rem; height: 0.5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform 0.15s; }
+.loan-progress[open] .loan-progress__chevron { transform: rotate(-135deg); }
+.loan-progress__title { flex: 1; }
+.loan-progress__bar { width: 10rem; height: 0.4rem; border-radius: 0.2rem; background: var(--color-border, #d9dae3); }
+.loan-progress__bar > span { display: block; height: 100%; border-radius: 0.2rem; background: #5a5ae6; }
+.loan-progress__paid { font-weight: normal; }
+.loan-progress__body { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3, 0.75rem) var(--space-5, 1.5rem); padding: var(--space-3, 0.75rem) var(--space-4, 1rem); border-top: 1px solid var(--color-border, #d9dae3); }
+.loan-progress__remaining { flex: 1; margin: 0; display: flex; flex-direction: column; font-size: var(--font-size-lg, 1.125rem); }
+.loan-progress__remaining > span:first-child { font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.loan-progress__footer { flex-basis: 100%; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md, 8px); background: #eceefc; text-align: center; }
+/* #66 LOAN-08 Account Activity grouped by month. */
+.loan-activity { margin: 1.5rem 0; }
+.loan-activity__title { font-size: 1.25rem; margin: 0 0 .75rem; }
+.loan-activity__month { border: 1px solid var(--border, #e3e1d8); border-radius: .5rem; margin-bottom: .75rem; overflow: hidden; }
+.loan-activity__heading { display: flex; justify-content: space-between; margin: 0; padding: .75rem 1rem; font-size: 1rem; background: var(--surface-muted, #f2f1ea); }
+.loan-activity__line { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .6rem 1rem; border-top: 1px solid var(--border, #e3e1d8); }
+.loan-activity__line > strong { flex: 0 0 14rem; }
+
+/* #66 LOAN-08 (#302) [reference, captured 2026-12-02]: the payoff
+   celebration card sits above "Your Loan's Progress" with a party-popper
+   icon; the Celebrate modal shows confetti over the page behind it, a
+   falling-curve illustration with no number, and Not Now. */
+.loan-banner__icon { font-size: var(--font-size-lg, 1.125rem); align-self: flex-start; }
+
+.celebrate-confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dialog--celebrate { text-align: center; }
+.dialog--celebrate .dialog__header { position: relative; }
+.dialog--celebrate .dialog__close { position: absolute; top: 0; right: 0; }
+.dialog__body--celebrate .celebrate-art { width: 10rem; color: var(--color-status-positive); }
+.btn--text { border: 0; background: none; text-decoration: underline; }

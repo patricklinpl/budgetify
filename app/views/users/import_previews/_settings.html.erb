@@ -20,6 +20,21 @@
     <% end %>
   </select>
 </div>
+<fieldset class="import-columns">
+  <legend class="field__label">Columns (Auto reads the header names)</legend>
+  <% overrides = settings[:overrides] || {} %>
+  <% CsvImport::OVERRIDE_FIELDS.each do |field| %>
+    <% current = overrides[field] %>
+    <div class="field">
+      <label class="field__label" for="import_column_<%= field %>"><%= field.to_s.capitalize %></label>
+      <select class="field__input" id="import_column_<%= field %>" name="column_<%= field %>">
+        <option value="">Auto</option>
+        <% unless field == :date %><option value="none"<%= " selected" if current == :none %>>Not used</option><% end %>
+        <% (1..20).each do |n| %><option value="<%= n %>"<%= " selected" if current == n - 1 %>>Column <%= n %></option><% end %>
+      </select>
+    </div>
+  <% end %>
+</fieldset>
 <label class="import-option"><input type="checkbox" name="no_header" value="1"<%= " checked" if settings[:no_header] %>> No header row</label>
 <label class="import-option"><input type="checkbox" name="swap" value="1"<%= " checked" if settings[:swap] %>> Swap Inflow and Outflow</label>
 <label class="import-option"><input type="hidden" name="include_before_start" value="0"><input type="checkbox" name="include_before_start" value="1"<%= " checked" if settings.fetch(:include_before_start, true) %>> Include transactions before the account start date</label>

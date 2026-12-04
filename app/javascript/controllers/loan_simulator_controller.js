@@ -1,0 +1,209 @@
+import { Controller } from "@hotwired/stimulus"
+
+// Loan payoff simulator (#66 LOAN-02): recomputes the projection in-page
+// when the Monthly Payment or one-time extra changes (Enter or leaving the
+// field), shows "Reset all changes" [reference, captured 2026-12-01] once
+// anything differs from the defaults, and never persists anything.
+// [reference, 2026-11-30] the math is YNAB's closed-form fractional-count
+// formula, identical to LoanPayoff on the server and verified against the
+// live simulator and audit oracle points:
+//   c = ln(n / (n - t*e)) / ln(1 + e),  interest = round(c*n - t)
+// [engineering] the one-time extra is unobserved in the reference; it is
+// modeled as an immediate principal reduction in the current month, so the
+// projection runs on (principal - extra) and the extra is added to the
+// total remaining to pay.
+export default class extends Controller {
+  static targets = [
+    "payment", "extra", "payableBlock", "payoffDate", "paymentsRemaining",
+    "noPayoff", "neverNote", "paymentHint", "originalPayoff", "comparisonBlock", "comparisonHeading",
+    "interestFigure", "interestLabel", "timeFigure", "timeLabel",
+    "totalsBlock", "remainingTotal", "principalFigure", "interestFigureTotal", "reset"
+  ]
+  static values = {
+    principal: Number, rate: Number, minimum: Number, escrow: Number,
+    defaultPayment: Number, firstMonth: String
+  }
+
+  connect() {
+    // [reference, captured 2026-12-01] the paying-state hint: "$400.00 is
+    // your current monthly target." The hint exists only with a paired
+    // target, which is then the default payment.
+    if (this.hasPaymentHintTarget) {
+      this.targetHintText = `${this.money(this.defaultPaymentValue)} is your current monthly target.`
+    }
+  }
+
+  enter(event) {
+    if (event.key === "Enter") { event.preventDefault(); this.recalculate() }
+  }
+
+  recalculate() {
+    const payment = this.parseMoney(this.paymentTarget.value)
+    const extra = this.extraTarget.value.trim() === "" ? 0 : this.parseMoney(this.extraTarget.value)
+    if (payment === null || extra === null || payment < 0 || extra < 0) return
+
+    const extraApplied = Math.min(extra, this.principalValue)
+    const t = this.principalValue - extraApplied
+    const e = this.rateValue / 100 / 12
+    // [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
+    // paymentAmount - escrowAmount; the payment input stays the full lender
+    // amount.
+    // [reference, captured 2026-12-01] the never state triggers at or
+    // below the EXACT unrounded monthly interest on the (extra-reduced)
+    // principal, equality included (48.75 never pays at 9750 @ 6% while
+    // 48.76 projects Oct 2168). The 0.001-milliunit normalization absorbs
+    // float representation; the half-epsilon never flips an integer
+    // payment.
+    const exactInterest = Math.round(t * e * 1000) / 1000
+    const result = this.project(t, e, payment - this.escrowValue)
+
+    if (payment - this.escrowValue > exactInterest + 0.005) {
+      const count = Math.ceil(result.c)
+      const first = new Date(this.firstMonthValue + "T00:00:00")
+      const payoff = new Date(first.getFullYear(), first.getMonth() + count - 1, 1)
+      this.payoffDateTarget.textContent = this.monthYear(payoff)
+      this.paymentsRemainingTarget.textContent = count
+      this.payableBlockTarget.hidden = false
+      this.noPayoffTarget.hidden = true
+      this.neverNoteTarget.hidden = true
+      // [reference, captured 2026-12-01] a paying payment shows the
+      // target hint again ("$400.00 is your current monthly target.").
+      if (this.hasPaymentHintTarget) this.paymentHintTarget.textContent = this.targetHintText
+
+      const neutral = this.project(this.principalValue, e, this.minimumValue - this.escrowValue)
+      const neutralCount = Math.ceil(neutral.c)
+      if (payment === this.minimumValue && extraApplied === 0) {
+        this.comparisonHeadingTarget.textContent = "Paying the minimum every month"
+        this.interestFigureTarget.textContent = this.money(neutral.interest)
+        this.interestLabelTarget.textContent = "Interest Remaining"
+        this.timeFigureTarget.textContent = this.timeSpan(neutralCount)
+        this.timeLabelTarget.textContent = "Time Remaining"
+      } else if (payment >= this.minimumValue) {
+        this.comparisonHeadingTarget.textContent =
+          `Paying +${this.money(payment - this.minimumValue)} extra every month`
+        this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
+        this.interestLabelTarget.textContent = "Interest Savings"
+        this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
+        this.timeLabelTarget.textContent = "Time Savings"
+      } else {
+        // [engineering] below-minimum payments are unobserved in the
+        // reference; the comparison stays against the minimum and can go
+        // negative.
+        this.comparisonHeadingTarget.textContent =
+          `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
+        this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
+        this.interestLabelTarget.textContent = "Interest Savings"
+        this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
+        this.timeLabelTarget.textContent = "Time Savings"
+      }
+      // [engineering] the comparison needs a paying neutral (minimum) plan;
+      // against a never-paying one the savings figures are meaningless.
+      this.comparisonBlockTarget.hidden = neutral.status !== "paid_off"
+
+      // [reference, 2026-11-30] the remaining total amortizes the NET
+      // payment (payment minus escrow), matching the server's
+      // plan.total_payment; the gross amount was double-counting escrow.
+      this.remainingTotalTarget.textContent = this.money(extraApplied + Math.round((payment - this.escrowValue) * result.c))
+      this.principalFigureTarget.textContent = this.money(this.principalValue)
+      this.interestFigureTotalTarget.textContent = this.money(result.interest)
+    } else {
+      // [reference, captured 2026-12-01] the never state: "We can't
+      // estimate a payoff date for this payment amount." in place of the
+      // date, the payment hint swaps to "$40.00 is less than your
+      // estimated monthly interest.", the rate note reads "The 6%
+      // interest rate on your loan will increase your debt by $48.76 per
+      // month. Paying less than this amount means your loan will never be
+      // fully paid." (the figure is the exact interest rounded up to the
+      // cent plus one cent), and the totals keep their labels with a bare
+      // "$".
+      this.payableBlockTarget.hidden = true
+      this.noPayoffTarget.hidden = false
+      // [engineering] at a 0% rate the exact interest is 0 and the note
+      // would read "increase your debt by $0.01"; the debt never grows at
+      // 0%, so the note stays hidden (the "can't estimate" line still
+      // shows).
+      if (exactInterest > 0) {
+        const figure = Math.ceil(exactInterest / 10) * 10 + 10
+        this.neverNoteTarget.textContent =
+          `The ${this.rateValue}% interest rate on your loan will increase your debt by ` +
+          `${this.money(figure)} per month. Paying less than this amount means your loan will never be fully paid.`
+        this.neverNoteTarget.hidden = false
+      } else {
+        this.neverNoteTarget.hidden = true
+      }
+      if (this.hasPaymentHintTarget) {
+        this.paymentHintTarget.textContent = `${this.money(payment)} is less than your estimated monthly interest.`
+      }
+      this.comparisonBlockTarget.hidden = true
+      this.remainingTotalTarget.textContent = "$"
+      this.principalFigureTarget.textContent = "$"
+      this.interestFigureTotalTarget.textContent = "$"
+    }
+
+    const changed = payment !== this.defaultPaymentValue || extraApplied !== 0
+    this.originalPayoffTarget.hidden = !changed
+    this.resetTarget.hidden = !changed
+  }
+
+  reset() {
+    this.paymentTarget.value = this.money(this.defaultPaymentValue)
+    this.extraTarget.value = ""
+    this.recalculate()
+  }
+
+  // The reference solver (module "my" in YNAB's bundle): exact fractional
+  // count, no iteration. t principal, e monthly rate, n payment, i final
+  // balance (0).
+  project(t, e, n) {
+    const i = 0
+    if (i === t) return { status: "paid_off", c: 0, interest: 0 }
+    const r = Math.round(t * e)
+    if (n >= t + r) return { status: "paid_off", c: 1, interest: r }
+    // [engineering] net payment of zero or less (escrow eating the whole
+    // payment) never pays off, even at a zero rate - guard before the
+    // zero-rate division. Mirrors LoanPayoff.project on the server.
+    if (n <= 0) return { status: "infinite", c: 0, interest: 0 }
+    if (e === 0) return { status: "paid_off", c: (t - i) / n, interest: 0 }
+    const o = n - i * e, a = n - t * e
+    if (a === 0) return { status: "constant", c: 0, interest: 0 }
+    if (a < 0) return { status: "infinite", c: 0, interest: 0 }
+    const c = Math.log(o / a) / Math.log(1 + e)
+    return { status: "paid_off", c: c, interest: Math.round(c * n - (t - i)) }
+  }
+
+  parseMoney(text) {
+    const cleaned = text.replace(/[^0-9.\-]/g, "")
+    if (cleaned === "" || isNaN(Number(cleaned))) return null
+    return Math.round(Number(cleaned) * 1000)
+  }
+
+  // [reference, captured 2026-12-01] each plan's interest rounds to the
+  // cent before the savings difference ($921.04 - $797.43 = $123.61, not
+  // the round-after-subtract $123.62).
+  cent(milliunits) {
+    return Math.round(milliunits / 10) * 10
+  }
+
+  money(milliunits) {
+    const negative = milliunits < 0
+    const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+      .format(Math.abs(milliunits) / 1000)
+    return negative ? `-${formatted}` : formatted
+  }
+
+  monthYear(date) {
+    return date.toLocaleString("en-US", { month: "short", year: "numeric" })
+  }
+
+  // [engineering] whole-year spans of a year or more show as years
+  // ("3 years" observed at 36 months), everything else as months.
+  timeSpan(months) {
+    const sign = months < 0 ? "-" : ""
+    const abs = Math.abs(months)
+    if (abs >= 12 && abs % 12 === 0) {
+      const years = abs / 12
+      return `${sign}${years} ${years === 1 ? "year" : "years"}`
+    }
+    return `${sign}${abs} ${abs === 1 ? "month" : "months"}`
+  }
+}

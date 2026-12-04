@@ -10,6 +10,7 @@ class Budget < ApplicationRecord
   has_many :money_movement_groups, dependent: :destroy
   has_many :transactions, dependent: :destroy
   has_many :scheduled_transactions, dependent: :destroy
+  has_many :saved_views, -> { order(:id) }, dependent: :destroy
 
   # YNAB's built-in internal group/category: the "Inflow: Ready to Assign"
   # category is internal and not assignable via the API (spec: Category
@@ -60,6 +61,9 @@ class Budget < ApplicationRecord
   def last_month
     Date.current.beginning_of_month
   end
+
+  # #66 LOAN-08 [reference-inferred]: true until the simulator banner is dismissed anywhere in this plan.
+  def simulator_banner? = simulator_banner_dismissed_at.nil?
 
   private
     def assign_public_id

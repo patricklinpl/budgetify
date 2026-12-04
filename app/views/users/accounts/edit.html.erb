@@ -9,7 +9,7 @@
 
 <section class="plan-settings">
   <%= render "users/accounts/errors", heading: "The account was not changed." %>
-  <%= form_with url: users_budget_account_path(@budget.public_id, @account.public_id), method: :patch, scope: :account, class: "plan-settings__form" do %>
+  <%= form_with url: users_budget_account_path(@budget.public_id, @account.public_id), method: :patch, scope: :account, class: "plan-settings__form", data: { controller: "escrow-gate" } do %>
     <div class="field">
       <label class="field__label" for="account_name">Account nickname</label>
       <input class="field__input" id="account_name" name="account[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
@@ -18,22 +18,159 @@
       <label class="field__label" for="account_note">Note</label>
       <textarea class="field__input" id="account_note" name="account[note]" rows="4" maxlength="2000"><%= @form[:note] %></textarea>
     </div>
+    <% if @account.loan? %>
+      <%# #66 LOAN-08 Slice F: [reference, captured 2026-12-01] the Loan
+          Type select lists all six subtypes and switches in place.
+          [engineering] the switch is relabel-only (unobserved in the
+          reference - next-capture list). %>
+      <div class="field">
+        <label class="field__label" for="account_type">Loan Type</label>
+        <select class="field__input" id="account_type" name="account[type]" data-escrow-gate-target="type" data-action="escrow-gate#toggle">
+          <% [ [ "Mortgage", "mortgage" ], [ "Auto Loan", "autoLoan" ], [ "Student Loan", "studentLoan" ], [ "Personal Loan", "personalLoan" ], [ "Medical Debt", "medicalDebt" ], [ "Other Debt", "otherDebt" ] ].each do |label, value| %>
+            <option value="<%= value %>" <%= "selected" if value == @form[:type] %>><%= label %></option>
+          <% end %>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_rate">Interest rate (%)</label>
+        <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_payment">Minimum monthly payment</label>
+        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" required>
+      </div>
+      <%# [reference, captured 2026-12-01] "Monthly Escrow or Fee Amount"
+          appears ONLY for Mortgage, with the explainer; it reveals and
+          hides live as the Loan Type select changes, and a typed value
+          persists across in-dialog subtype switches (escrow-gate hides
+          and disables, so nothing submits for another subtype; the
+          server mirrors the gate for a no-JS browser). %>
+      <div class="field" data-escrow-gate-target="escrow"<%= " hidden" unless @form[:type] == "mortgage" %>>
+        <label class="field__label" for="account_escrow">Monthly Escrow or Fee Amount</label>
+        <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off"<%= " disabled" unless @form[:type] == "mortgage" %>>
+        <span class="field__hint">This would only apply if your bank collects your property taxes on behalf of your city or if it collects other fees as part of your payment.</span>
+      </div>
+      <div class="field">
+        <label class="field__label" for="account_pair_category">Paired plan category</label>
+        <select class="field__input" id="account_pair_category" name="account[pair_category]">
+          <option value="" <%= "selected" if @form[:pair_category].blank? %>>Not paired</option>
+          <% pair_categories.each do |category| %>
+            <option value="<%= category.public_id %>" <%= "selected" if category.public_id == @form[:pair_category] %>><%= category.name %></option>
+          <% end %>
+        </select>
+        <span class="field__hint">Pairing a category helps you create realistic payoff plans, and keep track of your progress.</span>
+      </div>
+    <% end %>
     <div class="plan-settings__actions">
       <button type="submit" class="btn btn--primary">Save account</button>
       <%= link_to "Cancel", users_budget_path(@budget.public_id, account: @account.public_id), class: "btn btn--secondary" %>
     </div>
   <% end %>
 
+  <% if @account.loan? && !@account.closed %>
+    <section class="plan-settings__fresh" id="loan-activity">
+      <h2>Record interest, fee or credit</h2>
+      <p>Changes the loan balance only. It does not touch Ready to Assign or the paired category.</p>
+      <%= form_with url: loan_activity_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :activity, class: "plan-settings__form" do %>
+        <input type="hidden" name="activity[request_id]" value="<%= SecureRandom.uuid %>">
+        <div class="field">
+          <label class="field__label" for="activity_kind">Type</label>
+          <select class="field__input" id="activity_kind" name="activity[kind]">
+            <option value="interest">Interest</option>
+            <option value="fee">Fee or charge</option>
+            <option value="credit">Credit or refund</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="activity_amount">Amount</label>
+          <input class="field__input field__input--money" id="activity_amount" name="activity[amount]" inputmode="decimal" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="activity_date">Date</label>
+          <input class="field__input" id="activity_date" name="activity[date]" type="date" value="<%= Date.current.iso8601 %>" max="<%= Date.current.iso8601 %>" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="activity_memo">Memo</label>
+          <input class="field__input" id="activity_memo" name="activity[memo]" maxlength="200">
+        </div>
+        <button type="submit" class="btn btn--secondary">Record</button>
+      <% end %>
+    </section>
+  <% end %>
+
+  <% if @account.loan? && !@account.closed %>
+    <section class="plan-settings__fresh" id="loan-payment">
+      <h2>Record payment</h2>
+      <p>Pays the full amount toward this loan. It comes out of the account you pick, counts against this loan's paired category and does not touch Ready to Assign.</p>
+      <%= form_with url: loan_payment_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :payment, class: "plan-settings__form" do %>
+        <input type="hidden" name="payment[request_id]" value="<%= SecureRandom.uuid %>">
+        <div class="field">
+          <label class="field__label" for="payment_amount">Amount</label>
+          <input class="field__input field__input--money" id="payment_amount" name="payment[amount]" inputmode="decimal" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="payment_from_account_id">From account</label>
+          <select class="field__input" id="payment_from_account_id" name="payment[from_account_id]">
+            <% @budget.accounts.not_deleted.where(type: Account::LOAN_PAYMENT_SOURCES, closed: false).where.not(id: @account.id).order(:name).each do |source| %>
+              <option value="<%= source.public_id %>"><%= source.name %></option>
+            <% end %>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="payment_date">Date</label>
+          <input class="field__input" id="payment_date" name="payment[date]" type="date" value="<%= Date.current.iso8601 %>" max="<%= Date.current.iso8601 %>" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="payment_memo">Memo</label>
+          <input class="field__input" id="payment_memo" name="payment[memo]" maxlength="200">
+        </div>
+        <button type="submit" class="btn btn--secondary">Record payment</button>
+      <% end %>
+    </section>
+  <% end %>
+
+  <% if @account.loan? && !@account.closed %>
+    <section class="plan-settings__fresh" id="loan-payment-target">
+      <h2>Debt payment target</h2>
+      <% if @account.paired_category %>
+        <p>The monthly payment target for this loan lives on its paired category, <%= @account.paired_category.name %>.</p>
+        <%# #66 LOAN-08 due-day display slice: [reference, captured
+            2026-12-01] the loan account page's Paired Plan Category shows
+            Due: "by the End of the Month" / "by the 15th". %>
+        <% if MonthlyTarget.debt?(@account.paired_category) %>
+          <p>Due: <%= MonthlyTarget.due_phrase(@account.paired_category)[:account] %>.</p>
+        <% end %>
+        <%= link_to(MonthlyTarget.debt?(@account.paired_category) ? "Review Debt Payment Target" : "Create Debt Payment Target",
+              target_users_budget_category_path(@budget.public_id, @account.paired_category.public_id), class: "btn btn--secondary") %>
+      <% else %>
+        <p>This loan has no paired category, so it cannot hold a debt payment target.</p>
+      <% end %>
+    </section>
+  <% end %>
+
+  <%= render "users/accounts/loan_simulator" %>
+
   <section class="plan-settings__fresh">
     <h2>Adjust balance</h2>
-    <% if @account.tracking? && !@account.closed %>
-      <p>Records a Manual Balance Adjustment so the balance matches your statement. It stays outside Ready to Assign and keeps history.</p>
-      <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
-        <div class="field">
-          <label class="field__label" for="adjustment_balance">New balance (currently <%= shell_money(@account.balance) %>)</label>
-          <input class="field__input" id="adjustment_balance" name="adjustment[balance]" inputmode="decimal" required>
-        </div>
-        <button type="submit" class="btn btn--secondary">Adjust balance</button>
+    <% if @account.loan? || (@account.tracking? && !@account.closed) %>
+      <% if @account.loan? %>
+        <p>An adjustment transaction will be created automatically if you change this amount. It stays outside Ready to Assign and the paired category.</p>
+        <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
+          <div class="field">
+            <label class="field__label" for="adjustment_balance">Today's balance (the amount you owe)</label>
+            <input class="field__input field__input--money" id="adjustment_balance" name="adjustment[balance]" value="<%= shell_money(-@account.balance) %>" inputmode="decimal" required>
+          </div>
+          <button type="submit" class="btn btn--secondary">Adjust balance</button>
+        <% end %>
+      <% else %>
+        <p>Records a Manual Balance Adjustment so the balance matches your statement. It stays outside Ready to Assign and keeps history.</p>
+        <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form" do %>
+          <div class="field">
+            <label class="field__label" for="adjustment_balance">New balance (currently <%= shell_money(@account.balance) %>)</label>
+            <input class="field__input" id="adjustment_balance" name="adjustment[balance]" inputmode="decimal" required>
+          </div>
+          <button type="submit" class="btn btn--secondary">Adjust balance</button>
+        <% end %>
       <% end %>
     <% elsif @account.closed %>
       <p>This account is closed. Reopen it before adjusting its balance.</p>
@@ -52,6 +189,25 @@
       <% if @account.on_budget? && !@account.balance.zero? %>
         <p>This on-budget account has a balance, so it cannot be closed yet. Closing accounts with money in them is not supported in this version.</p>
         <button type="button" class="btn btn--secondary" disabled>Close account</button>
+      <% elsif @account.loan? && !@account.balance.zero? %>
+        <%# [reference, captured 2026-12-01] the reference close prompt for a balanced loan, with its exact wording. %>
+        <div data-controller="dialog">
+          <button type="button" class="btn btn--destructive" data-dialog-id="dlg-close-loan" data-action="dialog#open">Close account</button>
+          <dialog id="dlg-close-loan" class="dialog dialog--destructive" aria-labelledby="dlg-close-loan-t" data-dialog-name="Close account" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+            <div class="dialog__header"><h2 class="dialog__title" id="dlg-close-loan-t">Close account</h2></div>
+            <div class="dialog__body">
+              <p>Before you can close this account, the balance will have to be zeroed out. An adjustment transaction will be created for <%= shell_money(-@account.balance) %>.</p>
+            </div>
+            <div class="dialog__footer">
+              <form method="dialog" class="plan-settings__cancel-form">
+                <button type="submit" class="btn btn--secondary" autofocus data-dialog-close data-action="dialog#dismiss">Cancel</button>
+              </form>
+              <%= form_with url: close_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__fresh-form" do %>
+                <button type="submit" class="btn btn--destructive">Adjust Balance &amp; Close</button>
+              <% end %>
+            </div>
+          </dialog>
+        </div>
       <% else %>
         <p><%= @account.balance.zero? ? "History is kept." : "A zeroing adjustment of #{shell_money(-@account.balance)} is recorded today, and history is kept." %></p>
         <%= button_to "Close account", close_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, class: "btn btn--destructive" %>

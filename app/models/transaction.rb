@@ -24,11 +24,20 @@ class Transaction < ApplicationRecord
   validates :date, presence: true
   validates :cleared, inclusion: { in: CLEARED_STATUSES }
   validates :flag_color, inclusion: { in: FLAG_COLORS }, allow_nil: true
+  validate :loan_activity_stays_category_less, if: -> { loan_kind.present? }
 
   # The plan month (first of month) this transaction belongs to (spec:
   # month scoping on plan-month transaction lists).
   def month
     date&.beginning_of_month
+  end
+
+  # A row written by Account#adjust_balance! (#66 LOAN-08 item 8): the payee
+  # is the fixed adjustment payee. Such rows open the Edit Balance
+  # Adjustment editor, not the ordinary transaction editor [reference,
+  # captured 2026-12-02: the adjustment row opens its own dialog].
+  def balance_adjustment?
+    !!(payee&.name&.casecmp?(Account::ADJUSTMENT_PAYEE_NAME))
   end
 
   # Adjusts the account balance and the category's month activity for this
@@ -47,6 +56,11 @@ class Transaction < ApplicationRecord
     end
     account.save!
 
+    # #66 LOAN-08 (#302) [reference, captured 2026-12-02]: a nonzero row that
+    # brings a loan to $0.00 arms the payoff celebration. Zero-amount rows
+    # (e.g. a $0 opening) do not [engineering, unverified].
+    account.arm_paid_off! unless delta.zero?
+
     # Credit-account activity (spending or a payment transfer in) changes
     # the card's derived Credit Card Payment category, so its knowledge is
     # stamped for delta requests on category lists.
@@ -62,7 +76,13 @@ class Transaction < ApplicationRecord
     month_category.save!
   end
 
+  LOAN_ROW_LOCKED = "A loan interest, fee or credit has no category, payee transfer or split; only its amount, date, memo, cleared state and flag can change.".freeze
+
   private
+    def loan_activity_stays_category_less
+      errors.add(:base, LOAN_ROW_LOCKED) if category_id || transfer_account_id || transfer_transaction_id
+    end
+
     # Only newly created, explicitly marked opening entries use this rule.
     # Existing debt must not remove assignable cash; a positive card
     # opening does add cash. Recompute on edits across zero, independent

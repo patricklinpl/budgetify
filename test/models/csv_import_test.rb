@@ -225,6 +225,185 @@ class CsvImportTest < ActiveSupport::TestCase
     assert rows.all? { |r| r.reason.present? }
   end
 
+  test "[engineering] a single signed Amount column reads positive as inflow and negative as outflow" do
+    result = plan("Date,Payee,Memo,Amount\n2026-10-15,Cafe,Latte,-4.50\n2026-10-16,Employer,Pay,100.00\n2026-10-17,Shop,,+2.00\n")
+    assert_equal [ -4_500, 100_000, 2_000 ], result.rows.map(&:amount)
+    assert_empty result.problems
+    assert_equal 3, result.mapping[:amount]
+  end
+
+  test "[engineering] the swap option flips a signed Amount column" do
+    result = plan("Date,Payee,Amount\n2026-10-15,Cafe,-4.50\n", swap: true)
+    assert_equal [ 4_500 ], result.rows.map(&:amount)
+  end
+
+  test "[engineering] an Amount column is ignored when Outflow or Inflow columns exist" do
+    result = plan("Date,Payee,Amount,Outflow,Inflow\n2026-10-15,Cafe,99.00,4.50,\n")
+    assert_equal [ -4_500 ], result.rows.map(&:amount)
+    assert_not result.mapping.key?(:amount)
+  end
+
+  test "[engineering] signed Amount problems: empty, parentheses, text and three decimal digits" do
+    result = plan("Date,Payee,Amount\n2026-10-15,A,\n2026-10-16,B,(4.50)\n2026-10-17,C,abc\n2026-10-18,D,-1.234\n2026-10-19,E,--5\n")
+    assert_empty result.rows
+    assert_equal [ "No amount in the Amount cell", "Amount is in parentheses, which is not read", "Amount is not a plain number",
+      "Amount has three digits after the decimal mark, which may be a thousands separator. Check the amount format", "Amount is negative, which is not read" ], result.problems.map(&:message)
+  end
+
+  test "[engineering] a file with no amount column of any kind is refused" do
+    result = plan("Date,Payee\n2026-10-15,Cafe\n")
+    assert_equal [ "No column found for amount" ], result.problems.map(&:message)
+  end
+
+  test "[engineering] column choices replace the detected columns" do
+    csv = "Date,Name,Notes,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { payee: 2, memo: 1 })
+    assert_equal [ "Latte", "Cafe" ], [ result.rows.first.payee, result.rows.first.memo ]
+    assert_equal 2, result.mapping[:payee]
+  end
+
+  test "[engineering] a column choice can name a column the header does not" do
+    result = plan("When,Who,What,Out,In\n2026-10-15,Cafe,Latte,4.50,\n", overrides: { date: 0, payee: 1, memo: 2, outflow: 3, inflow: 4 })
+    assert_empty result.problems
+    assert_equal [ @day, "Cafe", "Latte", -4_500 ], result.rows.map { |r| [ r.date, r.payee, r.memo, r.amount ] }.first
+  end
+
+  test "[engineering] Not used leaves an optional field out, and date cannot be left out" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { memo: :none, date: :none })
+    assert_nil result.rows.first.memo
+    assert_equal @day, result.rows.first.date
+  end
+
+  test "[engineering] a column that does not exist, or one column for two fields, is reported and nothing is previewed" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    missing = plan(csv, overrides: { payee: 7 })
+    assert_empty missing.rows
+    assert_equal [ "Column 8 does not exist: the file has 5 columns" ], missing.problems.map(&:message)
+    twice = plan(csv, overrides: { payee: 1, memo: 1 })
+    assert_empty twice.rows
+    assert_equal [ "One column is chosen for more than one field" ], twice.problems.map(&:message)
+  end
+
+  test "[engineering] choosing the Amount column replaces detected Outflow and Inflow columns, and the reverse" do
+    csv = "Date,Payee,Outflow,Inflow,Total\n2026-10-15,Cafe,9.00,,-4.50\n"
+    signed = plan(csv, overrides: { amount: 4 })
+    assert_equal [ -4_500 ], signed.rows.map(&:amount)
+    split = plan("Date,Payee,Amount,Out,In\n2026-10-15,Cafe,99.00,4.00,\n", overrides: { outflow: 3, inflow: 4 })
+    assert_equal [ -4_000 ], split.rows.map(&:amount)
+    assert_not split.mapping.key?(:amount)
+  end
+
+  test "[engineering] a choice that lands on a column another field was detected at is reported" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { payee: 3 })
+    assert_empty result.rows
+    assert_equal [ "One column is chosen for more than one field" ], result.problems.map(&:message)
+  end
+
+  test "[engineering] choosing Amount together with Outflow or Inflow is reported" do
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte,4.50,\n"
+    result = plan(csv, overrides: { amount: 3, outflow: 4 })
+    assert_empty result.rows
+    assert_equal [ "Amount cannot be chosen together with Outflow or Inflow. Choose one way to read amounts" ], result.problems.map(&:message)
+  end
+
+  test "[engineering] column choices make a file without a header row readable by position" do
+    result = plan("2026-10-15,x,Latte,Cafe,4.50,\n", no_header: true, overrides: { payee: 3, memo: 2, outflow: 4, inflow: 5 })
+    assert_equal [ "Cafe", "Latte", -4_500 ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.amount ]
+  end
+
+  def categorized!(payee_name, category, count: 1, date: @day - 30)
+    payee = @plan.payees.find_or_create_by!(name: payee_name)
+    count.times { |i| @plan.transactions.create!(account: @account, date: date + i, amount: -1_000 - i, cleared: "uncleared", payee: payee, category: category) }
+    payee
+  end
+
+  def two_categories = @plan.categories.not_deleted.where(internal: false).where(payment_account_id: nil).limit(2).to_a
+
+  test "[engineering] a new row gets the payee's usual category: the one used most often" do
+    one, two = two_categories
+    categorized!("Corner Cafe", one, count: 1)
+    categorized!("Corner Cafe", two, count: 2, date: @day - 60)
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,corner cafe,,4.50,\n")
+    assert_equal two.id, result.rows.first.category.id
+    assert_equal "Corner Cafe", result.rows.first.payee
+  end
+
+  test "[engineering] a payee with no categorized history gets no category" do
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Brand New Shop,,4.50,\n")
+    assert_nil result.rows.first.category
+  end
+
+  test "[reference] bank payee text is cleaned up; [engineering] the cleanup rules are this app's own" do
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUCKS COFFEE #3562 9876543210,,4.50,\n2026-10-16,  corner   cafe  ,,2.00,\n")
+    assert_equal [ "Starbucks Coffee", "corner cafe" ], result.rows.map(&:payee)
+    assert_equal "STARBUCKS COFFEE #3562 9876543210", result.rows.first.payee_original
+  end
+
+  test "[engineering] short all-capital names, names with an ampersand and short number groups are left as written" do
+    names = [ "IKEA", "H&M", "AT&T", "CVS PHARMACY", "Studio 360", "AREA 51", "SHELL 4412" ]
+    csv = "Date,Payee,Memo,Outflow,Inflow\n" + names.each_with_index.map { |n, i| "2026-10-#{10 + i},#{n},,#{i + 1}.00," }.join("\n") + "\n"
+    assert_equal names, plan(csv).rows.map(&:payee)
+  end
+
+  test "[reference] a payee the user renamed on an earlier import is remembered for the same bank text" do
+    one, = two_categories
+    renamed = @plan.payees.create!(name: "Starbucks")
+    @plan.transactions.create!(account: @account, date: @day - 20, amount: -3_000, cleared: "uncleared", payee: renamed, category: one,
+      import_payee_name: "STARBUC", import_payee_name_original: "STARBUCKS #3562")
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,STARBUCKS #3562,,4.50,\n")
+    assert_equal [ "Starbucks", one.id ], [ result.rows.first.payee, result.rows.first.category.id ]
+  end
+
+  test "[reference] a row matched to a transaction the user entered is not changed" do
+    one, = two_categories
+    categorized!("Cafe", one)
+    enter!(-4_500, @day, memo: "mine")
+    result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,CAFE #12,card,4.50,\n")
+    row = result.rows.first
+    assert_equal :matched, row.status
+    assert_equal [ "CAFE #12", nil, nil ], [ row.payee, row.category, row.payee_original ]
+  end
+
+  test "[engineering] on a tie the category used latest wins" do
+    one, two = two_categories
+    categorized!("Corner Cafe", two, count: 2, date: @day - 90)
+    categorized!("Corner Cafe", one, count: 2, date: @day - 30)
+    assert_equal one.id, plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Corner Cafe,,4.50,\n").rows.first.category.id
+  end
+
+  test "[engineering] a hidden, deleted or hidden-group category is passed over for the next candidate" do
+    two, = two_categories
+    one = @plan.categories.not_deleted.where(internal: false, payment_account_id: nil).where.not(category_group_id: two.category_group_id).first
+    categorized!("Corner Cafe", one, count: 1, date: @day - 90)
+    categorized!("Corner Cafe", two, count: 3, date: @day - 60)
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Corner Cafe,,4.50,\n"
+    assert_equal two.id, plan(csv).rows.first.category.id
+    two.update!(hidden: true)
+    assert_equal one.id, plan(csv).rows.first.category.id
+    two.update!(hidden: false, deleted: true)
+    assert_equal one.id, plan(csv).rows.first.category.id
+    two.update!(deleted: false)
+    two.category_group.update!(hidden: true)
+    assert_equal one.id, plan(csv).rows.first.category.id
+    one.update!(hidden: true)
+    assert_nil plan(csv).rows.first.category
+  end
+
+  test "[engineering] planning a large file with many distinct payees uses a bounded number of queries" do
+    one, = two_categories
+    30.times { |i| categorized!("Shop #{i}", one) }
+    lines = (1..5_000).map { |i| "2026-10-15,STORE NUMBER #{i} PAYEE,,#{(i % 90) + 1}.#{format('%02d', i % 100)}," }
+    count = 0
+    counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      result = plan("Date,Payee,Memo,Outflow,Inflow\n" + lines.join("\n") + "\n")
+      assert_equal 5_000, result.rows.size
+    end
+    assert_operator count, :<, 60, "planning used #{count} queries"
+  end
+
   test "[engineering] a payee or memo that starts with a formula character gets a leading apostrophe" do
     result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,=SUM(A1),+1 note,4.50,\n2026-10-16,@cmd,fine - ok,2.00,\n2026-10-17,-Refund,,,3.00\n")
     assert_equal [ [ "'=SUM(A1)", "'+1 note", true ], [ "'@cmd", "fine - ok", true ], [ "'-Refund", nil, true ] ], result.rows.map { |r| [ r.payee, r.memo, r.guarded ] }
@@ -233,6 +412,11 @@ class CsvImportTest < ActiveSupport::TestCase
   test "[engineering] ordinary payee and memo text is left alone" do
     result = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,Latte 2=1,4.50,\n")
     assert_equal [ "Cafe", "Latte 2=1", false ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.guarded ]
+  end
+
+  test "[engineering] the formula guard also applies when a signed Amount column is mapped" do
+    result = plan("Date,Payee,Memo,Amount\n2026-10-15,=SUM(A1),fee @bank,-4.50\n")
+    assert_equal [ "'=SUM(A1)", "fee @bank", true ], [ result.rows.first.payee, result.rows.first.memo, result.rows.first.guarded ]
   end
 
   test "[engineering] quotes: a doubled quote, a comma and a line break inside quotes, and a quote at the end of the file" do

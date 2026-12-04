@@ -38,7 +38,11 @@ Rails.application.routes.draw do
         get :moves
       end
       resource :reflect, only: :show, controller: "reflect"
+      resource :auto_assign, only: %i[show create], controller: "auto_assigns"
       resources :payees, only: %i[index update], param: :public_id
+      resources :saved_views, only: %i[create update destroy] do
+        collection { patch :move }
+      end
       resources :categories, only: %i[edit update destroy], param: :public_id do
         member do
           patch :assign
@@ -54,14 +58,31 @@ Rails.application.routes.draw do
         member do
           post :close
           post :reopen
+          post :dismiss_banner
           post :adjust
+          post :loan_activity
+          post :loan_payment
         end
+        # #66 LOAN-07: Edit Charge / Delete Charge for a recorded loan
+        # Interest, Fee or Credit.
+        resources :loan_charges, only: %i[edit update destroy], param: :public_id, controller: "loan_charges"
+        # #66 LOAN-08: Edit Payment / Delete Payment for a recorded loan
+        # payment (the mirror row on the loan register names the pair).
+        resources :loan_payments, only: %i[edit update destroy], param: :public_id, controller: "loan_payments"
+        # #66 LOAN-08 item 8: Edit Balance Adjustment / Delete Adjustment
+        # for a row written by Account#adjust_balance!.
+        resources :balance_adjustments, only: %i[edit update destroy], param: :public_id, controller: "balance_adjustments"
+        # #66 LOAN-08 (#298): the Update Balance multi-step wizard.
+        resource :balance_update, only: %i[show create], controller: "balance_updates"
         resource :reconciliation, only: %i[show create]
         resource :import_preview, only: :create, path: "import/preview"
         resource :import_confirm, only: :create, path: "import/confirm"
         resources :transactions, only: %i[index new create edit update destroy], param: :public_id do
           resource :split, only: %i[edit update], controller: "transaction_splits"
         end
+        resources :scheduled_transactions, only: %i[new create edit update destroy], param: :public_id do
+            member { post :enter_now }
+          end
       end
     end
   end

@@ -1,0 +1,152 @@
+require "application_system_test_case"
+
+# #59 VIEW-01 in a real browser, normal clicks only: open New View, name it, pick
+# a category, Save; the grid narrows. Navigate away with View All and back with the
+# view link, then reload: the view keeps its category predicate. Cancel saves
+# nothing. [engineering] The dialog and the views row are this app's own control.
+# Synthetic data.
+class SavedViewsSystemTest < ApplicationSystemTestCase
+  setup do
+    @user = users(:one)
+    @plan = PlanLifecycle.create_plan(@user, name: "Views system plan")
+    @plan.categories.where(internal: false).update_all(deleted: true)
+    @plan.category_groups.where(internal: false).update_all(deleted: true)
+    group = @plan.category_groups.create!(name: "Needs")
+    group.categories.create!(budget: @plan, name: "Groceries")
+    group.categories.create!(budget: @plan, name: "Rent")
+    visit users_sign_in_path
+    fill_in "Email", with: @user.email_address
+    fill_in "Password", with: "password"
+    click_button "Log in"
+    assert_no_current_path users_sign_in_path
+    visit users_budget_path(@plan.public_id)
+  end
+
+  # Stimulus connects after load; clicking before that would skip the dialog controller.
+  def wait_for_dialog_controller
+    page.document.synchronize do
+      raise Capybara::ExpectationNotMet, "dialog not connected" unless page.evaluate_script(
+        "!!window.Stimulus && !!window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('.budget-views'), 'dialog')"
+      )
+    end
+  end
+
+  def rows = all("tr.data-table__row .budget-grid__label", visible: true).map(&:text).sort
+
+  # Retries until the listed rows match, so a Turbo visit in flight cannot be read half done.
+  def assert_rows(expected)
+    page.document.synchronize { raise Capybara::ExpectationNotMet, "rows #{rows.inspect}" unless rows == expected }
+  end
+
+  test "Cancel saves nothing; Save narrows the grid; the view survives navigating away, back and reload" do
+    assert_rows %w[Groceries Rent]
+    wait_for_dialog_controller
+
+    click_button "New View…"
+    within("dialog#dlg-new-view") do
+      fill_in "View Name", with: "Food"
+      check "Groceries"
+      click_button "Cancel"
+    end
+    assert_no_selector "dialog#dlg-new-view[open]"
+    assert_equal 0, @plan.saved_views.count
+
+    click_button "New View…"
+    within("dialog#dlg-new-view") do
+      fill_in "View Name", with: "Food"
+      check "Groceries"
+      click_button "Save"
+    end
+    assert_text "View \"Food\" saved."
+    assert_rows %w[Groceries]
+
+    within("nav[aria-label='Saved views']") { click_link "View All" }
+    assert_rows %w[Groceries Rent]
+    click_link "Food"
+    assert_rows %w[Groceries]
+
+    visit current_url
+    assert_rows %w[Groceries]
+  end
+
+  test "Manage Views: rename and reselect, an inline Cancel keeps the view, Delete removes it and leaves the categories, Done closes" do
+    view = @plan.saved_views.create!(name: "Food")
+    view.saved_view_categories.create!(category: @plan.categories.find_by!(name: "Groceries"))
+    visit users_budget_path(@plan.public_id)
+    wait_for_dialog_controller
+
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") do
+      find("summary", text: "Edit View").click
+      fill_in "View Name", with: "Home"
+      uncheck "Groceries"
+      check "Rent"
+      click_button "Save"
+    end
+    assert_text "View \"Home\" updated."
+    assert_rows %w[Rent]
+    assert_equal [ "Home", [ "Rent" ] ], [ view.reload.name, view.categories.pluck(:name) ]
+
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") do
+      find("summary", text: "Delete").click
+      assert_text "Delete the Home view?"
+      click_button "Cancel"
+      assert_no_text "Delete the Home view?"
+      assert_equal 1, @plan.saved_views.count
+      find("summary", text: "Delete").click
+      click_button "Delete", exact: true
+    end
+    assert_text "View \"Home\" deleted."
+    assert_equal 0, @plan.saved_views.count
+    assert_rows %w[Groceries Rent]
+    assert_equal 2, @plan.categories.not_deleted.where(name: %w[Groceries Rent]).count
+    # [reference] YNAB keeps Manage Views open after a delete.
+    assert_selector "dialog#dlg-manage-views[open]"
+    assert_no_selector "[data-view-row]"
+    assert_selector "[data-built-in-view]", count: 4
+  end
+
+  test "Manage Views lists the built-in views even with no custom view, with no edit or delete" do
+    visit users_budget_path(@plan.public_id)
+    wait_for_dialog_controller
+    assert_no_button "Edit View"
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") do
+      assert_equal [ "Underfunded", "Overfunded", "Money Available", "Snoozed" ], all("[data-built-in-view]").map { |n| n["data-built-in-view"] }
+      assert_no_text "Overspent"
+      assert_no_selector "summary"
+    end
+  end
+
+  test "the toolbar Edit View button opens the active view's editor" do
+    view = @plan.saved_views.create!(name: "Food")
+    view.saved_view_categories.create!(category: @plan.categories.find_by!(name: "Groceries"))
+    visit users_budget_path(@plan.public_id, view: view.public_id)
+    wait_for_dialog_controller
+    click_button "Edit View"
+    within("dialog#dlg-manage-views") do
+      assert_selector "details[open] input[name='saved_view[name]'][value='Food']"
+    end
+  end
+
+  test "Manage Views: Move up reorders a built-in row, Manage Views reopens, and the order survives a reload and shapes the chips" do
+    visit users_budget_path(@plan.public_id)
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    within("dialog#dlg-manage-views") { click_button "Move up", match: :first }
+    keys = -> { all("dialog#dlg-manage-views[open] [data-view-key]").map { |n| n["data-view-key"] } }
+    # The first row has no Move up, so the first Move up button belongs to the second row.
+    wait_for_keys = lambda do |expected|
+      page.document.synchronize { raise Capybara::ExpectationNotMet, keys.call.inspect unless keys.call == expected }
+    end
+    wait_for_keys.call(%w[overfunded underfunded money_available snoozed])
+    page.save_screenshot("/tmp/views_reorder.png") if ENV["SAVE_PROOF"]
+    visit users_budget_path(@plan.public_id)
+    assert_equal %w[Overfunded Underfunded], all("ul[aria-label=Filters] .shell-chip", minimum: 6).map(&:text).values_at(2, 3)
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    wait_for_keys.call(%w[overfunded underfunded money_available snoozed])
+  end
+end
