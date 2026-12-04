@@ -157,6 +157,7 @@ class Account < ApplicationRecord
   end
 
   ADJUSTMENT_PAYEE_NAME = "Manual Balance Adjustment".freeze
+  CLOSE_ADJUSTMENT_MEMO = "Closed Account".freeze
 
   class Blocked < StandardError; end
 
@@ -302,7 +303,9 @@ class Account < ApplicationRecord
       # [reference, captured 2026-12-01] closing a balanced loan zeroes it via
       # an automatic adjustment ("Adjust Balance & Close"); the adjustment
       # stays after reopening.
-      adjust_balance!(0) if tracking? || loan?
+      # [reference, #62 export capture 2026-12-04] the closing adjustment's
+      # memo is "Closed Account".
+      adjust_balance!(0, memo: CLOSE_ADJUSTMENT_MEMO) if tracking? || loan?
       unpair_closed_loan! if loan?
       # [engineering] the first close of a loan arms the celebration banner; a
       # later close does not re-arm it once dismissed (observed once in the
