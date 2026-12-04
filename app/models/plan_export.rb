@@ -9,7 +9,7 @@
 # money is not quoted: $10.00, no thousands separator, Outflow and Inflow both
 # filled. Plan.csv: quoted text, Month as "Mon YYYY", negatives -$300.00.
 # Splits are one row per line, memo "Split (1/2) ", each line's own amount.
-# Rows run newest first. Closed accounts and scheduled transactions are
+# Rows run newest first; the lines of one split keep their order (1/2 before 2/2). Closed accounts and scheduled transactions are
 # included, scheduled ones dated at their next occurrence and Uncleared.
 #
 # [engineering] Payee and memo text that starts with = + - @ (or tab/CR) gets a
@@ -86,7 +86,7 @@ class PlanExport
         subs = tx.sub_transactions.reject(&:deleted)
         if subs.any?
           subs.each_with_index do |sub, i|
-            list << line(tx.account, tx.flag_color, tx.date, sub.payee || tx.payee, sub.transfer_account || tx.transfer_account, sub.category, "Split (#{i + 1}/#{subs.size}) #{sub.memo.presence || tx.memo}", sub.amount, tx.cleared, tx.id * 1000 + i)
+            list << line(tx.account, tx.flag_color, tx.date, sub.payee || tx.payee, sub.transfer_account || tx.transfer_account, sub.category, "Split (#{i + 1}/#{subs.size}) #{sub.memo.presence || tx.memo}", sub.amount, tx.cleared, tx.id * 1000 + (999 - i))
           end
         else
           list << line(tx.account, tx.flag_color, tx.date, tx.payee, tx.transfer_account, tx.category, tx.memo, tx.amount, tx.cleared, tx.id * 1000)
@@ -97,7 +97,7 @@ class PlanExport
         base = 1_000_000_000 + st.id * 1000
         if subs.any?
           subs.each_with_index do |sub, i|
-            list << line(st.account, st.flag_color, st.date_next, sub.payee || st.payee, sub.transfer_account || st.transfer_account, sub.category, "Split (#{i + 1}/#{subs.size}) #{sub.memo.presence || st.memo}", sub.amount, "uncleared", base + i)
+            list << line(st.account, st.flag_color, st.date_next, sub.payee || st.payee, sub.transfer_account || st.transfer_account, sub.category, "Split (#{i + 1}/#{subs.size}) #{sub.memo.presence || st.memo}", sub.amount, "uncleared", base + (999 - i))
           end
         else
           list << line(st.account, st.flag_color, st.date_next, st.payee, st.transfer_account, st.category, st.memo, st.amount, "uncleared", base)
