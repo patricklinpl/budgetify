@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_220000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_170000) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -54,6 +54,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_220000) do
     t.json "currency_format"
     t.json "view_order", default: [], null: false
     t.datetime "simulator_banner_dismissed_at"
+    t.json "flag_names", default: {}, null: false
     t.index ["public_id"], name: "index_budgets_on_public_id", unique: true
     t.index ["user_id", "name"], name: "index_budgets_on_user_id_and_name"
     t.index ["user_id"], name: "index_budgets_on_user_id"
