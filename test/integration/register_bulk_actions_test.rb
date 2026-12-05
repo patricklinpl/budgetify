@@ -155,4 +155,53 @@ class RegisterBulkActionsTest < ActionDispatch::IntegrationTest
     post export_selected_users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: { transaction_ids: Array.new(501) { |i| "id#{i}" } }
     assert_match(/Select at most 500/, flash[:alert])
   end
+
+  # Makes the Nth destroy! raise, to prove a failure part-way through a batch
+  # rolls back the rows already written.
+  module FailOnNthDestroy
+    class << self
+      attr_accessor :fail_on, :calls
+    end
+
+    def destroy!(transaction, **options)
+      FailOnNthDestroy.calls = FailOnNthDestroy.calls.to_i + 1
+      raise TransactionWriter::Invalid, "Stubbed failure." if FailOnNthDestroy.calls == FailOnNthDestroy.fail_on
+
+      super
+    end
+  end
+
+  test "[engineering] a failure on the 2nd of 3 rows rolls back the 1st: nothing changed, balance and Undo steps untouched" do
+    # Record one real Undo step first so the history count is meaningful.
+    bulk("memo", [ @a ], memo: "first")
+    rows = [ @a, @b, @c ]
+    balance = @checking.reload.balance
+    steps = UndoStep.count
+    TransactionWriter.prepend(FailOnNthDestroy)
+    FailOnNthDestroy.fail_on = 2
+    FailOnNthDestroy.calls = 0
+    begin
+      bulk("delete", rows)
+    ensure
+      FailOnNthDestroy.fail_on = nil
+    end
+    assert_equal 2, FailOnNthDestroy.calls
+    assert_match(/Stubbed failure. Nothing was changed./, flash[:alert])
+    assert_equal [ false, false, false ], rows.map { |t| t.reload.deleted }
+    assert_equal balance, @checking.reload.balance
+    assert_equal steps, UndoStep.count
+  end
+
+  test "[engineering] exactly the limit works and one more is refused" do
+    limit = Users::TransactionsController::BULK_LIMIT
+    rows = Array.new(limit) { |i| put(-100, "Limit #{i}") }
+    bulk("memo", rows, memo: "at limit")
+    assert_equal "#{limit} transactions updated.", flash[:notice]
+    assert_equal [ "at limit" ], rows.map { |t| t.reload.memo }.uniq
+    one_more = put(-100, "One more")
+    bulk("memo", rows + [ one_more ], memo: "over limit")
+    assert_match(/Select at most #{limit} transactions at a time. You selected #{limit + 1}./, flash[:alert])
+    assert_equal [ "at limit" ], rows.map { |t| t.reload.memo }.uniq
+    assert_equal "", one_more.reload.memo
+  end
 end
