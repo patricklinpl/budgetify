@@ -38,7 +38,12 @@ Rails.application.routes.draw do
         get :moves
       end
       resource :reflect, only: :show, controller: "reflect"
-      resource :reflect_trends, only: :show, path: "reflect/trends", controller: "reflect_trends"
+      resource :reflect_trends, only: :show, path: "reflect/trends", controller: "reflect_trends" do
+        resource :export, only: %i[show create], controller: "reflect_trends_exports"
+      end
+      resource :reflect_income_expense, only: :show, path: "reflect/income-expense", controller: "reflect_income_expense" do
+        resource :export, only: %i[show create], controller: "reflect_income_expense_exports"
+      end
       resource :export, only: %i[show create]
       resource :auto_assign, only: %i[show create], controller: "auto_assigns"
       resources :payees, only: %i[index update], param: :public_id
