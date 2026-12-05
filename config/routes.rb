@@ -90,7 +90,10 @@ Rails.application.routes.draw do
         resource :import_confirm, only: :create, path: "import/confirm"
         resources :transactions, only: %i[index new create edit update destroy], param: :public_id do
           # #309: export the rows selected in the register.
-          collection { post :export_selected }
+          collection do
+            post :export_selected
+            post :bulk
+          end
           resource :split, only: %i[edit update], controller: "transaction_splits"
         end
         resources :scheduled_transactions, only: %i[new create edit update destroy], param: :public_id do

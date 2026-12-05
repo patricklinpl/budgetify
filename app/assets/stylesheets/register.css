@@ -186,3 +186,5 @@
 .register-select-cell { width: 2rem; }
 .register-selection-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 1rem; padding: 0.5rem 0.75rem; background: var(--color-surface, #fff); border-top: 1px solid var(--color-border); }
 .register-selection-bar[hidden] { display: none; }
+.register-selection-bar { flex-wrap: wrap; }
+.register-selection-bar__memo { min-width: 10rem; }

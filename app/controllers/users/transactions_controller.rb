@@ -43,19 +43,72 @@ module Users
     # account and plan, other ids are simply absent. With nothing selected the
     # register reloads with a notice [engineering: the reference capture never
     # shows the bar without a selection].
+    EXPORT_LIMIT = 500
+
     def export_selected
-      ids = Array(params[:transaction_ids]).first(500)
-      sched_ids = Array(params[:scheduled_ids]).first(500)
+      ids = Array(params[:transaction_ids]).map(&:to_s).reject(&:blank?)
+      sched_ids = Array(params[:scheduled_ids]).map(&:to_s)
+      if ids.size > EXPORT_LIMIT || sched_ids.size > EXPORT_LIMIT
+        return redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "Select at most #{EXPORT_LIMIT} transactions of each kind to export. Nothing was exported."
+      end
       transactions = @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, :transfer_account, sub_transactions: [ :payee, :category, :transfer_account ]).to_a
       scheduled = @budget.scheduled_transactions.not_deleted.where(account_id: @account.id, public_id: sched_ids).includes(:payee, :category, :transfer_account, scheduled_sub_transactions: [ :payee, :category, :transfer_account ]).to_a
-      if transactions.empty? && scheduled.empty?
+      if transactions.empty? && scheduled.empty? && ids.empty? && sched_ids.empty?
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "Select at least one transaction to export."
         return
+      end
+      if transactions.size != ids.uniq.size || scheduled.size != sched_ids.uniq.size
+        return redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "Some selected transactions could not be found. Nothing was exported."
       end
       export = PlanExport.new(@budget)
       send_data export.selected_register_csv(transactions: transactions, scheduled: scheduled),
                 type: "text/csv", disposition: "attachment",
                 filename: export.selected_register_filename(@account.name)
+    end
+
+    # #62 REG-03 / REG-04 bulk actions on the selected posted rows: Memo, Clear,
+    # Duplicate, Delete. [reference] REG-03: Memo changes only the selected
+    # parents, Clear moves them to cleared, Duplicate adds another parent (a split
+    # copies its lines, so no parent-plus-child double effect); REG-04: Delete
+    # removes the selected rows with no extra confirmation.
+    # [engineering] No silent truncation or skipping. Everything is checked before
+    # the first write, and one refusal refuses the whole action: more than
+    # BULK_LIMIT ids, an id that is not a posted row of this account (or a repeated
+    # id), a scheduled row, a transfer, a loan or adjustment row, and for Clear and
+    # Delete a reconciled row. Writes then run in one database transaction, so the
+    # affected count always equals the selected count, and the notice says it.
+    # Each row is its own Undo step (the history keeps 50), which is why the limit
+    # is small.
+    BULK_LIMIT = 25
+    BULK_OPERATIONS = %w[memo clear duplicate delete].freeze
+
+    def bulk
+      operation = params[:operation].to_s
+      return bulk_refuse("Choose Memo, Clear, Duplicate or Delete.") unless BULK_OPERATIONS.include?(operation)
+
+      ids = Array(params[:transaction_ids]).map(&:to_s).reject(&:blank?)
+      return bulk_refuse("Select at least one transaction.") if ids.empty?
+      return bulk_refuse("Scheduled transactions can't be changed with these actions yet. Untick them first.") if Array(params[:scheduled_ids]).any?
+      return bulk_refuse("Select at most #{BULK_LIMIT} transactions at a time. You selected #{ids.size}.") if ids.size > BULK_LIMIT
+      return bulk_refuse("A transaction was selected more than once.") if ids.uniq.size != ids.size
+
+      rows = @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, sub_transactions: [ :payee, :category ]).to_a
+      return bulk_refuse("#{ids.size - rows.size} of the #{ids.size} selected transactions could not be found. Nothing was changed.") if rows.size != ids.size
+
+      problem = bulk_problem(rows, operation)
+      return bulk_refuse("#{problem} Nothing was changed.") if problem
+
+      memo = params[:memo].to_s.strip
+      return bulk_refuse("A memo can be at most 200 characters. Nothing was changed.") if operation == "memo" && memo.size > 200
+
+      begin
+        Transaction.transaction { rows.each { |row| bulk_apply(row, operation, memo) } }
+      rescue TransactionWriter::Invalid => e
+        return bulk_refuse("#{e.message} Nothing was changed.")
+      end
+      announce_undo_notice
+      verb = { "memo" => "updated", "clear" => "cleared", "duplicate" => "duplicated", "delete" => "deleted" }.fetch(operation)
+      redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "#{rows.size} #{"transaction".pluralize(rows.size)} #{verb}."
     end
 
     # #62 REG-01 / REG-DATE-01. The search is a plain GET form, so it applies on
@@ -169,6 +222,45 @@ module Users
     end
 
     private
+      def bulk_refuse(message)
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: message
+      end
+
+      # The first reason the selection cannot take this action, or nil.
+      def bulk_problem(rows, operation)
+        count = ->(list) { "#{list.size} selected #{"transaction".pluralize(list.size)}" }
+        special = rows.select { |r| r.transfer_account_id.present? || r.loan_kind.present? || r.balance_adjustment? || payment_loan(r) }
+        return "#{count.(special)} #{special.size == 1 ? "is" : "are"} a transfer, payment or loan row, which these actions don't cover yet." if special.any?
+
+        if %w[clear delete].include?(operation)
+          reconciled = rows.select { |r| r.cleared == "reconciled" }
+          return "#{count.(reconciled)} #{reconciled.size == 1 ? "is" : "are"} reconciled." if reconciled.any?
+        end
+        nil
+      end
+
+      def bulk_apply(row, operation, memo)
+        case operation
+        when "memo"
+          writer.update!(row, bulk_attributes(row).merge("memo" => memo), rebuild_subs: false)
+        when "clear"
+          writer.update!(row, bulk_attributes(row).merge("cleared" => "cleared"), rebuild_subs: false)
+        when "duplicate"
+          attrs = bulk_attributes(row).merge("account_id" => @account.public_id, "cleared" => "uncleared")
+          attrs["subtransactions"] = row.sub_transactions.reject(&:deleted).map { |sub| { "amount" => sub.amount, "memo" => sub.memo, "payee_id" => sub.payee&.public_id, "category_id" => sub.category&.public_id }.compact } if row.sub_transactions.any?
+          writer.persist_new!(writer.build(attrs))
+        when "delete"
+          writer.destroy!(row)
+        end
+      end
+
+      # Every saved field is passed back so an update changes only what the
+      # action names (the writer clears flag and category when they are absent).
+      def bulk_attributes(row)
+        { "date" => row.date.iso8601, "amount" => row.amount.to_i, "memo" => row.memo, "payee_id" => row.payee&.public_id,
+          "category_id" => row.category&.public_id, "flag_color" => row.flag_color, "flag_name" => row.flag_name }.compact
+      end
+
       def set_budget
         @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])
       end

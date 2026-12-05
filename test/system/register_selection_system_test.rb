@@ -31,4 +31,24 @@ class RegisterSelectionSystemTest < ApplicationSystemTestCase
     assert_no_selector "dialog#dlg-export-selected[open]"
     assert_selector ".register-selection-bar", text: "2 Transactions"
   end
+
+  test "bar actions in a real browser: Set Memo, Clear, Duplicate and Delete report the selected count" do
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Beta']").click
+    find("input[aria-label='Memo for selected transactions']").set("Bulk note")
+    click_button "Set Memo"
+    assert_text "2 transactions updated."
+    assert_selector "td[data-label=Memo]", text: "Bulk note", count: 2
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+    click_button "Clear"
+    assert_text "1 transaction cleared."
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Beta']").click
+    click_button "Duplicate"
+    assert_text "1 transaction duplicated."
+    assert_selector "td[data-label=Payee]", text: "Beta", count: 2
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+    click_button "Delete"
+    assert_text "1 transaction deleted."
+    assert_no_selector "td[data-label=Payee]", text: "Alpha"
+  end
 end

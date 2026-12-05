@@ -116,6 +116,12 @@
       </table>
       <div class="register-selection-bar" role="region" aria-label="Selected transactions" data-selection-target="bar" hidden>
         <span data-selection-target="count" role="status">0 Transactions</span>
+        <input type="text" name="memo" form="register-selection-form" class="register-selection-bar__memo" aria-label="Memo for selected transactions" maxlength="200" placeholder="Memo" autocomplete="off">
+        <% bulk_path = bulk_users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>
+        <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="memo" class="shell-button">Set Memo</button>
+        <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="clear" class="shell-button">Clear</button>
+        <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="duplicate" class="shell-button">Duplicate</button>
+        <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="delete" class="shell-button">Delete</button>
         <button type="button" class="shell-button" data-dialog-id="dlg-export-selected" data-action="dialog#open">Export <span data-selection-target="exportLabel">0 Transactions</span></button>
       </div>
       <dialog id="dlg-export-selected" class="dialog" aria-labelledby="dlg-export-selected-t" data-dialog-name="Export Transactions" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
