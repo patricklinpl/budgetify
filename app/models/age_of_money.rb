@@ -38,7 +38,10 @@ class AgeOfMoney
     outflows.each do |outflow|
       need = -outflow.amount
       spent += need
-      while need.positive? && pool.any?
+      # [engineering] only an inflow on or before the outflow's date can fund
+      # it; a later inflow never does, so an outflow dated before its funding
+      # inflow counts as 0 days old and the age can never go negative.
+      while need.positive? && pool.any? && pool.first[0] <= outflow.date
         date, amount = pool.first
         use = [ amount, need ].min
         aged += (outflow.date - date).to_i * use
