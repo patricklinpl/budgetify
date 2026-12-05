@@ -69,7 +69,7 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
