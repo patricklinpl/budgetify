@@ -1,0 +1,18 @@
+<% content_for :title, "Export Report" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @budget.name %></p>
+    <h1 class="app-shell-page-title">Export Report</h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings" aria-label="Export Report">
+  <%# [reference, captured 2026-12-04] the Export Report dialog uses the same wording as the Export Plan dialog. The "Don't show again" box is not offered: its behaviour is [unverified]. %>
+  <p>Your data is just that&mdash;yours! All the requested data will be exported in CSV format so it's easy to open in other applications.</p>
+  <p>The download is one CSV with each account's net worth by month for the selected range.</p>
+  <%= form_with url: users_budget_reflect_net_worth_export_path(@budget.public_id), method: :post, local: true, data: { turbo: false } do %>
+    <% request.query_parameters.each { |key, values| Array(values).each { |value| %><input type="hidden" name="<%= key %><%= "[]" if values.is_a?(Array) %>" value="<%= value %>"><% } } %>
+    <%= link_to "Cancel", users_budget_reflect_net_worth_path(@budget.public_id, request.query_parameters), class: "btn btn--secondary" %>
+    <button type="submit" class="btn btn--primary">Export</button>
+  <% end %>
+</section>
