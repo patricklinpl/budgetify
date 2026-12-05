@@ -11,11 +11,12 @@
   <%= render "users/reflect/tabs", current: :age_of_money %>
 
   <%# [reference] below the threshold: a centered card with the heading and
-      text. The exact unlock rule is [unverified]; see AgeOfMoney. %>
+      text, with the Budgetify brand substituted for YNAB [engineering]. The
+      exact unlock rule is [unverified]; see AgeOfMoney. %>
   <% if @current.days.nil? %>
     <div class="reflect-aom__empty">
       <h3>Spend more money!</h3>
-      <p>Strange advice, we know. YNAB needs a minimum of 10 transactions to calculate your Age of Money.</p>
+      <p>Strange advice, we know. Budgetify needs a minimum of 10 transactions to calculate your Age of Money.</p>
     </div>
   <% else %>
     <%# [reference] one card: small label "Current", large value "<n> days". %>
