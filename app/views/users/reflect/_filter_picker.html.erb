@@ -1,0 +1,30 @@
+<%# Searchable checkbox tree [reference, #64 capture]: search, group checkboxes that select their children, Select All and Select None links, Cancel and Done. Summary reads "N Selected Categories" (literal, never singular) and counts Uncategorized when checked [reference]; the Accounts wording is [unverified]. groups: [[label, [[value, label, checked], ...]], ...] %>
+<% uncategorized = local_assigns[:uncategorized] %>
+<% selected = groups.sum { |_, items| items.count { |item| item[2] } } + (uncategorized && uncategorized[:checked] ? 1 : 0) %>
+<details class="filter-picker" id="<%= id %>" data-controller="filter-picker">
+  <summary class="btn btn--secondary"><%= all_selected ? all_label : "#{selected} Selected #{noun}" %></summary>
+  <div class="filter-picker__panel">
+    <input type="search" class="field__input" placeholder="Search" aria-label="Search <%= noun %>" data-filter-picker-target="search" data-action="input->filter-picker#search">
+    <p class="filter-picker__links">
+      <button type="button" class="filter-picker__link" data-action="filter-picker#selectAll">Select All</button>
+      <button type="button" class="filter-picker__link" data-action="filter-picker#selectNone">Select None</button>
+    </p>
+    <div class="filter-picker__list">
+      <% if uncategorized %>
+        <label data-filter-picker-target="item" data-label="<%= uncategorized[:label].downcase %>"><input type="checkbox" name="<%= uncategorized[:name] %>" value="1" <%= "checked" if uncategorized[:checked] %> data-filter-picker-target="box" data-action="filter-picker#sync"> <%= uncategorized[:label] %></label>
+      <% end %>
+      <% groups.each do |label, items| %>
+        <fieldset data-filter-picker-target="group">
+          <legend><label><input type="checkbox" data-filter-picker-group-box data-action="filter-picker#toggleGroup"> <%= label %></label></legend>
+          <% items.each do |value, item_label, checked| %>
+            <label data-filter-picker-target="item" data-label="<%= item_label.downcase %>"><input type="checkbox" name="<%= name %>" value="<%= value %>" <%= "checked" if checked %> data-filter-picker-target="box" data-action="filter-picker#sync"> <%= item_label %></label>
+          <% end %>
+        </fieldset>
+      <% end %>
+    </div>
+    <p class="filter-picker__footer">
+      <button type="button" class="btn btn--secondary" data-action="filter-picker#cancel">Cancel</button>
+      <button type="submit" class="btn btn--primary">Done</button>
+    </p>
+  </div>
+</details>
