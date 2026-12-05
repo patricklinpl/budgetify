@@ -2,7 +2,7 @@
 <nav class="reflect-tabs" aria-label="Reflect reports">
   <%= link_to "Spending Breakdown", users_budget_reflect_path(@budget.public_id), aria: { current: (current == :breakdown ? "page" : nil) } %>
   <%= link_to "Spending Trends", users_budget_reflect_trends_path(@budget.public_id), aria: { current: (current == :trends ? "page" : nil) } %>
-  <span aria-disabled="true" title="Not available yet">Net Worth</span>
+  <%= link_to "Net Worth", users_budget_reflect_net_worth_path(@budget.public_id), aria: { current: (current == :net_worth ? "page" : nil) } %>
   <%= link_to "Income v Expense", users_budget_reflect_income_expense_path(@budget.public_id), aria: { current: (current == :income_expense ? "page" : nil) } %>
   <span aria-disabled="true" title="Not available yet">Age of Money</span>
 </nav>
