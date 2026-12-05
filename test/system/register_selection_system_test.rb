@@ -51,4 +51,31 @@ class RegisterSelectionSystemTest < ApplicationSystemTestCase
     assert_text "1 transaction deleted."
     assert_no_selector "td[data-label=Payee]", text: "Alpha"
   end
+
+  # #65 FLAG-01 [reference]: the Flag button opens a menu of six flags; applying one
+  # sets it on the selected row; Edit Flags renames and Done shows the new name.
+  test "the Flag menu applies a flag, offers Clear for a flagged row, and Edit Flags renames one" do
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+    click_button "Flag"
+    assert_selector "[role=menu][aria-label=Flag] [role^=menuitem]", count: 7
+    assert_no_selector "[role^=menuitem]", text: "Clear", visible: :visible
+    click_button "Edit Flags"
+    assert_selector "dialog#dlg-edit-flags[open] h2", text: "Edit Flags"
+    fill_in "Orange flag name", with: "Probe Flag"
+    click_button "Done"
+    assert_text "Flag names saved."
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+    click_button "Flag"
+    assert_selector "[role^=menuitem]", text: "Probe Flag"
+    find("[role^=menuitem]", text: "Probe Flag").click
+    assert_text "1 transaction flagged."
+    assert_selector "svg.register-flag--orange[aria-label='Probe Flag']", count: 1
+    find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+    click_button "Flag"
+    assert_selector "[role=menuitemradio][aria-checked=true]", text: "Probe Flag", count: 1
+    assert_selector "[role=menuitemradio][aria-checked=true]", count: 1
+    find("[role^=menuitem]", text: "Clear").click
+    assert_text "1 transaction unflagged."
+    assert_no_selector "svg.register-flag--orange"
+  end
 end
