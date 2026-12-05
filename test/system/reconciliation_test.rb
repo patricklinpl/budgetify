@@ -1,6 +1,6 @@
 require "application_system_test_case"
 
-# Real browser run of the reconcile flow (#63 REC-01, REC-02): invalid input
+# Real browser run of the reconcile flow (#63 REC-01, REC-02, REC-05 Undo): invalid input
 # keeps its text and writes nothing, Cancel writes nothing, and the adjustment
 # path changes the balances only on the final button. Native clicks and keys.
 class ReconciliationSystemTest < ApplicationSystemTestCase
@@ -53,5 +53,15 @@ class ReconciliationSystemTest < ApplicationSystemTestCase
     settled_click_link "Show Reconciled"
     assert_text "Reconciliation Balance Adjustment"
     assert_text "Reconciled"
+
+    settled_click_button "Undo"
+    assert_text "Undid reconciling the account."
+    assert_equal [ 950_000, -10_000, 940_000 ], balances
+    assert_equal 0, @account.transactions.not_deleted.where(cleared: "reconciled").count
+    assert_equal 0, @account.transactions.not_deleted.where(memo: Account::RECONCILIATION_MEMO).count
+    settled_click_button "Redo"
+    assert_text "Redid reconciling the account."
+    assert_equal [ 945_000, -10_000, 935_000 ], balances
+    assert_equal 2, @account.transactions.where(cleared: "reconciled").count
   end
 end
