@@ -1,6 +1,6 @@
 require "test_helper"
 
-# #63 REC-04 and REC-05 warnings (not Undo): saving or deleting a reconciled
+# #63 REC-04 and REC-05 warnings, with Undo of the confirmed edit and delete: saving or deleting a reconciled
 # row asks first, writes nothing until confirmed, keeps typed values on Cancel,
 # and keeps the row reconciled after a confirmed edit.
 class ReconciledRowWarningTest < ActionDispatch::IntegrationTest
@@ -164,5 +164,29 @@ class ReconciledRowWarningTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_equal 7_000, row.reload.amount
     assert_not row.deleted?
+  end
+
+  TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
+
+  test "REC-04 Undo of a confirmed edit restores the amount and balances and keeps the reconciled lock" do
+    patch path(@opening), params: params_for(@opening, inflow: "101", extra: { confirm_reconciled: "1" })
+    assert_equal [ 106_000, -55_000, 51_000 ], balances
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal 100_000, @opening.reload.amount
+    assert_equal "reconciled", @opening.cleared
+    assert_equal [ 105_000, -55_000, 50_000 ], balances
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_equal 101_000, @opening.reload.amount
+    assert_equal "reconciled", @opening.cleared
+  end
+
+  test "REC-05 Undo of a confirmed delete brings the row back reconciled with its balances" do
+    delete path(@opening), params: { confirm_reconciled: "1" }
+    assert_equal [ 5_000, -55_000, -50_000 ], balances
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_not @opening.reload.deleted?
+    assert_equal "reconciled", @opening.cleared
+    assert_equal 100_000, @opening.amount
+    assert_equal [ 105_000, -55_000, 50_000 ], balances
   end
 end
