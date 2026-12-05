@@ -1,0 +1,49 @@
+<%# Shared Reflect filter bar (#64): a date range button with previous and next
+    arrows and a menu of presets plus Custom [reference; arrows move the window
+    by its own length; which menu entry is marked, and how Custom is entered,
+    are [unverified]], the categories picker (category groups with their
+    categories, Credit Card Payments not offered, "Uncategorized Transactions"
+    first and checked by default [reference, capture 2026-12-04]) and the
+    accounts picker (grouped Cash Accounts and Credit Accounts; loan, tracking
+    and closed accounts not listed) [reference]. Locals: path_for (params hash
+    -> path), id_prefix. %>
+<% keep = request.query_parameters.slice("accounts", "categories", "filtered", "uncategorized") %>
+<% range_params = ->(start, finish) { keep.merge("start" => start.strftime("%Y-%m"), "end" => finish.strftime("%Y-%m")) } %>
+<% range_label = @start_month == @end_month ? @start_month.strftime("%b %Y") : "#{@start_month.strftime('%b %Y')} – #{@end_month.strftime('%b %Y')}" %>
+<div class="reflect-filterbar">
+  <nav class="reflect-range" aria-label="Date range">
+    <%= link_to "‹", path_for.call(range_params.call(@start_month << @span, @start_month << 1)), rel: "prev", "aria-label": "Previous range", class: "reflect-range__arrow" %>
+    <details class="reflect-range__menu">
+      <summary class="btn btn--secondary"><%= range_label %></summary>
+      <div class="reflect-range__panel">
+        <ul class="reflect-presets">
+          <% @presets.each do |key, label| %>
+            <li><%= link_to label, path_for.call(keep.merge("range" => key)) %></li>
+          <% end %>
+        </ul>
+        <%= form_with url: path_for.call({}), method: :get, local: true, class: "reflect-range__custom", data: { turbo_action: "advance" } do %>
+          <% keep.each { |key, values| Array(values).each { |value| %><input type="hidden" name="<%= key %><%= "[]" if values.is_a?(Array) %>" value="<%= value %>"><% } } %>
+          <label for="<%= id_prefix %>_start">Custom: start month</label>
+          <input type="month" class="field__input" id="<%= id_prefix %>_start" name="start" value="<%= @start_month.strftime('%Y-%m') %>">
+          <label for="<%= id_prefix %>_end">End month</label>
+          <input type="month" class="field__input" id="<%= id_prefix %>_end" name="end" value="<%= @end_month.strftime('%Y-%m') %>">
+          <button class="btn btn--primary" type="submit">Apply</button>
+        <% end %>
+      </div>
+    </details>
+    <%= link_to "›", path_for.call(range_params.call(@end_month >> 1, @end_month >> @span)), rel: "next", "aria-label": "Next range", class: "reflect-range__arrow" %>
+  </nav>
+
+  <%= form_with url: path_for.call({}), method: :get, local: true, class: "reflect-filters", data: { turbo_action: "advance" } do %>
+    <input type="hidden" name="start" value="<%= @start_month.strftime('%Y-%m') %>">
+    <input type="hidden" name="end" value="<%= @end_month.strftime('%Y-%m') %>">
+    <input type="hidden" name="filtered" value="1">
+    <% category_groups = @category_options.group_by(&:category_group).map { |group, categories| [ group.name, categories.map { |c| [ c.public_id, c.name, @category_filter.include?(c) ] } ] } %>
+    <% credit, cash = @accounts.partition { |account| Account::CREDIT_TYPES.include?(account.type) } %>
+    <% account_groups = [ [ "Cash Accounts", cash ], [ "Credit Accounts", credit ] ].reject { |_, list| list.empty? }.map { |label, list| [ label, list.map { |a| [ a.public_id, a.name, @account_filter.include?(a) ] } ] } %>
+    <%= render "users/reflect/filter_picker", id: "#{id_prefix}-categories", name: "categories[]", all_label: "All Categories", noun: "Categories", groups: category_groups,
+               uncategorized: { name: "uncategorized", label: ReportQuery::UNCATEGORIZED_NAME, checked: @include_uncategorized }, all_selected: @all_categories %>
+    <%= render "users/reflect/filter_picker", id: "#{id_prefix}-accounts", name: "accounts[]", all_label: "All Accounts", noun: "Accounts", groups: account_groups, all_selected: @account_filter.empty? %>
+    <%= link_to "Reset", path_for.call({}), class: "btn btn--secondary" %>
+  <% end %>
+</div>
