@@ -55,3 +55,20 @@
 .filter-picker__links { display: flex; gap: 12px; margin: 0; }
 .filter-picker__link { background: none; border: 0; padding: 0; color: var(--color-link, #3b3bd9); text-decoration: underline; cursor: pointer; font: inherit; }
 .filter-picker__footer { display: flex; justify-content: flex-end; gap: 8px; margin: 0; }
+
+/* Export link at the top right of each report [reference, #64 capture]. */
+.reflect-exportbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+/* Income v Expense (#312). One table per block; fixed layout keeps the month
+   columns aligned across the section tables. */
+.reflect-ive details { margin-bottom: 8px; }
+.reflect-ive__section > summary { font-weight: 700; font-size: 1.05rem; cursor: pointer; margin: 8px 0; }
+.reflect-ive__section--income > summary { color: var(--color-status-positive); }
+.reflect-ive__section--expense > summary { color: var(--color-status-negative); }
+.reflect-ive__group { margin-left: 16px; }
+.reflect-ive__group > summary { font-weight: 600; cursor: pointer; margin: 4px 0; }
+.reflect-ive__table { table-layout: fixed; width: 100%; }
+.reflect-ive__table th:first-child, .reflect-ive__table td:first-child { width: 40%; }
+.reflect-ive__subhead td { font-weight: 600; }
+.reflect-ive__total td { font-weight: 600; border-top: 1px solid var(--color-border); }
+.reflect-ive__grand td { font-weight: 700; border-top: 2px solid var(--color-border); }
