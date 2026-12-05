@@ -4,8 +4,9 @@ module Users
   # reconciled. No takes the statement balance, shows the difference and, on the
   # second step, records one adjustment and marks the rows. Invalid text is kept
   # with an error and nothing changes. Every lookup is scoped to the current
-  # user's plan; other ids are a 404. Undo and the reconciled-edit warnings
-  # (REC-04, REC-05) are not built.
+  # user's plan; other ids are a 404. A reconciliation is one Undo step (REC-05);
+  # the reconciled-row edit and delete warnings (REC-04, REC-05) live in the
+  # transaction editors.
   class ReconciliationsController < ApplicationController
     layout "app_shell"
 
@@ -22,7 +23,7 @@ module Users
       return refuse("This account is closed. Reopen it before reconciling.") if @account.closed?
 
       if params[:answer] == "yes"
-        return finish { @account.reconcile! }
+        return finish { @account.reconcile!(history: undo_history) }
       end
 
       @entered = params[:balance].to_s.strip
@@ -30,7 +31,7 @@ module Users
       return fail_with([ parsed.error ]) if parsed.error
 
       @review = { entered: parsed.milliunits, difference: parsed.milliunits - @account.cleared_balance }
-      return finish { @account.reconcile!(entered: parsed.milliunits) } if params[:step] == "finish"
+      return finish { @account.reconcile!(entered: parsed.milliunits, history: undo_history) } if params[:step] == "finish"
 
       @errors = []
       render :show
@@ -52,6 +53,8 @@ module Users
         else
           "Reconciled."
         end
+        keep_undo_history_for(users_budget_account_transactions_path(@budget.public_id, @account.public_id))
+        announce_undo_notice
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: notice
       rescue Account::Blocked => e
         refuse(e.message)
