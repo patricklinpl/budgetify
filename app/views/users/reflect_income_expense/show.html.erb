@@ -1,0 +1,102 @@
+<% content_for :title, "Reflect: Income v Expense" %>
+<% fmt = @fmt %>
+<% money = ->(milliunits) { fmt.format_milliunits(milliunits) } %>
+<% cents = ->(value) { ReportQuery::Rounding.cents(value) * 10 } %>
+<%# [reference] expenses are negative with a real minus sign and a dollar sign (expenses −$300.00), zero is $0.00, Average = Total / months in range, Total is the sum of the months. Income sign was not captured (no income in the plan) [unverified]; income shows positive. %>
+<% signed = ->(value) { cents.call(value).negative? ? "−#{money.call(cents.call(value).abs)}" : money.call(cents.call(value)) } %>
+<% keep = request.query_parameters.slice("accounts", "categories", "filtered", "uncategorized") %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @budget.name %></p>
+    <h1 class="app-shell-page-title">Reflect</h1>
+  </div></div></div>
+<% end %>
+
+<%# Header row, shared by every block table below (fixed layout keeps the columns aligned). [reference] blank first column, one column per month in range, oldest first, uppercase, then AVERAGE and TOTAL. %>
+<% header = capture do %>
+  <thead>
+    <tr>
+      <th></th>
+      <% @months.each do |month| %><th class="data-table__money"><%= month.strftime("%b %Y").upcase %></th><% end %>
+      <th class="data-table__money">AVERAGE</th>
+      <th class="data-table__money">TOTAL</th>
+    </tr>
+  </thead>
+<% end %>
+<% cells = ->(amounts) { total = amounts.sum; safe_join(amounts.map { |a| content_tag(:td, signed.call(a), class: "data-table__money") } + [ content_tag(:td, signed.call(Rational(total, @months.size)), class: "data-table__money"), content_tag(:td, signed.call(total), class: "data-table__money") ]) } %>
+
+<section class="budget-grid" aria-label="Income v Expense">
+  <h2>Income v Expense</h2>
+  <%= render "users/reflect/tabs", current: :income_expense %>
+
+  <%# [reference] an "Export" link sits at the top right of each report. %>
+  <div class="reflect-exportbar">
+    <%= link_to "Export", users_budget_reflect_income_expense_export_path(@budget.public_id, keep.merge("start" => @start_month.strftime("%Y-%m"), "end" => @end_month.strftime("%Y-%m"))) %>
+  </div>
+  <%= render "users/reflect/filter_bar", path_for: ->(params) { users_budget_reflect_income_expense_path(@budget.public_id, params) }, id_prefix: "income-expense" %>
+
+  <p>Range: <%= @start_month.strftime("%B %Y") %><%= " to #{@end_month.strftime('%B %Y')}" if @end_month != @start_month %>.</p>
+
+  <%# [reference] sections Income (green heading) then Expense (red heading) then Net Income, each collapsible with a triangle. The default open state is [unverified]. With no income there are no income source rows and every income cell is $0.00; a source is the payee [unverified]. %>
+  <% income_amounts = @months.map { |month| @income[month] || 0 } %>
+  <% expense_amounts = @months.map { 0 } %>
+  <div class="reflect-ive">
+    <details class="reflect-ive__section reflect-ive__section--income" open>
+      <summary>Income</summary>
+      <div class="data-table-wrap">
+        <table class="data-table reflect-ive__table" aria-label="Income by month">
+          <%= header %>
+          <tbody>
+            <tr class="data-table__row reflect-ive__subhead"><td data-label="Category">All Income Sources</td><%= cells.call(income_amounts) %></tr>
+            <% @sources.each do |payee, by_month| %>
+              <tr class="data-table__row"><td data-label="Category"><%= payee&.name %></td><%= cells.call(@months.map { |month| by_month[month] || 0 }) %></tr>
+            <% end %>
+            <tr class="data-table__row reflect-ive__total"><td data-label="Category">Total All Income Sources</td><%= cells.call(income_amounts) %></tr>
+            <tr class="data-table__row reflect-ive__total" id="ive-total-income"><td data-label="Category">Total Income</td><%= cells.call(income_amounts) %></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="reflect-ive__section reflect-ive__section--expense" open>
+      <summary>Expense</summary>
+      <%# [reference] one collapsible block per category group, one row per category that had spending in range, a "Total <group>" row; categories with no spending in range are not listed; groups follow plan order. The Uncategorized block is [engineering], placed by the same rule as the Trends grid. %>
+      <% @groups.each do |group, categories| %>
+        <% group_amounts = @months.map { |month| -categories.sum { |category| @cells.dig(category, month) || 0 } } %>
+        <% expense_amounts = expense_amounts.zip(group_amounts).map { |a, b| a + b } %>
+        <details class="reflect-ive__group" open>
+          <summary><%= group&.name || "Uncategorized" %></summary>
+          <div class="data-table-wrap">
+            <table class="data-table reflect-ive__table" aria-label="<%= group&.name || "Uncategorized" %> by month">
+              <%= header %>
+              <tbody>
+                <% categories.each do |category| %>
+                  <tr class="data-table__row"><td data-label="Category"><%= category.equal?(ReportQuery::UNCATEGORIZED) ? "Uncategorized" : category.name %></td><%= cells.call(@months.map { |month| -(@cells.dig(category, month) || 0) }) %></tr>
+                <% end %>
+                <tr class="data-table__row reflect-ive__total"><td data-label="Category">Total <%= group&.name || "Uncategorized" %></td><%= cells.call(group_amounts) %></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      <% end %>
+      <div class="data-table-wrap">
+        <table class="data-table reflect-ive__table" aria-label="Total expenses by month">
+          <%= header %>
+          <tbody>
+            <tr class="data-table__row reflect-ive__grand" id="ive-total-expenses"><td data-label="Category">Total Expenses</td><%= cells.call(expense_amounts) %></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    <%# [reference] Net Income row at the bottom: income minus expenses, signed (income −$333.21 with no income). %>
+    <div class="data-table-wrap">
+      <table class="data-table reflect-ive__table" aria-label="Net income by month">
+        <%= header %>
+        <tbody>
+          <tr class="data-table__row reflect-ive__grand" id="ive-net-income"><td data-label="Category">Net Income</td><%= cells.call(income_amounts.zip(expense_amounts).map { |a, b| a + b }) %></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

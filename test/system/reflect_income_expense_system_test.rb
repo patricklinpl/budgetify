@@ -1,0 +1,71 @@
+require "application_system_test_case"
+
+# Real browser run of Reflect > Income v Expense (#312). The plan is synthetic;
+# the loan 300 is the [engineering] categorized transfer shape, not reference
+# paired-category parity. Set PROOF_DIR to save screenshots of each state.
+class ReflectIncomeExpenseSystemTest < ApplicationSystemTestCase
+  setup do
+    travel_to Date.new(2026, 12, 4)
+    @user = users(:one)
+    @plan = PlanLifecycle.create_plan(@user, name: "IvE plan")
+    writer = TransactionWriter.new(@plan)
+    cash = Account.open!(budget: @plan, attributes: { "name" => "Cash", "type" => "cash", "balance" => 1_000_000 })
+    loan = Account.open!(budget: @plan, attributes: { "name" => "Loan", "type" => "personalLoan", "balance" => -500_000 })
+    needs = @plan.category_groups.create!(name: "Test Needs")
+    audit = @plan.category_groups.create!(name: "TEST Audit")
+    loan_cat = audit.categories.create!(budget: @plan, name: "Loan payment")
+    groceries = needs.categories.create!(budget: @plan, name: "Groceries")
+    add = lambda do |amount, date, cat, transfer: nil|
+      attrs = { "account_id" => cash.public_id, "date" => date, "amount" => amount, "category_id" => cat.public_id, "payee_name" => "Shop" }
+      attrs["transfer_account_id"] = loan.public_id if transfer
+      writer.persist_new!(writer.build(attrs))
+    end
+    add.call(-300_000, "2026-11-10", loan_cat, transfer: true)
+    add.call(-33_210, "2026-11-13", groceries)
+    visit users_sign_in_path
+    fill_in "Email", with: @user.email_address
+    fill_in "Password", with: "password"
+    click_button "Log in"
+    assert_no_current_path users_sign_in_path
+  end
+
+  teardown { travel_back }
+
+  def shot(name)
+    dir = ENV["PROOF_DIR"]
+    return unless dir
+    FileUtils.mkdir_p(dir)
+    page.save_screenshot(File.join(dir, "#{name}.png"))
+  end
+
+  test "tab, sections, group collapse and the Export Report dialog" do
+    visit users_budget_reflect_trends_path(@plan.public_id)
+    within(".reflect-tabs") { click_link "Income v Expense" }
+    assert_current_path users_budget_reflect_income_expense_path(@plan.public_id)
+    assert_selector "h2", text: "Income v Expense"
+    assert_selector "th", text: "NOV 2026"
+    assert_selector "td", text: "All Income Sources"
+    assert_selector "#ive-total-income td", text: "$0.00"
+    assert_selector "summary", text: "TEST Audit"
+    assert_selector "td", text: "Total TEST Audit"
+    assert_selector "#ive-total-expenses td", text: "−$333.21"
+    assert_selector "#ive-net-income td", text: "−$333.21"
+    shot "01-income-expense"
+
+    # A group block collapses with its triangle [reference]; default open is [unverified].
+    assert_selector "td", text: "Loan payment"
+    find("details.reflect-ive__group summary", text: "TEST Audit").click
+    assert_no_selector "td", text: "Loan payment"
+    shot "02-group-collapsed"
+    find("details.reflect-ive__group summary", text: "TEST Audit").click
+    assert_selector "td", text: "Loan payment"
+
+    click_link "Export"
+    assert_current_path users_budget_reflect_income_expense_export_path(@plan.public_id), ignore_query: true
+    assert_selector "h1", text: "Export Report"
+    assert_text "Your data is just that"
+    shot "03-export-report"
+    click_button "Export"
+    assert_current_path users_budget_reflect_income_expense_export_path(@plan.public_id), ignore_query: true
+  end
+end

@@ -1,8 +1,8 @@
-<%# Reflect tabs [reference, issue #64 capture 2026-12-04]: Spending Breakdown, Spending Trends, Net Worth, Income v Expense, Age of Money. Only the first two exist so far; the rest show as disabled [engineering]. %>
+<%# Reflect tabs [reference, issue #64 capture 2026-12-04]: Spending Breakdown, Spending Trends, Net Worth, Income v Expense, Age of Money. Net Worth and Age of Money are not built yet and show as disabled [engineering]. %>
 <nav class="reflect-tabs" aria-label="Reflect reports">
   <%= link_to "Spending Breakdown", users_budget_reflect_path(@budget.public_id), aria: { current: (current == :breakdown ? "page" : nil) } %>
   <%= link_to "Spending Trends", users_budget_reflect_trends_path(@budget.public_id), aria: { current: (current == :trends ? "page" : nil) } %>
   <span aria-disabled="true" title="Not available yet">Net Worth</span>
-  <span aria-disabled="true" title="Not available yet">Income v Expense</span>
+  <%= link_to "Income v Expense", users_budget_reflect_income_expense_path(@budget.public_id), aria: { current: (current == :income_expense ? "page" : nil) } %>
   <span aria-disabled="true" title="Not available yet">Age of Money</span>
 </nav>
