@@ -2,7 +2,7 @@ require "test_helper"
 
 # Reconcile (#63 REC-01 to REC-03), whole-dollar audit numbers. The audit gives
 # no adjustment memo text; the memo here is Budgetify's own wording and stays an
-# unverified item. REC-04/05 (reconciled edit warnings, Undo) are not built.
+# unverified item. Undo of a reconciliation is covered at the end (REC-05).
 class ReconciliationTest < ActionDispatch::IntegrationTest
   setup do
     @user = User.create!(email_address: "rec@example.com", password: "password123")
@@ -203,5 +203,92 @@ class ReconciliationTest < ActionDispatch::IntegrationTest
     other_account = other_budget.accounts.create!(name: "Mine", type: "checking")
     get users_budget_account_reconciliation_path(other_budget.public_id, other_account.public_id)
     assert_response :not_found
+  end
+
+  TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
+
+  def rta = MonthSerializer.summary_as_json(@budget, Date.current.beginning_of_month).fetch(:to_be_budgeted)
+  def undo_step = post(users_budget_undo_path(@budget.public_id), headers: TURBO)
+  def redo_step = post(users_budget_redo_path(@budget.public_id), headers: TURBO)
+  def adjustment_rows = @account.transactions.where(memo: Account::RECONCILIATION_MEMO)
+
+  test "REC-05 one Undo takes back a reconciliation with its adjustment, one Redo does it again" do
+    add(950_000, "cleared")
+    add(-10_000, "uncleared")
+    rta_before = rta
+    post path, params: { answer: "no", step: "finish", balance: "945" }
+    assert_equal [ 945_000, -10_000, 935_000 ], balances
+    assert_equal 1, adjustment_rows.not_deleted.count
+
+    undo_step
+    assert_equal [ 950_000, -10_000, 940_000 ], balances
+    assert_equal %w[cleared], @account.transactions.where(amount: 950_000).pluck(:cleared)
+    assert_equal 0, adjustment_rows.not_deleted.count
+    assert_equal rta_before, rta, "the adjustment's effect on Ready to Assign is taken back"
+    undo_step
+    assert_equal [ 950_000, -10_000, 940_000 ], balances, "there was only one step to undo"
+
+    redo_step
+    assert_equal [ 945_000, -10_000, 935_000 ], balances
+    assert_equal %w[reconciled], @account.transactions.where(amount: 950_000).pluck(:cleared)
+    assert_equal 1, adjustment_rows.not_deleted.count
+    assert_equal rta_before - 5_000, rta
+  end
+
+  test "REC-05 Undo of a matching reconciliation puts the rows back to cleared and leaves the uncleared row alone" do
+    seed_rec01
+    post path, params: { answer: "yes" }
+    assert_equal %w[reconciled], @account.transactions.where(amount: 1_000_000).pluck(:cleared)
+    undo_step
+    assert_equal %w[cleared], @account.transactions.where(amount: 1_000_000).pluck(:cleared)
+    assert_equal %w[uncleared], @account.transactions.where(amount: -10_000).pluck(:cleared)
+    assert_equal [ 1_000_000, -10_000, 990_000 ], balances
+  end
+
+  test "a reconciliation that marked nothing and adjusted nothing records no step" do
+    add(-10_000, "uncleared")
+    post path, params: { answer: "yes" }
+    assert_not UndoHistory.new(user: @user, budget: @budget, session_key: Current.session&.id.to_s, token: "none").can_undo?
+    assert_equal 0, UndoStep.where(budget: @budget).count
+  end
+
+  test "Undo is refused and writes nothing when a reconciled row was changed by another path after the reconciliation" do
+    seed_rec01
+    post path, params: { answer: "yes" }
+    row = @account.transactions.find_by!(amount: 1_000_000)
+    row.update!(memo: "changed elsewhere")
+    after = balances
+    undo_step
+    assert_equal after, balances
+    assert_equal "reconciled", row.reload.cleared
+    assert_equal "changed elsewhere", row.memo
+    get register, headers: TURBO
+    assert_select "p.shell-undo-status", text: /cannot be applied safely/
+  end
+
+  test "a confirmed edit after a reconciliation is its own step: one Undo takes back the edit, a second the reconciliation" do
+    seed_rec01
+    post path, params: { answer: "yes" }
+    row = @account.transactions.find_by!(amount: 1_000_000)
+    patch users_budget_account_transaction_path(@budget.public_id, @account.public_id, row.public_id),
+      params: { transaction: { date: Date.current.iso8601, payee: "Shop", category_id: "", memo: "", outflow: "", inflow: "1001" }, confirm_reconciled: "1" }
+    assert_equal 1_001_000, row.reload.amount
+    undo_step
+    assert_equal 1_000_000, row.reload.amount
+    assert_equal "reconciled", row.cleared
+    undo_step
+    assert_equal "cleared", row.reload.cleared
+    assert_equal [ 1_000_000, -10_000, 990_000 ], balances
+  end
+
+  test "a reconciliation too big for one Undo step still finishes whole and clears the history with a notice" do
+    120.times { |i| add(1_000 + i, "cleared", payee: "Bulk #{i}") }
+    marked = @account.transactions.where(cleared: "cleared").count
+    post path, params: { answer: "yes" }
+    assert_equal 120, marked
+    assert_equal 0, @account.transactions.where(cleared: "cleared").count, "every cleared row is reconciled, none left behind"
+    assert_equal 0, UndoStep.where(budget: @budget).count
+    get register, headers: TURBO
+    assert_select "p.shell-undo-status", text: /Undo history was cleared/
   end
 end

@@ -205,16 +205,24 @@ class UndoControlsTest < ActionDispatch::IntegrationTest
     undo_button(disabled: true)
   end
 
-  test "a non-Turbo reconciliation post is not recorded and its redirect clears existing history" do
+  test "a non-Turbo reconciliation post records one step, keeps the earlier history, and Undo takes it back (#63 REC-05)" do
     add_tx
+    writer = TransactionWriter.new(@budget)
+    cleared = writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601, "amount" => 20_000, "payee_name" => "Shop", "cleared" => "cleared"))
     get register_path, headers: TURBO
-    undo_button(disabled: false)
     steps_before = UndoStep.count
     post users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), params: { answer: "yes" }
     assert_response :redirect
-    assert_equal steps_before, UndoStep.count, "reconciliation records no step"
+    assert_equal steps_before + 1, UndoStep.count, "reconciliation records exactly one step"
+    assert_equal "reconciled", cleared.reload.cleared
     follow_redirect!
-    undo_button(disabled: true)
+    undo_button(disabled: false)
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal "cleared", cleared.reload.cleared
+    get register_path, headers: TURBO
+    assert_select "p.shell-undo-status", text: /Undid reconciling the account/
+    undo_button(disabled: false)
   end
 
   test "a document load purges steps older than a day from any session and keeps recent ones" do
