@@ -61,14 +61,26 @@ class ReflectAgeOfMoneyTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "[unverified] empty state below the threshold: 7 transactions keep the Spend more money card" do
+  test "[reference] empty state below the threshold: 7 transactions keep the Spend more money card, with the Budgetify brand [engineering]" do
     @add.call(1_000_000, "2026-09-01")
     6.times { @add.call(-10_000, "2026-09-27") }
     page
     assert_select ".reflect-aom__empty h3", text: "Spend more money!"
-    assert_select ".reflect-aom__empty p", text: /minimum of 10 transactions to calculate your Age of Money/
+    assert_select ".reflect-aom__empty p", text: "Strange advice, we know. Budgetify needs a minimum of 10 transactions to calculate your Age of Money."
     assert_select "#aom-chart", count: 0
     assert_select ".reflect-aom__about h3", text: "Understanding Age of Money"
+  end
+
+  test "[engineering] an outflow dated before its funding inflow counts as 0 days old, never negative" do
+    10.times { @add.call(-10_000, "2026-09-27") }
+    @add.call(1_000_000, "2026-10-15")
+    page
+    assert_equal 0, AgeOfMoney.new(@plan).days
+    assert_select "#aom-days", text: "0 days"
+    # Every dot sits on the 0 line, not below it.
+    zero_y = css_select("#aom-chart circle.reflect-aom__dot").map { |dot| dot["cy"] }.uniq
+    assert_equal 1, zero_y.size
+    assert_select "#aom-chart[aria-label*='0 days']"
   end
 
   test "[unverified] 10 transactions unlock the page [engineering: threshold]" do
