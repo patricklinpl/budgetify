@@ -38,6 +38,26 @@ module Users
       @needs_category_count = @account.on_budget? ? @account.transactions.not_deleted.where(budget: @budget, category_id: nil, transfer_account_id: nil).where(amount: ..0).where.missing(:sub_transactions).count : 0
     end
 
+    # #309 (#62 EXPORT-01 follow-up): export the selected register rows. The
+    # ids come from the selection checkboxes; every lookup is scoped to this
+    # account and plan, other ids are simply absent. With nothing selected the
+    # register reloads with a notice [engineering: the reference capture never
+    # shows the bar without a selection].
+    def export_selected
+      ids = Array(params[:transaction_ids]).first(500)
+      sched_ids = Array(params[:scheduled_ids]).first(500)
+      transactions = @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, :transfer_account, sub_transactions: [ :payee, :category, :transfer_account ]).to_a
+      scheduled = @budget.scheduled_transactions.not_deleted.where(account_id: @account.id, public_id: sched_ids).includes(:payee, :category, :transfer_account, scheduled_sub_transactions: [ :payee, :category, :transfer_account ]).to_a
+      if transactions.empty? && scheduled.empty?
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "Select at least one transaction to export."
+        return
+      end
+      export = PlanExport.new(@budget)
+      send_data export.selected_register_csv(transactions: transactions, scheduled: scheduled),
+                type: "text/csv", disposition: "attachment",
+                filename: export.selected_register_filename(@account.name)
+    end
+
     # #62 REG-01 / REG-DATE-01. The search is a plain GET form, so it applies on
     # Enter or the button, never while typing (typing alone did not filter in the
     # reference). [engineering] Case-insensitive substring match on the payee name

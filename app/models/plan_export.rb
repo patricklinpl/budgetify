@@ -69,6 +69,25 @@ class PlanExport
     rows.join("\r\n")
   end
 
+  # #309 (#62 EXPORT-01 follow-up) [reference]: selecting register rows offers
+  # "Export N Transaction(s)", which downloads one CSV with the same 11
+  # columns and formatting as Register.csv, only the selected rows, CRLF, no
+  # trailing newline. Selected scheduled rows export the way Register.csv
+  # lists scheduled rows (next occurrence date, Uncleared) [engineering: the
+  # capture offers Export on a selected scheduled row but does not show the
+  # resulting file].
+  def selected_register_csv(transactions:, scheduled: [])
+    rows = lines_for(transactions, scheduled).sort_by { |line| [ line.date, line.order ] }.reverse
+    ([ quote_row(REGISTER_HEADER) ] + rows.map { |line| register_row(line) }).join("\r\n")
+  end
+
+  # [reference] the capture's sanitized name reads "Selected Transactions for
+  #  as of YYYY-MM-DD HH-MM.csv"; the blank is where the account name was
+  # stripped, so the account name fills it [engineering].
+  def selected_register_filename(account_name)
+    "Selected Transactions for #{safe_name(account_name)} as of #{stamp}.csv"
+  end
+
   private
     def safe_name(name) = name.to_s.gsub(%r{[\\/:*?"<>|]}, "-") # [unverified] special characters in the reference
 
@@ -80,8 +99,14 @@ class PlanExport
     end
 
     def lines
+      posted = @budget.transactions.not_deleted.includes(:account, :payee, :category, :transfer_account, sub_transactions: [ :payee, :category, :transfer_account ])
+      scheduled = @budget.scheduled_transactions.not_deleted.includes(:account, :payee, :category, :transfer_account, scheduled_sub_transactions: [ :payee, :category, :transfer_account ])
+      lines_for(posted, scheduled)
+    end
+
+    # One Line per export row for the given records, in entry order.
+    def lines_for(transactions, scheduled_transactions)
       list = []
-      transactions = @budget.transactions.not_deleted.includes(:account, :payee, :category, :transfer_account, sub_transactions: [ :payee, :category, :transfer_account ])
       transactions.each do |tx|
         subs = tx.sub_transactions.reject(&:deleted)
         if subs.any?
@@ -92,7 +117,7 @@ class PlanExport
           list << line(tx.account, tx.flag_color, tx.date, tx.payee, tx.transfer_account, tx.category, tx.memo, tx.amount, tx.cleared, tx.id * 1000)
         end
       end
-      @budget.scheduled_transactions.not_deleted.includes(:account, :payee, :category, :transfer_account, scheduled_sub_transactions: [ :payee, :category, :transfer_account ]).each do |st|
+      scheduled_transactions.each do |st|
         subs = st.scheduled_sub_transactions.reject(&:deleted)
         base = 1_000_000_000 + st.id * 1000
         if subs.any?

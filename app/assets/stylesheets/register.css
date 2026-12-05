@@ -182,3 +182,7 @@
 .dialog--celebrate .dialog__close { position: absolute; top: 0; right: 0; }
 .dialog__body--celebrate .celebrate-art { width: 10rem; color: var(--color-status-positive); }
 .btn--text { border: 0; background: none; text-decoration: underline; }
+
+.register-select-cell { width: 2rem; }
+.register-selection-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 1rem; padding: 0.5rem 0.75rem; background: var(--color-surface, #fff); border-top: 1px solid var(--color-border); }
+.register-selection-bar[hidden] { display: none; }

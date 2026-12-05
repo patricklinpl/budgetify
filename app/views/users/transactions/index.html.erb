@@ -53,11 +53,13 @@
   <% if @transactions.empty? && @scheduled.empty? %>
     <p><%= @filtered && @hidden_by_filters.to_i.positive? ? "No transactions match the current filters." : (@hidden_reconciled.to_i.positive? ? "No other transactions to show." : "No transactions in this account yet.") %></p>
   <% else %>
-    <div class="data-table-wrap">
+    <div class="data-table-wrap" data-controller="selection dialog">
+      <%# #309 [reference] selecting rows shows a bottom bar "N Transaction(s)" with More > Export N Transaction(s). Checkboxes post with the export form via the form attribute. %>
+      <%= form_with url: export_selected_users_budget_account_transactions_path(@budget.public_id, @account.public_id), method: :post, id: "register-selection-form", html: { hidden: true } do %><% end %>
       <table class="data-table" aria-label="Register">
         <thead>
           <tr>
-            <th><span class="data-table__sr">Flag</span></th><th>Date</th><th>Status</th><th><span class="data-table__sr">Approval</span></th><th>Payee</th><th>Category</th><th>Memo</th>
+            <th><input type="checkbox" aria-label="Select all transactions" data-selection-target="all" data-action="selection#toggleAll"></th><th><span class="data-table__sr">Flag</span></th><th>Date</th><th>Status</th><th><span class="data-table__sr">Approval</span></th><th>Payee</th><th>Category</th><th>Memo</th>
             <th class="data-table__money">Outflow</th><th class="data-table__money">Inflow</th><th><span class="data-table__sr">Actions</span></th>
           </tr>
         </thead>
@@ -69,6 +71,7 @@
             <% sched_amount = sched.amount.to_i %>
             <% sched_frequency = sched.frequency == "never" ? "scheduled" : "scheduled, #{Users::ScheduledTransactionsController::FREQUENCY_LABELS.fetch(sched.frequency)}" %>
             <tr class="data-table__row data-table__row--scheduled">
+              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= sched.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
               <td data-label="Flag" class="register-flag-cell"><% if sched.flag_color.present? %><span class="register-flag register-flag--<%= sched.flag_color %>" role="img" aria-label="<%= sched.flag_name.presence || "#{sched.flag_color.capitalize} flag" %>"></span><% end %></td>
               <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
@@ -84,6 +87,7 @@
           <% @transactions.each do |transaction| %>
             <% amount = transaction.amount.to_i %>
             <tr class="data-table__row">
+              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
               <td data-label="Flag" class="register-flag-cell"><% if transaction.flag_color.present? %><span class="register-flag register-flag--<%= transaction.flag_color %>" role="img" aria-label="<%= transaction.flag_name.presence || "#{transaction.flag_color.capitalize} flag" %>"></span><% end %></td>
               <td data-label="Date"><%= transaction.date.iso8601 %></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
@@ -110,6 +114,18 @@
           <% end %>
         </tbody>
       </table>
+      <div class="register-selection-bar" role="region" aria-label="Selected transactions" data-selection-target="bar" hidden>
+        <span data-selection-target="count" role="status">0 Transactions</span>
+        <button type="button" class="shell-button" data-dialog-id="dlg-export-selected" data-action="dialog#open">Export <span data-selection-target="exportLabel">0 Transactions</span></button>
+      </div>
+      <dialog id="dlg-export-selected" class="dialog" aria-labelledby="dlg-export-selected-t" data-dialog-name="Export Transactions" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+        <div class="dialog__header"><h2 class="dialog__title" id="dlg-export-selected-t">Export Transactions</h2></div>
+        <div class="dialog__body"><p>The selected transactions will download as a CSV file.</p></div>
+        <div class="dialog__footer">
+          <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+          <button type="submit" class="btn btn--primary" form="register-selection-form">Export</button>
+        </div>
+      </dialog>
     </div>
   <% end %>
 </section>
