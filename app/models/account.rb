@@ -256,7 +256,7 @@ class Account < ApplicationRecord
   # balance is, or would become, positive is untested in the reference (the public
   # help says positive cards move Ready to Assign) and is refused with no write. A split counts once, through its parent. Nothing is
   # written unless the whole step succeeds.
-  def reconcile!(entered: nil)
+  def reconcile!(entered: nil, history: nil)
     raise Blocked, "This account is closed. Reopen it before reconciling." if closed?
 
     # SQLite takes the write lock when this transaction opens, so nothing else
@@ -276,6 +276,9 @@ class Account < ApplicationRecord
         raise Blocked, "Adjusting a credit card with a positive or mixed balance is not supported yet. Reconciling when your balance matches is still available."
       end
       rows = budget.transactions.not_deleted.where(account_id: id, cleared: "cleared").to_a
+      # Image of the rows before they flip, for the one Undo step recorded below.
+      row_ids = UndoSnapshot::Ids.new(rows.map(&:id).sort, [])
+      before = UndoSnapshot.take(budget, row_ids) if history
       rows.each { |row| row.update!(cleared: "reconciled") }
 
       adjustment = nil
@@ -287,10 +290,23 @@ class Account < ApplicationRecord
           category: (budget.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME) if current.reconciliation_moves_ready_to_assign?))
         adjustment.apply_amounts!(+1)
       end
+      record_reconciliation_step!(history, before, row_ids, adjustment) if history && (rows.any? || adjustment)
       reload
       Reconciliation.new(rows.size, adjustment, difference)
     end
   end
+
+  # [reference] REC-05: Undo steps back out of a reconciliation. One step covers
+  # every row it marked and the adjustment it created, so one Undo restores the
+  # rows to cleared and removes the adjustment. [engineering] A step over the
+  # size cap is not recorded and the whole history is cleared with a notice
+  # (UndoHistory#record!), never cut short.
+  def record_reconciliation_step!(history, before, row_ids, adjustment)
+    ids = row_ids | UndoSnapshot::Ids.new([ adjustment&.id ].compact, [])
+    after = UndoSnapshot.take(budget, ids)
+    history.record!(kind: "reconcile", before: UndoSnapshot.blank_new_rows(before, after), after: after)
+  end
+  private :record_reconciliation_step!
 
   def reconciliation_moves_ready_to_assign?
     on_budget? && !credit?
