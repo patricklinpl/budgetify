@@ -162,6 +162,30 @@ class ReportQuery
   def monthly_average(total = spending_total) = Rational(total, months)
   def daily_average(total = spending_total) = Rational(total, days)
 
+  # account => { month => balance at month end } across the range, with
+  # transactions before the range folded into the opening balance.
+  # [engineering] for the Net Worth page and export (#312).
+  def net_worth_by_account_month(accounts)
+    scope = @budget.transactions.not_deleted.where(account_id: accounts.map(&:id)).where("date <= ?", last_day)
+    before = scope.where("date < ?", first_day).group(:account_id).sum(:amount)
+    deltas = Hash.new { |hash, key| hash[key] = Hash.new(0) }
+    scope.where(date: first_day..last_day).pluck(:account_id, :date, :amount).each do |account_id, date, amount|
+      deltas[account_id][date.beginning_of_month] += amount
+    end
+    list = (0...months).map { |offset| @start_month.next_month(offset) }
+    accounts.index_with do |account|
+      running = before[account.id].to_i
+      list.map { |month| [ month, running += deltas[account.id][month] ] }.to_h
+    end
+  end
+
+  # account_id => its first transaction month, for the blank cells before an
+  # account had data in the Net Worth export [reference].
+  def first_data_months(accounts)
+    @budget.transactions.not_deleted.where(account_id: accounts.map(&:id)).group(:account_id).minimum(:date)
+      .transform_values(&:beginning_of_month)
+  end
+
   # Net worth at the end of a month: asset accounts and debt accounts, each
   # signed by the account's balance at that date, from non-deleted rows dated on
   # or before the month end. Tracking accounts are included unless excluded.
