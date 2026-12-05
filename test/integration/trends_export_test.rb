@@ -104,6 +104,36 @@ class TrendsExportTest < ActionDispatch::IntegrationTest
     assert_not lines.any? { |line| line.include?("Mart") }, "the split parent's payee does not appear on its lines"
   end
 
+  test "[engineering] the export follows the category and account filters, including the Uncategorized box" do
+    savings = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "checking", "balance" => 0 })
+    @writer.persist_new!(@writer.build("account_id" => savings.public_id, "date" => "2026-11-15", "amount" => -5_000, "category_id" => @groceries.public_id, "payee_name" => "Shop"))
+    filters = { filtered: "1", categories: [ @groceries.public_id ], accounts: [ @cash.public_id ], start: "2026-10", end: "2026-12" }
+    get users_budget_reflect_trends_export_path(@plan.public_id), params: filters
+    assert_response :success
+    assert_select "input[type=hidden][name='categories[]'][value=?]", @groceries.public_id
+    assert_select "input[type=hidden][name='accounts[]'][value=?]", @cash.public_id
+    assert_select "input[type=hidden][name=filtered][value=1]"
+
+    post users_budget_reflect_trends_export_path(@plan.public_id), params: filters
+    assert_response :success
+    files = unzip(response.body.b)
+    grid = files["budgetify-reflect-spending-trends-2026-12-04.csv"]
+    assert_equal <<~CSV.chomp.gsub("\n", "\r\n"), grid
+      "Category Group","Category","Oct 2026","Nov 2026","Dec 2026","Average","Total"
+      "Needs","Groceries",0.00,-33.21,0.00,-11.07,-33.21
+    CSV
+    lines = files["budgetify-reflect-spending-trends-2026-12-04-transactions.csv"].split("\r\n")
+    assert_equal 4, lines.size # header plus the three cash groceries rows
+    assert_not lines.any? { |line| line.include?("Savings") }, "the account filter excludes the savings account's row"
+    assert_not lines.any? { |line| line.include?("TEST Audit") }, "the category filter excludes the loan payment"
+
+    # The Uncategorized box carried as uncategorized=1 keeps the probe row.
+    post users_budget_reflect_trends_export_path(@plan.public_id), params: filters.merge(uncategorized: "1")
+    assert_response :success
+    grid = unzip(response.body.b)["budgetify-reflect-spending-trends-2026-12-04.csv"]
+    assert_includes grid.split("\r\n"), '"","Uncategorized",0.00,0.00,-7.00,-2.33,-7.00'
+  end
+
   test "the report page links to the Export Report dialog and the dialog posts the download" do
     get users_budget_reflect_trends_path(@plan.public_id)
     assert_response :success
