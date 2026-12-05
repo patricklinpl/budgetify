@@ -122,6 +122,13 @@ class ReflectNetWorthTest < ActionDispatch::IntegrationTest
     assert_select "#net-worth-accounts summary", text: "1 Selected Accounts"
   end
 
+  test "[engineering] the export dialog carries the account filter as hidden accounts[] inputs (reviewer caveat, PR #315)" do
+    get users_budget_reflect_net_worth_export_path(@plan.public_id, start: "2026-09", end: "2026-12", accounts: [ @credit.public_id, @loan.public_id ])
+    assert_response :success
+    values = css_select("form input[type=hidden][name='accounts[]']").map { |input| input["value"] }
+    assert_equal [ @credit.public_id, @loan.public_id ].sort, values.sort
+  end
+
   test "[reference] the export dialog uses the Export Report wording" do
     get users_budget_reflect_net_worth_export_path(@plan.public_id, start: "2026-09", end: "2026-12")
     assert_response :success
