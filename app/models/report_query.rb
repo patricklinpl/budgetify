@@ -116,6 +116,35 @@ class ReportQuery
     income_rows.sum(&:amount)
   end
 
+  # month => signed income, for months that have income rows.
+  def income_by_month
+    income_rows.group_by { |row| row.date.beginning_of_month }.transform_values { |rows| rows.sum(&:amount) }
+  end
+
+  # payee => { month => signed income } for the Income v Expense source rows
+  # (#312). An income source is the payee [unverified: the capture plan had no
+  # income, so the source-row shape is inferred].
+  def income_by_source_month
+    income_rows.group_by { |row| row.transaction.payee }.transform_values do |rows|
+      rows.group_by { |row| row.date.beginning_of_month }.transform_values { |r| r.sum(&:amount) }
+    end
+  end
+
+  # Spending cells as [group, [category, ...]] pairs in plan order (groups and
+  # categories by creation order) [reference, grid CSV ordering]. The empty
+  # Uncategorized group sorts after the first plan-order group, the one
+  # captured position; the full ordering rule is [unverified].
+  def spending_grid
+    by_category = spending_by_category_month
+    ordinary = by_category.keys.reject { |category| category.equal?(UNCATEGORIZED) }
+    rows = ordinary.group_by(&:category_group).sort_by { |group, _| group.id }
+      .map { |group, categories| [ group, categories.sort_by(&:id) ] }
+    if by_category.key?(UNCATEGORIZED)
+      rows.insert([ rows.empty? ? 0 : 1, rows.size ].min, [ nil, [ UNCATEGORIZED ] ])
+    end
+    rows
+  end
+
   def income_rows
     @income_rows ||= begin
       inflow = @budget.categories.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
