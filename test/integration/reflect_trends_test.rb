@@ -86,7 +86,8 @@ class ReflectTrendsTest < ActionDispatch::IntegrationTest
   test "[reference] presets: This Month, Last 3 Months, Last 6 Months, Last 12 Months, Year To Date, Last Year, All Dates" do
     page
     labels = css_select(".reflect-presets a").map { |a| a.text.strip }
-    assert_equal [ "Previous range", "This Month", "Last 3 Months", "Last 6 Months", "Last 12 Months", "Year To Date", "Last Year", "All Dates", "Next range" ], labels
+    assert_equal [ "This Month", "Last 3 Months", "Last 6 Months", "Last 12 Months", "Year To Date", "Last Year", "All Dates" ], labels
+    assert_select ".reflect-range__menu summary", text: "Oct 2026 \u2013 Dec 2026"
     page(range: "this_month")
     assert_select "p", text: /Range: December 2026\./
     assert_equal "$0.00", text("#trends-total")
@@ -102,11 +103,11 @@ class ReflectTrendsTest < ActionDispatch::IntegrationTest
 
   test "[reference] the arrows move the window by its own length and keep the filters" do
     page(accounts: [ @cash.public_id ])
-    prev = css_select(".reflect-presets a[rel=prev]").first["href"]
+    prev = css_select(".reflect-range a[rel=prev]").first["href"]
     assert_includes prev, "start=2026-07"
     assert_includes prev, "end=2026-09"
     assert_includes prev, "accounts%5B%5D=#{@cash.public_id}"
-    nxt = css_select(".reflect-presets a[rel=next]").first["href"]
+    nxt = css_select(".reflect-range a[rel=next]").first["href"]
     assert_includes nxt, "start=2027-01"
     assert_includes nxt, "end=2027-03"
   end
@@ -142,5 +143,92 @@ class ReflectTrendsTest < ActionDispatch::IntegrationTest
   test "[engineering] the sidebar marks Reflect current on the Trends page" do
     page
     assert_select "nav[aria-label='Plan navigation'] a[aria-current='page']", text: "Reflect", count: 1
+  end
+
+  test "[reference] the category picker is a tree: groups with categories, search, Select All/None, Cancel and Done, no Credit Card Payments group" do
+    page
+    assert_select "#trends-categories summary", text: "All Categories"
+    assert_select "#trends-categories input[type=search][placeholder=Search]", count: 1
+    assert_select "#trends-categories button", text: "Select All"
+    assert_select "#trends-categories button", text: "Select None"
+    assert_select "#trends-categories button", text: "Cancel"
+    assert_select "#trends-categories button[type=submit]", text: "Done"
+    groups = css_select("#trends-categories fieldset").to_h { |f| [ f.at_css("legend").text.strip, f.css("input[name='categories[]']").map { |box| box.parent.text.strip } ] }
+    assert_equal [ "Groceries" ], groups["Test Needs"]
+    assert_equal [ "Loan payment" ], groups["TEST Audit"]
+    assert_select "#trends-categories legend", text: /Credit Card Payments/, count: 0
+    page(categories: [ @groceries.public_id ])
+    assert_select "#trends-categories summary", text: "1 Selected Categories"
+    assert_select "#trends-categories input[name='categories[]'][checked]", count: 1
+    assert_select "#trends-categories input[name=uncategorized][checked]", count: 0
+  end
+
+  test "[reference] the account picker is grouped Cash Accounts and Credit Accounts; loan, tracking and closed accounts are not listed" do
+    card = Account.open!(budget: @plan, attributes: { "name" => "Card A", "type" => "creditCard", "balance" => 0 })
+    old = Account.open!(budget: @plan, attributes: { "name" => "Old savings", "type" => "savings", "balance" => 0 })
+    old.update!(closed: true)
+    Account.open!(budget: @plan, attributes: { "name" => "Brokerage", "type" => "otherAsset", "balance" => 10_000 })
+    page
+    legends = css_select("#trends-accounts legend").map { |l| l.text.strip }
+    assert_equal [ "Cash Accounts", "Credit Accounts" ], legends
+    names = css_select("#trends-accounts input[name='accounts[]']").map { |box| box.parent.text.strip }
+    assert_includes names, "Cash"
+    assert_includes names, "Card A"
+    %w[Loan Brokerage].each { |name| assert_not_includes names, name }
+    assert_not_includes names, "Old savings"
+    assert_select "#trends-accounts input[value='#{card.public_id}']", count: 1
+  end
+
+  test "[engineering] the range button shows the window and the custom range keeps the filters" do
+    page(accounts: [ @cash.public_id ], range: "last_6")
+    assert_select ".reflect-range__menu summary", text: "Jul 2026 \u2013 Dec 2026"
+    assert_select ".reflect-range__custom input[type=hidden][name='accounts[]'][value='#{@cash.public_id}']", count: 1
+    assert_select "form.reflect-filters input[type=hidden][name=start][value='2026-07']", count: 1
+  end
+
+  def put_uncategorized(amount, date = "2026-12-04", memo: "TEST uncategorized probe", account: @cash)
+    @writer.persist_new!(@writer.build("account_id" => account.public_id, "date" => date, "amount" => amount, "memo" => memo))
+  end
+
+  test "[reference] Uncategorized Transactions is the first picker entry and is checked by default under All Categories" do
+    page
+    assert_select "#trends-categories summary", text: "All Categories"
+    first = css_select("#trends-categories .filter-picker__list > *").first
+    assert_equal "Uncategorized Transactions", first.text.strip
+    assert_select "#trends-categories input[name=uncategorized][value='1'][checked]", count: 1
+  end
+
+  test "[reference] an uncategorized outflow counts as spending by default, unchecking it removes it, and the label counts the entry when checked" do
+    page
+    assert_equal "$333.21", text("#trends-total")
+    put_uncategorized(-7_000)
+    page
+    assert_equal "$340.21", text("#trends-total")
+    assert_equal "$113.40", text("#trends-average")
+    assert_select "svg#trends-chart rect title", text: /\AUncategorized Transactions: \$7\.00/
+    assert_select "tr[data-month='2026-12'] [data-label='Compared to Average']", text: /↓ −\$106\.40 \(93\.8%\)/
+    assert_select "tr[data-month='2026-11'] [data-label='Compared to Average']", text: /↑ \+\$219\.81 \(193\.8%\)/
+    everything = @plan.categories.not_deleted.where(internal: false, payment_account_id: nil).map(&:public_id)
+    page(filtered: 1, categories: everything)
+    assert_equal "$333.21", text("#trends-total")
+    assert_select "#trends-categories summary", text: "#{everything.size} Selected Categories"
+    page(filtered: 1, uncategorized: 1, categories: [])
+    assert_equal "$7.00", text("#trends-total")
+    assert_equal "$2.33", text("#trends-average")
+    assert_select "#trends-categories summary", text: "1 Selected Categories"
+    assert_select "svg#trends-chart rect", count: 1
+  end
+
+  test "[unverified] uncategorized inflows, transfers, reconciliation adjustments and opening balances are not counted as spending" do
+    put_uncategorized(5_000, memo: "refund")
+    put_uncategorized(-6_000, memo: Account::RECONCILIATION_MEMO)
+    page
+    assert_equal "$333.21", text("#trends-total")
+  end
+
+  test "[engineering] an empty submitted selection means nothing is selected, not everything" do
+    page(filtered: 1)
+    assert_equal "$0.00", text("#trends-total")
+    assert_select "#trends-categories summary", text: "0 Selected Categories"
   end
 end

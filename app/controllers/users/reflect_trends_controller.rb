@@ -22,14 +22,21 @@ module Users
       @presets = PRESETS
       @start_month, @end_month = month_range
       @span = (@end_month.year * 12 + @end_month.month) - (@start_month.year * 12 + @start_month.month) + 1
-      @accounts = @budget.accounts.not_deleted.where(on_budget: true).order(:name)
+      @accounts = @budget.accounts.not_deleted.where(on_budget: true, closed: false).order(:name)
       @category_options = @budget.categories.not_deleted.joins(:category_group)
         .where(internal: false, payment_account_id: nil).order("category_groups.name", :name)
       @account_filter = @accounts.where(public_id: Array(params[:accounts])).to_a
-      @category_filter = @category_options.where(public_id: Array(params[:categories])).to_a
+      # [reference, capture 2026-12-04] "Uncategorized Transactions" is checked by
+      # default under All Categories. A submitted picker carries filtered=1 so an
+      # empty selection means nothing is selected, not everything.
+      @category_filtered = params[:filtered] == "1" || params[:categories].present?
+      @category_filter = @category_filtered ? @category_options.where(public_id: Array(params[:categories])).to_a : @category_options.to_a
+      @include_uncategorized = @category_filtered ? params[:uncategorized] == "1" : true
+      @all_categories = @category_filter.size == @category_options.size && @include_uncategorized
       @report = ReportQuery.new(@budget, start_month: @start_month, end_month: @end_month,
         account_ids: (@account_filter.map(&:id) if @account_filter.any?),
-        category_ids: (@category_filter.map(&:id) if @category_filter.any?))
+        category_ids: (@category_filter.map(&:id) unless @all_categories),
+        include_uncategorized: @include_uncategorized)
       @trend = @report.trend
       @columns = chart_columns
       @axis = axis_for(@columns.map { |c| c[:total] }.max.to_i)

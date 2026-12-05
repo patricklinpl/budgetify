@@ -21,15 +21,26 @@
 class ReportQuery
   Row = Struct.new(:date, :amount, :category, :account, :transaction, keyword_init: true)
 
+  # Stands in for the category of an uncategorized outflow (#312, Spending
+  # Trends only). [reference, Trends capture 2026-12-04] the chart segment and
+  # tooltip read "Uncategorized Transactions".
+  UncategorizedGroup = Struct.new(:name, keyword_init: true)
+  Uncategorized = Struct.new(:name, :category_group, :internal, keyword_init: true) do
+    def payment? = false
+  end
+  UNCATEGORIZED_NAME = "Uncategorized Transactions".freeze
+  UNCATEGORIZED = Uncategorized.new(name: UNCATEGORIZED_NAME, category_group: UncategorizedGroup.new(name: UNCATEGORIZED_NAME), internal: false).freeze
+
   attr_reader :start_month, :end_month
 
-  def initialize(budget, start_month:, end_month: start_month, account_ids: nil, category_ids: nil)
+  def initialize(budget, start_month:, end_month: start_month, account_ids: nil, category_ids: nil, include_uncategorized: false)
     @budget = budget
     @start_month = start_month.beginning_of_month
     @end_month = end_month.beginning_of_month
     raise ArgumentError, "end month is before start month" if @end_month < @start_month
     @account_ids = account_ids&.to_a
     @category_ids = category_ids&.to_a
+    @include_uncategorized = include_uncategorized
   end
 
   def first_day = @start_month
@@ -51,6 +62,7 @@ class ReportQuery
           rows << spending_row(tx, sub.category, sub.amount)
         end
       end
+      rows.concat(uncategorized_rows) if @include_uncategorized
       rows.compact
     end
   end
@@ -165,6 +177,19 @@ class ReportQuery
       scope = on_scoped_transactions.where.not(category_id: ordinary_excluded_category_ids)
       scope = scope.where(category_id: @category_ids) if @category_ids
       scope
+    end
+
+    # [reference, Trends capture 2026-12-04] an uncategorized outflow counts as
+    # spending. [unverified, not captured] uncategorized inflows, transfers,
+    # splits without a category, and reconciliation adjustments with no
+    # category are left out here.
+    def uncategorized_rows
+      on_scoped_transactions.where(category_id: nil, transfer_account_id: nil, opening_balance: false)
+        .where("amount < 0").where("memo IS NULL OR memo <> ?", Account::RECONCILIATION_MEMO)
+        .includes(:account, :sub_transactions).filter_map do |tx|
+        next if tx.sub_transactions.any?
+        Row.new(date: tx.date, amount: -tx.amount, category: UNCATEGORIZED, account: tx.account, transaction: tx)
+      end
     end
 
     def on_budget_transactions
