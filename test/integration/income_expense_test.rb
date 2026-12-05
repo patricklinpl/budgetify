@@ -91,4 +91,34 @@ class IncomeExpenseTest < ActionDispatch::IntegrationTest
       "Net Income",0.00,-283.21,-7.00,-96.74,-290.21
     CSV
   end
+
+  test "[engineering] the export follows the category and account filters, including the Uncategorized box" do
+    savings = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "checking", "balance" => 0 })
+    @writer.persist_new!(@writer.build("account_id" => savings.public_id, "date" => "2026-11-15", "amount" => -5_000, "category_id" => @groceries.public_id, "payee_name" => "Shop"))
+    filters = { filtered: "1", categories: [ @groceries.public_id ], accounts: [ @cash.public_id ], start: "2026-10", end: "2026-12" }
+    get users_budget_reflect_income_expense_export_path(@plan.public_id), params: filters
+    assert_response :success
+    assert_select "input[type=hidden][name='categories[]'][value=?]", @groceries.public_id
+    assert_select "input[type=hidden][name='accounts[]'][value=?]", @cash.public_id
+    assert_select "input[type=hidden][name=filtered][value=1]"
+
+    post users_budget_reflect_income_expense_export_path(@plan.public_id), params: filters
+    assert_response :success
+    assert_equal <<~CSV.chomp.gsub("\n", "\r\n"), response.body
+      "Category","Oct 2026","Nov 2026","Dec 2026","Average","Total"
+      "All Income Sources",0.00,50.00,0.00,16.67,50.00
+      "Employer",0.00,50.00,0.00,16.67,50.00
+      "Total Income",0.00,50.00,0.00,16.67,50.00
+      "Needs",0.00,-33.21,0.00,-11.07,-33.21
+      "Groceries",0.00,-33.21,0.00,-11.07,-33.21
+      "Total Expenses",0.00,-33.21,0.00,-11.07,-33.21
+      "Net Income",0.00,16.79,0.00,5.60,16.79
+    CSV
+
+    # The Uncategorized box carried as uncategorized=1 keeps the probe row.
+    post users_budget_reflect_income_expense_export_path(@plan.public_id), params: filters.merge(uncategorized: "1")
+    assert_response :success
+    assert_includes response.body.split("\r\n"), '"Uncategorized",0.00,0.00,-7.00,-2.33,-7.00'
+    assert_includes response.body.split("\r\n"), '"Net Income",0.00,16.79,-7.00,3.26,9.79'
+  end
 end
