@@ -131,13 +131,15 @@ class ReflectTrendsTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "[engineering] Reflect shows five tabs: only Age of Money is disabled; the current tab is marked" do
+  test "[engineering] Reflect shows five tabs, all linked; the current tab is marked" do
     page
     assert_select "nav[aria-label='Reflect reports'] a[aria-current='page']", text: "Spending Trends"
-    assert_select "nav[aria-label='Reflect reports'] a", count: 4
-    assert_select "nav[aria-label='Reflect reports'] span[aria-disabled=true]", count: 1
+    assert_select "nav[aria-label='Reflect reports'] a", count: 5
+    assert_select "nav[aria-label='Reflect reports'] span[aria-disabled=true]", count: 0
     get users_budget_reflect_net_worth_path(@plan.public_id)
     assert_select "nav[aria-label='Reflect reports'] a[aria-current='page']", text: "Net Worth"
+    get users_budget_reflect_age_of_money_path(@plan.public_id)
+    assert_select "nav[aria-label='Reflect reports'] a[aria-current='page']", text: "Age of Money"
     get users_budget_reflect_income_expense_path(@plan.public_id)
     assert_select "nav[aria-label='Reflect reports'] a[aria-current='page']", text: "Income v Expense"
     get users_budget_reflect_path(@plan.public_id)
