@@ -16,7 +16,7 @@ class RegisterStatusMarkersTest < ActionDispatch::IntegrationTest
     @account.transactions.create!(budget: @budget, date: Date.current, amount: -700, cleared: "uncleared", approved: false)
     list
     assert_response :success
-    assert_select "span.register-flag--red[aria-label='Check this']", 1
+    assert_select "svg.register-flag--red[aria-label='Check this']", 1
     assert_select "td.register-cleared span.register-cleared__icon--reconciled[aria-hidden=true]", 1
     assert_select "td.register-cleared span.register-cleared__icon--uncleared", 1
     assert_select "span.register-chip", text: "Unapproved", count: 1
