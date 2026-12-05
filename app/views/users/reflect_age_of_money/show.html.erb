@@ -1,0 +1,70 @@
+<% content_for :title, "Reflect: Age of Money" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @budget.name %></p>
+    <h1 class="app-shell-page-title">Reflect</h1>
+  </div></div></div>
+<% end %>
+
+<section class="budget-grid" aria-label="Age of Money">
+  <h2>Age of Money</h2>
+  <%= render "users/reflect/tabs", current: :age_of_money %>
+
+  <%# [reference] below the threshold: a centered card with the heading and
+      text. The exact unlock rule is [unverified]; see AgeOfMoney. %>
+  <% if @current.days.nil? %>
+    <div class="reflect-aom__empty">
+      <h3>Spend more money!</h3>
+      <p>Strange advice, we know. YNAB needs a minimum of 10 transactions to calculate your Age of Money.</p>
+    </div>
+  <% else %>
+    <%# [reference] one card: small label "Current", large value "<n> days". %>
+    <div class="reflect-aom__current">
+      <p class="reflect-aom__label">Current</p>
+      <p class="reflect-aom__days" id="aom-days"><span class="reflect-aom__number"><%= @current.days %></span> days</p>
+    </div>
+
+    <%# [reference] green filled area under a white line with white dots, X
+        labels month and year on two lines, Y labels "0 days" and "30 days"
+        with a dotted line at 30 days. Larger values [unverified]: the axis
+        grows in steps of 30 [engineering]. %>
+    <% width = 640 %><% height = 240 %><% left = 64 %><% bottom = 44 %><% top_pad = 12 %>
+    <% plot_h = height - bottom - top_pad %><% plot_w = width - left - 8 %>
+    <% max_days = @points.map { |p| p[:days] }.compact.max || 0 %>
+    <% top = [ 30, (max_days / 30.0).ceil * 30 ].max %>
+    <% y_for = ->(days) { top_pad + plot_h * (1 - days.to_f / top) } %>
+    <% slot = plot_w.to_f / @points.size %>
+    <% dotted = @points.select { |p| p[:days] } %>
+    <div class="reflect-chart">
+      <svg id="aom-chart" class="reflect-aom" viewBox="0 0 <%= width %> <%= height %>" role="img"
+           aria-label="Age of money chart: <%= dotted.map { |p| "#{p[:month].strftime('%b %Y')} #{p[:days]} days" }.join(', ') %>">
+        <% (0..top).step(30).each do |tick| %>
+          <% y = y_for.call(tick) %>
+          <text x="<%= left - 6 %>" y="<%= (y + 4).round(2) %>" text-anchor="end" class="reflect-columns__label"><%= tick %> days</text>
+          <% if tick == 30 %><line x1="<%= left %>" x2="<%= width - 8 %>" y1="<%= y.round(2) %>" y2="<%= y.round(2) %>" class="reflect-aom__guide"/><% end %>
+        <% end %>
+        <% if dotted.any? %>
+          <% pts = dotted.map { |p| [ (left + slot * @points.index(p) + slot / 2).round(2), y_for.call(p[:days]).round(2) ] } %>
+          <path class="reflect-aom__area" d="M <%= pts.first[0] %> <%= y_for.call(0).round(2) %> <%= pts.map { |x, y| "L #{x} #{y}" }.join(' ') %> L <%= pts.last[0] %> <%= y_for.call(0).round(2) %> Z"/>
+          <polyline class="reflect-aom__line" points="<%= pts.map { |x, y| "#{x},#{y}" }.join(' ') %>" fill="none"/>
+          <% dotted.each do |p| %>
+            <% i = @points.index(p) %>
+            <circle cx="<%= (left + slot * i + slot / 2).round(2) %>" cy="<%= y_for.call(p[:days]).round(2) %>" r="3.5" class="reflect-aom__dot">
+              <title><%= p[:month].strftime('%b %Y') %>: <%= p[:days] %> days</title>
+            </circle>
+          <% end %>
+        <% end %>
+        <% @points.each_with_index do |p, i| %>
+          <text x="<%= (left + slot * i + slot / 2).round(2) %>" y="<%= height - 24 %>" text-anchor="middle" class="reflect-columns__label"><tspan x="<%= (left + slot * i + slot / 2).round(2) %>"><%= p[:month].strftime("%b") %></tspan><tspan x="<%= (left + slot * i + slot / 2).round(2) %>" dy="1.1em"><%= p[:month].strftime("%Y") %></tspan></text>
+        <% end %>
+      </svg>
+    </div>
+  <% end %>
+
+  <%# [reference] the same card in the empty and populated states. %>
+  <div class="reflect-aom__about">
+    <h3>Understanding Age of Money</h3>
+    <p>Age of Money is how long, on average, money sits in your account(s) between earning and spending it.</p>
+    <p>Want to have more time to make decisions? Tired of shifting money around at the last minute? Use Age of Money to help you gauge the time between earning and spending.</p>
+  </div>
+</section>
