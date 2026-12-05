@@ -1,0 +1,108 @@
+<% content_for :title, "Reflect: Net Worth" %>
+<% fmt = @fmt %>
+<% money = ->(milliunits) { fmt.format_milliunits(milliunits) } %>
+<% cents = ->(value) { ReportQuery::Rounding.cents(value) * 10 } %>
+<%# [reference] negatives carry a real minus sign (Net Worth −$9,983.21), Debts
+    is shown negative, zero is $0.00. %>
+<% signed = ->(value) { cents.call(value).negative? ? "−#{money.call(cents.call(value).abs)}" : money.call(cents.call(value)) } %>
+<%# [reference] percents carry one decimal and percent is 0.0% when the starting
+    value is 0, even with a nonzero dollar change. %>
+<% pct = ->(value) { format("%.1f%%", value) } %>
+<% keep = request.query_parameters.slice("accounts", "filtered") %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @budget.name %></p>
+    <h1 class="app-shell-page-title">Reflect</h1>
+  </div></div></div>
+<% end %>
+
+<section class="budget-grid" aria-label="Net Worth">
+  <h2>Net Worth</h2>
+  <%= render "users/reflect/tabs", current: :net_worth %>
+
+  <%# [reference] the header has a primary "Share Your Progress" button and an
+      "Export" link at the top right. The share button was not clicked, so its
+      output is [unverified]; it renders disabled for now. %>
+  <div class="reflect-exportbar">
+    <button type="button" class="btn btn--primary" disabled title="Not available yet">Share Your Progress</button>
+    <%= link_to "Export", users_budget_reflect_net_worth_export_path(@budget.public_id, keep.merge("start" => @start_month.strftime("%Y-%m"), "end" => @end_month.strftime("%Y-%m"))) %>
+  </div>
+  <%= render "filter_bar", path_for: ->(params) { users_budget_reflect_net_worth_path(@budget.public_id, params) }, id_prefix: "net-worth" %>
+
+  <dl class="reflect-summary" aria-label="Summary">
+    <div><dt>Net Worth</dt><dd id="nw-total"><%= signed.call(@net_worth[@end_month]) %></dd></div>
+    <div><dt>Assets</dt><dd id="nw-assets"><%= signed.call(@assets) %></dd></div>
+    <div><dt>Debts</dt><dd id="nw-debts"><%= signed.call(@debts) %></dd></div>
+    <%# [reference] Change in Net Worth: a down arrow in red for a negative
+        change, grey with no arrow for zero change; positive is [unverified],
+        up arrow [engineering]. %>
+    <div><dt>Change in Net Worth</dt><dd id="nw-change" class="reflect-nw__change--<%= @change.negative? ? "down" : (@change.positive? ? "up" : "flat") %>">
+      <% if @change.negative? %><span aria-hidden="true">↓</span><% elsif @change.positive? %><span aria-hidden="true">↑</span><% end %>
+      <%= signed.call(@change) %> (<%= pct.call(@change_percent) %>)
+    </dd></div>
+  </dl>
+
+  <%# [reference] paired columns per month (red debts, blue assets), X labels
+      MM/YY for every month in range, a thin light line with dots at each
+      month's net worth, and a Y axis with a negative range. Tooltip behaviour
+      is [unverified]; values are exposed as <title> [engineering]. %>
+  <% width = 640 %><% height = 280 %><% left = 76 %><% bottom = 32 %><% top_pad = 12 %>
+  <% plot_h = height - bottom - top_pad %><% plot_w = width - left - 8 %>
+  <% span_dollars = @axis[:top] - @axis[:bottom] %>
+  <% y_for = ->(dollars) { top_pad + plot_h * (1 - (dollars - @axis[:bottom]).to_f / span_dollars) } %>
+  <% zero_y = y_for.call(0) %>
+  <% slot = plot_w.to_f / @columns.size %><% bar_w = [ slot * 0.28, 36 ].min %>
+  <div class="reflect-chart reflect-chart--columns">
+    <svg id="nw-chart" class="reflect-columns reflect-nw" viewBox="0 0 <%= width %> <%= height %>" role="img"
+         aria-label="Net worth chart: <%= @columns.map { |c| "#{c[:month].strftime('%m/%y')} #{signed.call(c[:net_worth])}" }.join(', ') %>">
+      <% @axis[:ticks].each do |tick| %>
+        <% y = y_for.call(tick) %>
+        <line x1="<%= left %>" x2="<%= width - 8 %>" y1="<%= y.round(2) %>" y2="<%= y.round(2) %>" class="reflect-columns__grid"/>
+        <text x="<%= left - 6 %>" y="<%= (y + 4).round(2) %>" text-anchor="end" class="reflect-columns__label"><%= signed.call(tick * 1000) %></text>
+      <% end %>
+      <% @columns.each_with_index do |column, i| %>
+        <% x_center = left + slot * i + slot / 2 %>
+        <% assets_y = y_for.call(column[:assets] / 1000.0) %>
+        <% debts_y = y_for.call(column[:debts] / 1000.0) %>
+        <rect x="<%= (x_center - bar_w - 2).round(2) %>" y="<%= assets_y.round(2) %>" width="<%= bar_w.round(2) %>" height="<%= (zero_y - assets_y).round(2) %>" class="reflect-nw__assets">
+          <title>Assets <%= column[:month].strftime('%b %Y') %>: <%= signed.call(column[:assets]) %></title>
+        </rect>
+        <rect x="<%= (x_center + 2).round(2) %>" y="<%= zero_y.round(2) %>" width="<%= bar_w.round(2) %>" height="<%= (debts_y - zero_y).round(2) %>" class="reflect-nw__debts">
+          <title>Debts <%= column[:month].strftime('%b %Y') %>: <%= signed.call(column[:debts]) %></title>
+        </rect>
+      <% end %>
+      <polyline class="reflect-nw__line" points="<%= @columns.each_with_index.map { |c, i| "#{(left + slot * i + slot / 2).round(2)},#{y_for.call(c[:net_worth] / 1000.0).round(2)}" }.join(' ') %>" fill="none"/>
+      <% @columns.each_with_index do |column, i| %>
+        <circle cx="<%= (left + slot * i + slot / 2).round(2) %>" cy="<%= y_for.call(column[:net_worth] / 1000.0).round(2) %>" r="3.5" class="reflect-nw__dot">
+          <title>Net Worth <%= column[:month].strftime('%b %Y') %>: <%= signed.call(column[:net_worth]) %></title>
+        </circle>
+        <text x="<%= (left + slot * i + slot / 2).round(2) %>" y="<%= height - 10 %>" text-anchor="middle" class="reflect-columns__label"><%= column[:month].strftime("%m/%y") %></text>
+      <% end %>
+    </svg>
+  </div>
+
+  <%# [reference] table of every month in range, newest first: Month, Net
+      Worth, Monthly Change with an info icon, then the footnote below. %>
+  <div class="data-table-wrap">
+    <table class="data-table" aria-label="Net worth by month">
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th class="data-table__money">Net Worth</th>
+          <th class="data-table__money">Monthly Change <span class="reflect-nw__info" title="This column highlights how much your net worth has changed month over month." aria-label="About Monthly Change">ⓘ</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @months.reverse.each do |month| %>
+          <% change, percent = @changes[month] %>
+          <tr class="data-table__row" data-month="<%= month.strftime('%Y-%m') %>">
+            <td data-label="Month"><%= month.strftime("%B %Y") %></td>
+            <td class="data-table__money" data-label="Net Worth"><%= signed.call(@net_worth[month]) %></td>
+            <td class="data-table__money" data-label="Monthly Change"><%= signed.call(change) %> (<%= pct.call(percent) %>)</td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <p class="reflect-footnote">This column highlights how much your net worth has changed month over month.</p>
+</section>
