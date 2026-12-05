@@ -44,6 +44,9 @@ Rails.application.routes.draw do
       resource :reflect_income_expense, only: :show, path: "reflect/income-expense", controller: "reflect_income_expense" do
         resource :export, only: %i[show create], controller: "reflect_income_expense_exports"
       end
+      resource :reflect_net_worth, only: :show, path: "reflect/net-worth", controller: "reflect_net_worth" do
+        resource :export, only: %i[show create], controller: "reflect_net_worth_exports"
+      end
       resource :export, only: %i[show create]
       resource :auto_assign, only: %i[show create], controller: "auto_assigns"
       resources :payees, only: %i[index update], param: :public_id
