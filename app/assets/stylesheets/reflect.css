@@ -83,3 +83,15 @@
 .reflect-nw__change--up { color: var(--color-status-positive); }
 .reflect-nw__change--flat { color: var(--color-text-muted); }
 .reflect-nw__info { cursor: help; color: var(--color-text-muted); font-size: 0.8em; }
+
+/* Age of Money (#312): green filled area under a white line with white dots,
+   dotted guide at 30 days [reference]. */
+.reflect-aom__empty, .reflect-aom__about, .reflect-aom__current { border: 1px solid var(--color-border); border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; background: var(--color-surface-raised); }
+.reflect-aom__empty { text-align: center; }
+.reflect-aom__label { color: var(--color-text-muted); font-size: 0.875rem; margin: 0; }
+.reflect-aom__days { margin: 0; }
+.reflect-aom__number { font-size: 2rem; font-weight: 700; }
+.reflect-aom__area { fill: var(--color-status-positive); opacity: 0.35; }
+.reflect-aom__line { stroke: #fff; stroke-width: 1.5; }
+.reflect-aom__dot { fill: #fff; stroke: var(--color-border-strong); stroke-width: 1; }
+.reflect-aom__guide { stroke: var(--color-border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
