@@ -34,7 +34,7 @@
   <% end %>
   <div class="register-page__controls">
   <%= form_with url: users_budget_account_transactions_path(@budget.public_id, @account.public_id), method: :get, class: "register-page__search", html: { role: "search" } do |form| %>
-    <%= form.label :q, "Search payee" %>
+    <%= form.label :q, "Search payee or flag" %>
     <%= form.search_field :q, value: @search, maxlength: 200, autocomplete: "off" %>
     <%= form.hidden_field :period, value: @period unless @period == "all" %>
     <%= form.hidden_field :reconciled, value: "1" if @show_reconciled %>
@@ -72,7 +72,7 @@
             <% sched_frequency = sched.frequency == "never" ? "scheduled" : "scheduled, #{Users::ScheduledTransactionsController::FREQUENCY_LABELS.fetch(sched.frequency)}" %>
             <tr class="data-table__row data-table__row--scheduled">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= sched.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
-              <td data-label="Flag" class="register-flag-cell"><% if sched.flag_color.present? %><span class="register-flag register-flag--<%= sched.flag_color %>" role="img" aria-label="<%= sched.flag_name.presence || "#{sched.flag_color.capitalize} flag" %>"></span><% end %></td>
+              <td data-label="Flag" class="register-flag-cell"><%= sched.flag_color.present? ? flag_icon(sched.flag_color, label: row_flag_label(@budget, sched)) : flag_icon(nil) %></td>
               <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
               <td data-label="Approval" class="register-approval"></td>
@@ -87,8 +87,8 @@
           <% @transactions.each do |transaction| %>
             <% amount = transaction.amount.to_i %>
             <tr class="data-table__row">
-              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
-              <td data-label="Flag" class="register-flag-cell"><% if transaction.flag_color.present? %><span class="register-flag register-flag--<%= transaction.flag_color %>" role="img" aria-label="<%= transaction.flag_name.presence || "#{transaction.flag_color.capitalize} flag" %>"></span><% end %></td>
+              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>" form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
+              <td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td>
               <td data-label="Date"><%= transaction.date.iso8601 %></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %></td>
@@ -120,6 +120,17 @@
         <% bulk_path = bulk_users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="memo" class="shell-button">Set Memo</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="clear" class="shell-button">Clear</button>
+        <% flag_path = bulk_path %>
+        <div class="register-flag-menu menu" data-controller="menu">
+          <button type="button" class="shell-button" aria-haspopup="menu" aria-expanded="false" title="Flag" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">Flag</button>
+          <ul class="menu__list register-flag-menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
+            <li role="none" data-selection-target="clearFlag" hidden><button type="submit" role="menuitem" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:none" class="menu__item"><%= flag_icon(nil) %><span class="register-flag-menu__name">Clear</span><kbd class="register-flag-menu__key">0</kbd></button></li>
+            <% Transaction::FLAG_COLORS.each_with_index do |color, i| %>
+              <li role="none"><button type="submit" role="menuitemradio" aria-checked="false" data-selection-target="flagItem" data-flag-color="<%= color %>" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:<%= color %>" class="menu__item"><%= flag_icon(color) %><span class="register-flag-menu__name"><%= @budget.flag_label(color) %></span><kbd class="register-flag-menu__key"><%= i + 1 %></kbd></button></li>
+            <% end %>
+            <li role="none"><button type="button" role="menuitem" class="menu__item register-flag-menu__edit" data-dialog-id="dlg-edit-flags" data-action="dialog#open menu#choose">Edit Flags</button></li>
+          </ul>
+        </div>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="duplicate" class="shell-button">Duplicate</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="delete" class="shell-button">Delete</button>
         <button type="button" class="shell-button" data-dialog-id="dlg-export-selected" data-action="dialog#open">Export <span data-selection-target="exportLabel">0 Transactions</span></button>
@@ -131,6 +142,24 @@
           <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
           <button type="submit" class="btn btn--primary" form="register-selection-form">Export</button>
         </div>
+      </dialog>
+      <dialog id="dlg-edit-flags" class="dialog" aria-labelledby="dlg-edit-flags-t" data-dialog-name="Edit Flags" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+        <%= form_with url: users_budget_account_flag_names_path(@budget.public_id, @account.public_id), method: :patch, id: "edit-flags-form" do |form| %>
+          <div class="dialog__header"><h2 class="dialog__title" id="dlg-edit-flags-t">Edit Flags</h2></div>
+          <div class="dialog__body register-flag-edit">
+            <% Transaction::FLAG_COLORS.each do |color| %>
+              <div class="register-flag-edit__row">
+                <%= flag_icon(color) %>
+                <label class="data-table__sr" for="flag-name-<%= color %>"><%= color.capitalize %> flag name</label>
+                <input type="text" id="flag-name-<%= color %>" name="flag_names[<%= color %>]" value="<%= @budget.custom_flag_name(color) %>" placeholder="<%= color.capitalize %>" maxlength="<%= Budget::FLAG_NAME_LIMIT %>" autocomplete="off">
+              </div>
+            <% end %>
+          </div>
+          <div class="dialog__footer">
+            <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+            <button type="submit" class="btn btn--primary">Done</button>
+          </div>
+        <% end %>
       </dialog>
     </div>
   <% end %>

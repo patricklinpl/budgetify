@@ -23,6 +23,32 @@ class Budget < ApplicationRecord
 
   scope :not_deleted, -> { where(deleted: false) }
 
+  # #65 FLAG-01 [reference]: six flags whose names default to the color names; an
+  # empty name restores the default. [engineering] A name is at most
+  # FLAG_NAME_LIMIT characters (the reference limit was not observed) and
+  # duplicates are allowed (not observed).
+  FLAG_NAME_LIMIT = 50
+  validate :flag_names_are_valid
+
+  # The plan's custom name for a flag color, or nil when it uses the default.
+  def custom_flag_name(color)
+    flag_names.to_h[color.to_s].presence
+  end
+
+  # What the menu, the row and search show for a flag color.
+  def flag_label(color)
+    custom_flag_name(color) || color.to_s.capitalize
+  end
+
+  # Replaces the custom names from a color => text map. Blank restores the default.
+  def assign_flag_names(raw)
+    raw = raw.to_h.stringify_keys
+    self.flag_names = Transaction::FLAG_COLORS.each_with_object({}) do |color, names|
+      text = raw.key?(color) ? raw[color].to_s.squish : flag_names.to_h[color].to_s
+      names[color] = text if text.present?
+    end
+  end
+
   before_validation :assign_public_id, on: :create
   before_save :assign_knowledge
   after_create :create_internal_category_group
@@ -82,5 +108,10 @@ class Budget < ApplicationRecord
     def create_internal_category_group
       group = category_groups.create!(name: INTERNAL_GROUP_NAME, internal: true, hidden: true)
       group.categories.create!(budget: self, name: INFLOW_CATEGORY_NAME, internal: true, hidden: true)
+    end
+
+    def flag_names_are_valid
+      long = flag_names.to_h.select { |_color, name| name.to_s.size > FLAG_NAME_LIMIT }.keys
+      errors.add(:base, "A flag name can be at most #{FLAG_NAME_LIMIT} characters.") if long.any?
     end
 end

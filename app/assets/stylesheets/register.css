@@ -52,9 +52,10 @@
 .register-page .shell-balance-summary { margin: 0.5rem 0 0.25rem; }
 
 /* Register status columns: flag dot, cleared marker. Text stays beside the marker so meaning never depends on colour. */
-.register-flag { display: inline-block; flex: 0 0 0.75rem; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--color-text-secondary); }
-.register-flag--red { background: #d9363e; } .register-flag--orange { background: #e8833a; } .register-flag--yellow { background: #f6c91d; }
-.register-flag--green { background: #3a9d5d; } .register-flag--blue { background: #3b7dd8; } .register-flag--purple { background: #8a5cd0; }
+.register-flag { display: inline-block; flex: 0 0 1rem; width: 1rem; height: 1rem; vertical-align: middle; color: var(--color-text-secondary); }
+.register-flag--none { color: var(--color-text-secondary); opacity: 0.6; }
+.register-flag--red { color: #d9363e; } .register-flag--orange { color: #e8833a; } .register-flag--yellow { color: #f6c91d; }
+.register-flag--green { color: #3a9d5d; } .register-flag--blue { color: #3b7dd8; } .register-flag--purple { color: #8a5cd0; }
 .register-flag-cell { width: 1.5rem; }
 .register-flag-cell:empty { padding: 0; }
 /* Cleared marker, as observed in the reference register: uncleared is a grey outlined circle with C, cleared is a filled green circle with C, reconciled is a green lock. The marker is an empty decorative span, so the cell text stays the status word and the stacked-row label pseudo-element is untouched. */
@@ -188,3 +189,14 @@
 .register-selection-bar[hidden] { display: none; }
 .register-selection-bar { flex-wrap: wrap; }
 .register-selection-bar__memo { min-width: 10rem; }
+/* #65 Flag menu: opens upward from the bottom bar. Six flags with a number badge, Clear on top when a selected row is flagged. */
+/* The register scrolls its rows by stacking them under 1200px, so the wrap no longer clips: the Flag menu opens above the bottom bar and must not be cut off. */
+.register-page .data-table-wrap { overflow: visible; }
+.register-flag-menu__list { top: auto; bottom: 100%; margin: 0 0 2px; }
+.register-flag-menu .menu__item { align-items: center; }
+.register-flag-menu__name { flex: 1; }
+.register-flag-menu__key { font: inherit; font-size: 0.8em; padding: 0 0.4rem; border: 1px solid var(--color-border-strong); border-radius: 999px; }
+.register-flag-menu__edit { border-top: 1px solid var(--color-border); color: var(--color-accent, inherit); }
+.register-flag-edit { display: grid; gap: 0.5rem; }
+.register-flag-edit__row { display: flex; align-items: center; gap: 0.5rem; }
+.register-flag-edit__row input { flex: 1; }

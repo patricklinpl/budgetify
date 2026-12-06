@@ -80,11 +80,16 @@ module Users
     # Each row is its own Undo step (the history keeps 50), which is why the limit
     # is small.
     BULK_LIMIT = 25
-    BULK_OPERATIONS = %w[memo clear duplicate delete].freeze
+    # #65 FLAG-01: "flag:<color>" sets a flag on every selected row and "flag:none" is
+    # the menu's Clear [reference]. A flag changes no amount, date or category, so it
+    # is allowed on a reconciled row like Memo; transfer, loan and adjustment rows
+    # stay refused for now [unverified: the reference flagged a transfer row].
+    FLAG_OPERATIONS = (Transaction::FLAG_COLORS + [ "none" ]).map { |c| "flag:#{c}" }.freeze
+    BULK_OPERATIONS = (%w[memo clear duplicate delete] + FLAG_OPERATIONS).freeze
 
     def bulk
       operation = params[:operation].to_s
-      return bulk_refuse("Choose Memo, Clear, Duplicate or Delete.") unless BULK_OPERATIONS.include?(operation)
+      return bulk_refuse("Choose Memo, Clear, Flag, Duplicate or Delete.") unless BULK_OPERATIONS.include?(operation)
 
       ids = Array(params[:transaction_ids]).map(&:to_s).reject(&:blank?)
       return bulk_refuse("Select at least one transaction.") if ids.empty?
@@ -107,7 +112,7 @@ module Users
         return bulk_refuse("#{e.message} Nothing was changed.")
       end
       announce_undo_notice
-      verb = { "memo" => "updated", "clear" => "cleared", "duplicate" => "duplicated", "delete" => "deleted" }.fetch(operation)
+      verb = { "memo" => "updated", "clear" => "cleared", "duplicate" => "duplicated", "delete" => "deleted" }.fetch(operation) { operation == "flag:none" ? "unflagged" : "flagged" }
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "#{rows.size} #{"transaction".pluralize(rows.size)} #{verb}."
     end
 
@@ -126,7 +131,12 @@ module Users
       scope = scope.where(date: range) if range
       if @search.present?
         pattern = "%#{ActiveRecord::Base.sanitize_sql_like(@search.downcase)}%"
-        scope = scope.where(payee_id: @budget.payees.where("lower(payees.name) LIKE ? ESCAPE '\\'", pattern).select(:id))
+        payees = @budget.payees.where("lower(payees.name) LIKE ? ESCAPE '\\'", pattern).select(:id)
+        # #65 FLAG-01 [reference]: the search also matched a flagged row by its flag name
+        # and by its color name, and a non-matching color hid it.
+        flagged = Transaction::FLAG_COLORS.select { |c| c.include?(@search.downcase) || @budget.flag_label(c).downcase.include?(@search.downcase) }
+        table = Transaction.arel_table
+        scope = scope.where(table[:payee_id].in(payees.arel).or(table[:flag_color].in(flagged)).or(table[:flag_name].lower.matches(pattern, "\\")))
       end
       @hidden_by_filters = before - scope.count
       @filtered = @search.present? || range.present?
@@ -251,6 +261,9 @@ module Users
           writer.persist_new!(writer.build(attrs))
         when "delete"
           writer.destroy!(row)
+        when /\Aflag:(\w+)\z/
+          color = $1 == "none" ? nil : $1
+          writer.update!(row, bulk_attributes(row).except("flag_color", "flag_name").merge("flag_color" => color), rebuild_subs: false)
         end
       end
 

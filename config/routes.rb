@@ -86,6 +86,8 @@ Rails.application.routes.draw do
         # #66 LOAN-08 (#298): the Update Balance multi-step wizard.
         resource :balance_update, only: %i[show create], controller: "balance_updates"
         resource :reconciliation, only: %i[show create]
+        # #65 FLAG-01: Edit Flags (the six plan flag names), posted from the register.
+        resource :flag_names, only: :update, path: "flag-names", controller: "flag_names"
         resource :import_preview, only: :create, path: "import/preview"
         resource :import_confirm, only: :create, path: "import/confirm"
         resources :transactions, only: %i[index new create edit update destroy], param: :public_id do
