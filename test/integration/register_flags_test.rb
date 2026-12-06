@@ -161,4 +161,32 @@ class RegisterFlagsTest < ActionDispatch::IntegrationTest
     register(q: "review")
     assert_select "td[data-label=Payee]", text: "Corner Shop", count: 1
   end
+
+  test "[engineering] a flag_names value that is a string, an array or nested is refused cleanly, not a 500" do
+    edit_flags("red" => "Keep")
+    [ "oops", [ "a", "b" ], { "red" => [ "x" ] }, { "red" => { "deep" => "x" } } ].each do |bad|
+      patch users_budget_account_flag_names_path(@plan.public_id, @account.public_id), params: { flag_names: bad }
+      assert_redirected_to users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+      assert_match(/not in the expected form.*Nothing was changed/, flash[:alert])
+      assert_equal({ "red" => "Keep" }, @plan.reload.flag_names)
+    end
+    patch users_budget_account_flag_names_path(@plan.public_id, @account.public_id)
+    assert_equal "Flag names saved.", flash[:notice]
+    assert_equal({ "red" => "Keep" }, @plan.reload.flag_names)
+  end
+
+  test "[engineering] a row's flag label is the plan's custom name, then the API flag_name, then the color name" do
+    @a.update!(flag_color: "red", flag_name: "API name")
+    @b.update!(flag_color: "red")
+    @c.update!(flag_color: "blue", flag_name: "Blue API")
+    register
+    assert_select "svg.register-flag--red[aria-label='API name']", 1
+    assert_select "svg.register-flag--red[aria-label=Red]", 1
+    assert_select "svg.register-flag--blue[aria-label='Blue API']", 1
+    edit_flags("red" => "Plan name")
+    register
+    assert_select "svg.register-flag--red[aria-label='Plan name']", 2
+    assert_select "svg.register-flag--red[aria-label='API name']", 0
+    assert_select "svg.register-flag--blue[aria-label='Blue API']", 1
+  end
 end
