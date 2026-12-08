@@ -76,7 +76,12 @@ module FailureReport
     return [] unless enabled? && ENV["DIAG_CHROME_LOG"] == "1"
 
     FileUtils.mkdir_p(dir)
-    [ "--enable-logging", "--log-level=0", "--log-file=#{File.join(dir, 'chrome.log')}" ]
+    args = [ "--enable-logging", "--log-level=0", "--log-file=#{File.join(dir, 'chrome.log')}" ]
+    # Diagnostic branches only (#306): verbose Chrome input-routing and
+    # navigation logging, to see where a dropped input stops inside the browser.
+    vmodule = ENV["DIAG_CHROME_VMODULE"].to_s
+    args += [ "--v=0", "--vmodule=#{vmodule}" ] unless vmodule.empty?
+    args
   end
 
   # Printable ASCII only, bounded.
