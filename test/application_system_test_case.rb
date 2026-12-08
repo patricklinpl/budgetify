@@ -17,6 +17,11 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   driven_by :selenium, using: :headless_chrome, screen_size: DESKTOP_WINDOW,
             options: ChromedriverTimeline.driver_options do |driver_option|
     FailureReport.chrome_args.each { |arg| driver_option.add_argument(arg) }
+    # Diagnostic branches only: point Selenium at a downloaded Chrome build
+    # (for example a pinned Chrome for Testing version) via DIAG_CHROME_BINARY.
+    # Empty on main CI, where the runner image's Chrome is used.
+    diag_binary = ENV["DIAG_CHROME_BINARY"].to_s
+    driver_option.binary = diag_binary unless diag_binary.empty?
   end
 
   if ChromedriverTimeline.enabled?
@@ -299,6 +304,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     report_input_capture
     report_failure
     report_pass_control
+    report_pass_registry
   ensure
     super
   end
@@ -370,6 +376,31 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     warn "INPUT_OK test=#{self.class}##{name} pos=#{@test_position} doc=#{data['docId'].to_s[0, 8]} installed=#{data['installed']} keydown=#{data['keydown']} input=#{data['input']} click=#{data['click']} entries=#{data['entries']}"
   rescue StandardError => e
     warn "INPUT_OK unavailable: #{e.class}"
+  end
+
+  # Passing tests, only with DIAG_PASS_REGISTRY=1: the green baseline for
+  # FAILURE_PAGE (focus, active element, keydown count, CDP targets and window
+  # bounds) on every passing test, so a lost-input failure can be compared with
+  # the green shape of the same run. One read after the test body, nothing else.
+  def report_pass_registry
+    return unless FailureReport.pass_registry? && failures.empty?
+
+    capture = begin
+      JSON.parse(Timeout.timeout(5) { page.evaluate_script(INPUT_CAPTURE_READ_JS) })
+    rescue StandardError => e
+      { unavailable: e.class.name }
+    end
+    browser = begin
+      page.driver.browser
+    rescue StandardError
+      nil
+    end
+    return warn "PASS_PAGE unavailable: no browser" unless browser
+
+    state = FailureReport.browser_state(browser)
+    warn FailureReport.pass_line("#{self.class}##{name}", capture, state)
+  rescue StandardError => e
+    warn "PASS_PAGE unavailable: #{e.class}"
   end
 
   # Failed tests only. Prints the sanitized skeleton of the driver log written
