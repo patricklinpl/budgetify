@@ -35,6 +35,7 @@ jobs:
       DIAG_PASS_CONTROL: "1"
       DIAG_INPUT_STATE: "1"
       DIAG_PASS_REGISTRY: "1"
+      DIAG_PROCESS_CAPTURE: "1"
       DIAG_CHROME_VMODULE: "render_widget_host_impl=2,input_router_impl=2,render_frame_host_impl=1,navigation_request=1,render_process_host_impl=1,input_event_router=2"
     steps:
       - name: Install packages
