@@ -1,0 +1,83 @@
+name: Diag input routing
+
+# Throwaway diagnostic workflow for #306 (the lost-input family). It lives only
+# on the diag-input-routing branch, runs only on pushes to it and never merges
+# to main. Two arms run the same suite: the runner's stock Chrome and a pinned
+# Chrome for Testing 157 build (DIAG_CHROME_BINARY), so the lost-input rate can
+# be compared across Chrome versions on identical code and runner images.
+on:
+  push:
+    branches: [ diag-input-routing ]
+
+# One group per push: a new push never cancels a running harvest.
+concurrency:
+  group: diag-input-routing-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  system-test:
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chrome: [ stock, cft157 ]
+        leg: [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+    env:
+      RAILS_ENV: test
+      # Same diagnostic switches as CI's system-test job, plus DIAG_PASS_REGISTRY,
+      # the green baseline for FAILURE_PAGE (see test/test_helpers/failure_report.rb).
+      PARALLEL_WORKERS: "1"
+      DIAG_ARTIFACT_DIR: ${{ github.workspace }}/tmp/diagnostics
+      CHROMEDRIVER_TIMELINE_DIR: ${{ github.workspace }}/tmp/diagnostics/chromedriver
+      CHROMEDRIVER_LOG_KEEP: "1"
+      DIAG_CHROME_LOG: "1"
+      DIAG_PASS_CONTROL: "1"
+      DIAG_INPUT_STATE: "1"
+      DIAG_PASS_REGISTRY: "1"
+    steps:
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips unzip
+
+      - name: Install pinned Chrome 157 (Chrome for Testing)
+        if: matrix.chrome == 'cft157'
+        run: |
+          curl -sSLo /tmp/chrome157.zip https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chrome-linux64.zip
+          unzip -q /tmp/chrome157.zip -d "$RUNNER_TEMP"
+          echo "DIAG_CHROME_BINARY=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: Record browser versions
+        # Evidence only: which Chrome the leg actually ran. Never fails the job.
+        run: |
+          google-chrome --version || echo "no system chrome on PATH"
+          echo "chrome leg: ${{ matrix.chrome }} leg ${{ matrix.leg }}"
+          echo "$ImageOS $ImageVersion"
+        continue-on-error: true
+
+      - name: Run System Tests
+        run: |
+          trap 'exit 143' TERM
+          trap 'exit 130' INT
+          # Same passive host telemetry as CI's system-test job.
+          bash script/host_sampler.sh "${{ github.workspace }}/tmp/diagnostics/hostload"
+          trap 'kill $(cat "${{ github.workspace }}/tmp/diagnostics/hostload.pids" 2>/dev/null) 2>/dev/null || true' EXIT
+          bin/rails db:test:prepare && bin/rails test:system -v
+
+      - name: Keep diagnostics and screenshots from a failed system test run
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: diag-input-routing-${{ matrix.chrome }}-${{ matrix.leg }}-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/tmp/diagnostics
+            ${{ github.workspace }}/tmp/screenshots
+          retention-days: 30
+          if-no-files-found: ignore
