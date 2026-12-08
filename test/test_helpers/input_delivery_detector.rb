@@ -120,6 +120,7 @@ module InputDeliveryDetector
 
       DiagCapture.snapshot(browser, "at_drop", warner) # diagnostic branches only, DIAG_PROCESS_CAPTURE=1
       recovery_probes(browser, before, clock: clock, sleeper: sleeper, warner: warner)
+      DiagCapture.alt_injection(browser, before, warner) # diagnostic probe 1 (#306), never retries the test's input
       DiagCapture.snapshot(browser, "after_probes", warner)
 
       line = "INPUT_CHECK outcome=lost #{row.map { |k, v| "#{k}=#{v.inspect}" }.join(' ')} doc=#{before['docId']}"
@@ -239,6 +240,41 @@ module DiagCapture
       warner.call("DIAG_CAPTURE #{tag} end utc=#{`date -u +%T.%N`.strip}")
     rescue StandardError => e
       warner.call("DIAG_CAPTURE #{tag} error=#{e.class}")
+    end
+
+    LEN_JS = "return window.__inputLog ? window.__inputLog.length : -1;".freeze
+
+    # Diagnostic probe 1 (#306, diag branch only): on the SAME deaf document,
+    # try other input paths and log which, if any, the page hears. Runs after
+    # the recovery probes, before the lost verdict raises; nothing is retried.
+    def alt_injection(browser, before, warner)
+      return unless enabled?
+
+      steps = {
+        "selenium_shift" => -> { browser.action.key_down(:shift).key_up(:shift).perform },
+        "cdp_mouse" => lambda {
+          %w[mouseMoved mousePressed mouseReleased].each do |type|
+            browser.execute_cdp("Input.dispatchMouseEvent", type: type, x: 40, y: 40, button: "left", clickCount: 1)
+          end
+        },
+        "bring_to_front" => -> { browser.execute_cdp("Page.bringToFront") },
+        "focus_emulation" => -> { browser.execute_cdp("Emulation.setFocusEmulationEnabled", enabled: true) }
+      }
+      steps.each do |name, action|
+        len0 = browser.execute_script(LEN_JS).to_i
+        acted = begin
+          Timeout.timeout(CDP_BUDGET) { action.call }
+          "ok"
+        rescue StandardError, Timeout::Error => e
+          "error=#{e.class}"
+        end
+        sleep 0.4
+        grew = browser.execute_script(LEN_JS).to_i - len0
+        heard = InputReadinessGate.probe_once(browser, timeout: 0.6)
+        warner.call("ALT_INJECT step=#{name} action=#{acted} log_grew=#{grew} cdp_shift_heard=#{heard} doc=#{before['docId']}")
+      end
+    rescue StandardError => e
+      warner.call("ALT_INJECT error=#{e.class}")
     end
 
     def processes(tag, warner)
