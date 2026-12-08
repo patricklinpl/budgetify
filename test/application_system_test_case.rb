@@ -36,10 +36,37 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     if (b = InputReadinessGate.armed_browser)
       InputReadinessGate.observe_settle(b, where: "pre-visit")
     end
+    wait_settled("pre-visit")
     super
     if (b = InputReadinessGate.armed_browser)
       InputReadinessGate.observe_settle(b, where: "post-visit")
     end
+    wait_settled("post-visit")
+  end
+
+  # Diagnostic probe 2 (#306, diag branch only, DIAG_PROBE_SETTLE=1 on half the
+  # legs): before and after a visit, wait (max 10s) until the current document
+  # reports readyState complete plus turbo:load/pageshow, so two navigations
+  # cannot overlap. A probe, not a fix: logged, never raises.
+  def wait_settled(where)
+    return unless ENV["DIAG_PROBE_SETTLE"] == "1"
+
+    b = InputReadinessGate.armed_browser
+    return unless b
+
+    t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    verdict = nil
+    loop do
+      verdict = b.execute_script(InputReadinessGate::SETTLED_JS).to_s
+      break if verdict.start_with?("settled:") || verdict == "boot"
+      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0 > 10
+
+      sleep 0.05
+    end
+    ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000).round
+    warn "SETTLE_WAIT where=#{where} waited_ms=#{ms} state=#{verdict.to_s.split(':').first}"
+  rescue StandardError => e
+    warn "SETTLE_WAIT where=#{where} error=#{e.class}"
   end
 
   def before_setup
