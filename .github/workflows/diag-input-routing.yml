@@ -45,6 +45,14 @@ jobs:
           curl -sSLo /tmp/chrome157.zip https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chrome-linux64.zip
           unzip -q /tmp/chrome157.zip -d "$RUNNER_TEMP"
           echo "DIAG_CHROME_BINARY=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          # Ubuntu 24+/26 runners restrict unprivileged user namespaces, which
+          # stops a downloaded Chrome from starting its sandbox. Lift the
+          # restriction (runner-level, this arm only) instead of --no-sandbox so
+          # both arms keep the same sandboxed renderer.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          # Pre-flight: launch the binary headless once and print what it says.
+          "$RUNNER_TEMP/chrome-linux64/chrome" --version || true
+          "$RUNNER_TEMP/chrome-linux64/chrome" --headless=new --disable-gpu --dump-dom about:blank 2>&1 | head -20 || true
 
       - name: Checkout code
         uses: actions/checkout@v7
