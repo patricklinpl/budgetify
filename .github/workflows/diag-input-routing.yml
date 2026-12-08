@@ -35,6 +35,7 @@ jobs:
       DIAG_PASS_CONTROL: "1"
       DIAG_INPUT_STATE: "1"
       DIAG_PASS_REGISTRY: "1"
+      DIAG_CHROME_VMODULE: "render_widget_host_impl=2,input_router_impl=2,render_frame_host_impl=1,navigation_request=1,render_process_host_impl=1,input_event_router=2"
     steps:
       - name: Install packages
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips unzip
@@ -84,6 +85,24 @@ jobs:
           bash script/host_sampler.sh "${{ github.workspace }}/tmp/diagnostics/hostload"
           trap 'kill $(cat "${{ github.workspace }}/tmp/diagnostics/hostload.pids" 2>/dev/null) 2>/dev/null || true' EXIT
           bin/rails db:test:prepare && bin/rails test:system -v
+
+      - name: Print host load and Chrome input log around the failure
+        # Evidence only (#306): prints into the job log so it can be read
+        # without downloading the artifact. Never fails the job.
+        if: failure()
+        continue-on-error: true
+        run: |
+          d="${{ github.workspace }}/tmp/diagnostics"
+          echo "HOSTINFO nproc=$(nproc) $(uname -r) $(cat /proc/pressure/cpu 2>/dev/null | tr '\n' ' ')"
+          echo "HOSTINFO loadavg_max=$(grep -o 'loadavg=\[[0-9.]*' "$d/hostload.load" | cut -d[ -f2 | sort -n | tail -1)"
+          grep -c HOT "$d/hostload.load" | sed 's/^/HOSTINFO hot_samples=/'
+          awk 'NR>2 {st+=$16; wa+=$15; n++} END {if (n) printf "HOSTINFO vmstat_avg_wa=%.1f avg_st=%.1f samples=%d\n", wa/n, st/n, n}' "$d/hostload.vmstat"
+          ls -la "$d" | head -20
+          if [ -f "$d/chrome.log" ]; then
+            echo "CHROMELOG lines=$(wc -l < "$d/chrome.log")"
+            grep -n -i 'render_widget_host\|input_router\|input_event_router\|InputRouter\|focus\|navigation_request\|process_exited\|ReadyToCommit\|swap' "$d/chrome.log" | tail -80 | cut -c1-260 | sed 's/^/CHROMELOG /'
+          fi
+          if [ -f "$d/input_delivery.jsonl" ]; then tail -12 "$d/input_delivery.jsonl" | sed 's/^/DELIVERY /'; fi
 
       - name: Keep diagnostics and screenshots from a failed system test run
         uses: actions/upload-artifact@v7
