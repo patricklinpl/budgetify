@@ -36,6 +36,8 @@ jobs:
       DIAG_INPUT_STATE: "1"
       DIAG_PASS_REGISTRY: "1"
       DIAG_PROCESS_CAPTURE: "1"
+      # Probe 2 (#306): odd legs wait for the document to settle around visits, even legs are the control.
+      DIAG_PROBE_SETTLE: ${{ contains(fromJSON('[1,3,5,7]'), matrix.leg) && '1' || '0' }}
       DIAG_CHROME_VMODULE: "render_widget_host_impl=2,input_router_impl=2,render_frame_host_impl=1,navigation_request=1,render_process_host_impl=1,input_event_router=2"
     steps:
       - name: Install packages
