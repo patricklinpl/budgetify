@@ -235,8 +235,11 @@ module ChromedriverTimeline
 
     # Selenium service for Capybara's driver. One Service object is created in
     # the parent; every forked test worker points it at its own file (after_fork).
+    # The fresh-browser trial (#306) starts one chromedriver per test over the
+    # same Service object; --append-log keeps each one from rewriting the
+    # worker's file, so a test's byte-offset mark still reads its own records.
     def service
-      @service ||= Selenium::WebDriver::Service.chrome(args: [ "--verbose", "--log-path=#{log_path}" ])
+      @service ||= Selenium::WebDriver::Service.chrome(args: [ "--verbose", "--append-log", "--log-path=#{log_path}" ])
     end
 
     def driver_options
