@@ -45,6 +45,12 @@ jobs:
           curl -sSLo /tmp/chrome157.zip https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chrome-linux64.zip
           unzip -q /tmp/chrome157.zip -d "$RUNNER_TEMP"
           echo "DIAG_CHROME_BINARY=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          # The runner's chromedriver is 158 and refuses a 157 browser; use the
+          # matching 157 driver for this arm (first on PATH).
+          curl -sSLo /tmp/chromedriver157.zip https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chromedriver-linux64.zip
+          unzip -q /tmp/chromedriver157.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/chromedriver-linux64" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/chromedriver-linux64/chromedriver" --version
           # Ubuntu 24+/26 runners restrict unprivileged user namespaces, which
           # stops a downloaded Chrome from starting its sandbox. Lift the
           # restriction (runner-level, this arm only) instead of --no-sandbox so
