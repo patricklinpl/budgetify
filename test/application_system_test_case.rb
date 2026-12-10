@@ -78,12 +78,11 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # test in sessions_controller_test still exercises it.
   setup { Rails.cache.clear }
 
+  # The browser window survives between tests. A test that resizes it to phone
+  # width (390px) left the next test at that width, where the desktop layout
+  # assertions (.app-shell-plan-name and others) fail depending on test order.
   # Every test starts at the configured desktop size; phone tests resize inside
-  # the test as before. Defensive under the fresh-browser trial (#306), where
-  # each test's browser already starts at the configured size: before the trial
-  # the window survived between tests, and a phone-width test (390px) leaked
-  # its size into the next test, failing the desktop layout assertions
-  # (.app-shell-plan-name and others) depending on test order.
+  # the test as before.
   setup do
     window = page.driver.browser.manage.window
     before = window.size
@@ -92,12 +91,11 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     (@window_trace ||= []) << { before: [ before.width, before.height ], after: [ after.width, after.height ] }
   end
 
-  # One CDP registration per browser session. Under the fresh-browser trial
-  # (#306) each test boots its own browser, so a registration lives for exactly
-  # one test and dies with that browser; the script id is kept only to tell a
-  # re-registration (new browser object) from the one already made. Setup never
-  # raises: a failed registration is warned once and install_input_log falls
-  # back to a per-document install.
+  # One CDP registration per browser session (Capybara reuses a single browser
+  # for the whole process; reset! only navigates to about:blank). The script id
+  # is kept so the registration is removed at exit and re-made only when the
+  # browser object changes. Setup never raises: a failed registration is
+  # warned once and install_input_log falls back to a per-document install.
   class << self
     attr_accessor :input_capture
   end
@@ -157,6 +155,17 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     if ApplicationSystemTestCase.page_activation_failures.positive?
       begin
         warn "PAGE_ACTIVATION tally method_calls=#{ApplicationSystemTestCase.page_activation_calls} failures=#{ApplicationSystemTestCase.page_activation_failures}"
+      rescue StandardError
+        nil
+      end
+    end
+  end
+
+  Minitest.after_run do
+    reg = ApplicationSystemTestCase.input_capture
+    if reg && reg[:script_id]
+      begin
+        reg[:browser].execute_cdp("Page.removeScriptToEvaluateOnNewDocument", identifier: reg[:script_id])
       rescue StandardError
         nil
       end
@@ -290,32 +299,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     report_input_capture
     report_failure
     report_pass_control
-  ensure
-    super
-  end
-
-  # Trial for the lost-input flake (#306), not a proven fix: quit the browser
-  # after every test so the next test boots a fresh browser session instead of
-  # reusing the one session for the whole process. The failures so far started
-  # a few seconds into a session, so isolation may not prevent them; this is a
-  # reversible experiment with a stop rule: revert when input-drop failures
-  # still occur within the 10 CI runs after the merge. Cost: about +100s per
-  # CI run. Rails calls Capybara.reset_sessions! in its own after_teardown
-  # (through super); with the browser quit first, that reset is a no-op and
-  # the fresh profile of the next browser makes it unnecessary. The gate's
-  # per-browser state is dropped first so the next test arms its own browser.
-  # Capybara's driver also memoizes its persistent http client (pointing at
-  # the first browser's chromedriver port) in its options; the client is
-  # dropped with the browser so the next browser build gets a client for its
-  # own chromedriver. A test that replaces page with a stub owns its stub and
-  # has no browser to quit.
-  def after_teardown
-    InputReadinessGate.disarm
-    driver = page.driver if page.respond_to?(:driver)
-    if driver
-      driver.quit
-      driver.options.delete(:http_client)
-    end
+    report_pass_registry
   ensure
     super
   end
@@ -387,6 +371,31 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     warn "INPUT_OK test=#{self.class}##{name} pos=#{@test_position} doc=#{data['docId'].to_s[0, 8]} installed=#{data['installed']} keydown=#{data['keydown']} input=#{data['input']} click=#{data['click']} entries=#{data['entries']}"
   rescue StandardError => e
     warn "INPUT_OK unavailable: #{e.class}"
+  end
+
+  # Passing tests: the green baseline for
+  # FAILURE_PAGE (focus, active element, keydown count, CDP targets and window
+  # bounds) on every passing test, so a lost-input failure can be compared with
+  # the green shape of the same run. One read after the test body, nothing else.
+  def report_pass_registry
+    return unless FailureReport.pass_registry? && failures.empty?
+
+    capture = begin
+      JSON.parse(Timeout.timeout(5) { page.evaluate_script(INPUT_CAPTURE_READ_JS) })
+    rescue StandardError => e
+      { unavailable: e.class.name }
+    end
+    browser = begin
+      page.driver.browser
+    rescue StandardError
+      nil
+    end
+    return warn "PASS_PAGE unavailable: no browser" unless browser
+
+    state = FailureReport.browser_state(browser)
+    warn FailureReport.pass_line("#{self.class}##{name}", capture, state)
+  rescue StandardError => e
+    warn "PASS_PAGE unavailable: #{e.class}"
   end
 
   # Failed tests only. Prints the sanitized skeleton of the driver log written
