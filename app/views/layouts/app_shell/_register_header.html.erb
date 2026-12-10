@@ -30,7 +30,7 @@
     <%= form_with url: users_budget_account_import_preview_path(@budget.public_id, account.public_id), method: :post, multipart: true, class: "plan-settings__form", data: { turbo: false } do %>
       <div class="dialog__body">
         <p>To import transactions without linking a bank, first download them from your bank or card website.</p>
-        <p>Format: CSV. Choosing a file shows a preview. Nothing is imported yet.</p>
+        <p>Formats: CSV, QIF, OFX and QFX. Choosing a file shows a preview. Nothing is imported yet.</p>
         <%= render "users/import_previews/settings" %>
       </div>
       <div class="dialog__footer">
