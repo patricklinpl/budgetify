@@ -50,6 +50,27 @@ module FailureReport
     enabled? && ENV["DIAG_INPUT_STATE"] == "1"
   end
 
+  # Green-side baseline (#306): the same focus/targets/window view FAILURE_PAGE
+  # prints for a failed test, printed for every passing test, so a red can be
+  # compared against the green shape of the same run. One page read and one CDP
+  # read per passing test (a few ms), so it stays on.
+  def pass_registry?
+    enabled?
+  end
+
+  # One printable PASS_PAGE line: focus, active element, keydown count, CDP
+  # targets and window bounds of a passing test. Same fields as failure_lines.
+  def pass_line(test_id, capture, state)
+    capture = {} unless capture.is_a?(Hash)
+    state = {} unless state.is_a?(Hash)
+    keydowns = Array(capture["inputLog"]).count { |e| e.to_s.include?(" keydown ") }
+    targets = Array(state[:targets]).map { |t| "#{t[:type]}:#{t[:id]}:#{t[:attached]}" }.join(",")
+    bounds = state[:window].is_a?(Hash) ? state[:window] : {}
+    window = %w[windowState left top width height].map { |k| bounds[k] }.join(",")
+    "PASS_PAGE test=#{clean(test_id, 200)} focus=#{capture['focus']} active=#{clean(capture['active'], 80)} " \
+      "keydown_count=#{keydowns} targets=#{clean(targets, 200)} window=#{clean(window, 80)}"
+  end
+
   # Extra Chrome flags: Chrome's own log, written inside the artifact directory.
   def chrome_args
     return [] unless enabled? && ENV["DIAG_CHROME_LOG"] == "1"
