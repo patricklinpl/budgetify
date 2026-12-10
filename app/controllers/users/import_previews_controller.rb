@@ -21,7 +21,7 @@ module Users
       }
       file = params[:file]
       if !file.is_a?(ActionDispatch::Http::UploadedFile) || file.size.zero?
-        @result = CsvImport::Result.new(rows: [], problems: [ CsvImport::Problem.new(nil, "Choose a CSV file") ], mapping: {})
+        @result = CsvImport::Result.new(rows: [], problems: [ CsvImport::Problem.new(nil, "Choose a file") ], mapping: {})
         return render :show, status: :unprocessable_entity
       end
       if file.size > CsvImport::MAX_BYTES
@@ -30,7 +30,17 @@ module Users
       end
       @filename = File.basename(file.original_filename.to_s)
       data = file.read.to_s
+      file_problems = []
+      if BankFileImport.bank_file?(@filename, data.dup.force_encoding(Encoding::UTF_8).scrub)
+        # QIF, OFX and QFX are read into CSV text first, so the preview, the stored draft and the
+        # confirm step all work on the same rows. The converted text always has a header and signed amounts.
+        converted = BankFileImport.convert(data.dup.force_encoding(Encoding::UTF_8).scrub, filename: @filename, date_format: @settings[:date_format])
+        file_problems = converted.problems
+        data = converted.csv
+        @settings = @settings.merge(date_format: :iso, amount_format: :point, no_header: false, swap: @settings[:swap], overrides: {})
+      end
       @result = CsvImport.plan(data, account: @account, **@settings)
+      @result.problems.unshift(*file_problems)
       @header = @settings[:no_header] ? nil : CsvImport.records(data.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF")).first
       ImportDraft.purge_stale!
       if @result.rows.any? { |row| %i[new matched].include?(row.status) }
