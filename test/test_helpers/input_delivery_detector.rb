@@ -268,6 +268,14 @@ module DiagCapture
       end
     rescue StandardError => e
       warner.call("ALT_INJECT error=#{e.class}")
+    ensure
+      # The probe turns focus emulation on; turn it back off so the page keeps
+      # its real focus state after the diagnostics run.
+      begin
+        browser.execute_cdp("Emulation.setFocusEmulationEnabled", enabled: false)
+      rescue StandardError
+        nil
+      end
     end
 
     def processes(tag, warner)
