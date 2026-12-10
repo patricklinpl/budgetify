@@ -18,6 +18,8 @@ class BankFileImport
   Result = Struct.new(:csv, :problems, keyword_init: true)
 
   EXTENSIONS = %w[.qif .ofx .qfx].freeze
+  DOUBLE_QUOTE = 34.chr
+  DOUBLED_QUOTE = 34.chr * 2
 
   def self.bank_file?(filename, text)
     EXTENSIONS.include?(File.extname(filename.to_s).downcase) || text.to_s.lstrip.start_with?("!Type", "OFXHEADER", "<OFX") || text.to_s.match?(/<STMTTRN>/i)
@@ -106,6 +108,7 @@ class BankFileImport
   end
 
   def quote(cell)
-    "\"#{cell.to_s.gsub('"', '""')}\""
+    escaped = cell.to_s.gsub(DOUBLE_QUOTE, DOUBLED_QUOTE)
+    [ DOUBLE_QUOTE, escaped, DOUBLE_QUOTE ].join
   end
   end
