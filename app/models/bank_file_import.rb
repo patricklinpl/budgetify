@@ -50,7 +50,9 @@ class BankFileImport
 
   private
 
-  def qif? = File.extname(@filename).casecmp?(".qif") || @text.lstrip.start_with?("!Type")
+  def qif?
+    File.extname(@filename).casecmp?(".qif") || @text.lstrip.start_with?("!Type")
+  end
 
   def read_qif
     @text.split(/^\^[ \t]*\r?$/).each_with_index do |block, index|
@@ -84,7 +86,9 @@ class BankFileImport
     end
   end
 
-  def unescape(text) = text.to_s.gsub("&amp;", "&").gsub("&lt;", "<").gsub("&gt;", ">").gsub("&quot;", '"').gsub("&apos;", "'")
+  def unescape(text)
+    text.to_s.gsub("&amp;", "&").gsub("&lt;", "<").gsub("&gt;", ">").gsub("&quot;", '"').gsub("&apos;", "'")
+  end
 
   def add(label, date, amount_text, payee, memo)
     amount = CsvImport.milliunits(amount_text)
@@ -111,4 +115,4 @@ class BankFileImport
     escaped = cell.to_s.gsub(DOUBLE_QUOTE, DOUBLED_QUOTE)
     [ DOUBLE_QUOTE, escaped, DOUBLE_QUOTE ].join
   end
-  end
+end
