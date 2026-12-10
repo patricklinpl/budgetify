@@ -105,5 +105,7 @@ class BankFileImport
     ([ "Date,Payee,Memo,Amount" ] + rows).join("\n") + "\n"
   end
 
-  def quote(cell) = "\"#{cell.to_s.gsub('"', '""')}\""
+  def quote(cell)
+    "\"#{cell.to_s.gsub('"', '""')}\""
+  end
   end
