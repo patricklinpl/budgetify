@@ -1,6 +1,7 @@
 require "json"
 require "fileutils"
 require "time"
+require "timeout"
 require_relative "input_readiness_gate"
 
 # Test harness only. Detection, never repair: after every real click or
@@ -117,7 +118,10 @@ module InputDeliveryDetector
       # evidence of loss, so it is telemetry only and never raises.
       return if outcome[:ok] || outcome[:doc_changed]
 
+      DiagCapture.snapshot(browser, "at_drop", warner) # failure-time diagnostics (#306), observation only
       recovery_probes(browser, before, clock: clock, sleeper: sleeper, warner: warner)
+      DiagCapture.alt_injection(browser, before, warner) # alt input paths on the deaf document (#306)
+      DiagCapture.snapshot(browser, "after_probes", warner)
 
       line = "INPUT_CHECK outcome=lost #{row.map { |k, v| "#{k}=#{v.inspect}" }.join(' ')} doc=#{before['docId']}"
       warner.call(line)
@@ -200,3 +204,121 @@ module InputDeliveryDetector
 end
 
 # Guard comment: keeps the web editor from re-indenting the final line on bulk fill.
+
+# Failure-time diagnostics (#306), always on. Observation only: at a
+# lost-input verdict, print what the browser, its renderer processes and the page
+# are doing (OS process and thread states, CDP metrics, a requestAnimationFrame
+# probe, page focus/visibility). Runs only on a test that is already failing.
+# Never retries, never touches app behavior, and every read is bounded and
+# rescued so it cannot change the failure.
+module DiagCapture
+  CDP_BUDGET = 4
+  JS = <<~JS.freeze
+    (async function () {
+      var raf = await new Promise(function (res) {
+        var t = performance.now();
+        requestAnimationFrame(function () { res(Math.round(performance.now() - t)); });
+        setTimeout(function () { res(-1); }, 1500);
+      });
+      return JSON.stringify({ rafMs: raf, hasFocus: document.hasFocus(), vis: document.visibilityState,
+        ready: document.readyState, active: document.activeElement && document.activeElement.tagName,
+        inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight], dpr: devicePixelRatio,
+        docAgeMs: Math.round(performance.now()), hidden: document.hidden });
+    })()
+  JS
+
+  class << self
+    def snapshot(browser, tag, warner)
+      warner.call("DIAG_CAPTURE #{tag} begin utc=#{`date -u +%T.%N`.strip}")
+      processes(tag, warner)
+      cdp(browser, tag, warner)
+      warner.call("DIAG_CAPTURE #{tag} end utc=#{`date -u +%T.%N`.strip}")
+    rescue StandardError => e
+      warner.call("DIAG_CAPTURE #{tag} error=#{e.class}")
+    end
+
+    LEN_JS = "return window.__inputLog ? window.__inputLog.length : -1;".freeze
+
+    # On the SAME deaf document, try other input paths and log which, if any,
+    # the page hears. Runs after the recovery probes, before the lost verdict
+    # raises; nothing is retried.
+    def alt_injection(browser, before, warner)
+      steps = {
+        "selenium_shift" => -> { browser.action.key_down(:shift).key_up(:shift).perform },
+        "cdp_mouse" => lambda {
+          %w[mouseMoved mousePressed mouseReleased].each do |type|
+            browser.execute_cdp("Input.dispatchMouseEvent", type: type, x: 40, y: 40, button: "left", clickCount: 1)
+          end
+        },
+        "bring_to_front" => -> { browser.execute_cdp("Page.bringToFront") },
+        "focus_emulation" => -> { browser.execute_cdp("Emulation.setFocusEmulationEnabled", enabled: true) }
+      }
+      steps.each do |name, action|
+        len0 = browser.execute_script(LEN_JS).to_i
+        acted = begin
+          Timeout.timeout(CDP_BUDGET) { action.call }
+          "ok"
+        rescue StandardError, Timeout::Error => e
+          "error=#{e.class}"
+        end
+        sleep 0.4
+        grew = browser.execute_script(LEN_JS).to_i - len0
+        heard = InputReadinessGate.probe_once(browser, timeout: 0.6)
+        warner.call("ALT_INJECT step=#{name} action=#{acted} log_grew=#{grew} cdp_shift_heard=#{heard} doc=#{before['docId']}")
+      end
+    rescue StandardError => e
+      warner.call("ALT_INJECT error=#{e.class}")
+    end
+
+    def processes(tag, warner)
+      lines = `ps -eo pid,ppid,stat,pcpu,pmem,nlwp,etimes,wchan:18,args --sort=-pcpu 2>&1`.lines
+      lines.select { |l| l.include?("chrome") || l.include?("PID") }.first(14).each do |l|
+        warner.call("DIAG_CAPTURE #{tag} ps #{l.strip[0, 200]}")
+      end
+      lines.each do |l|
+        pid = l.split[0]
+        next unless pid&.match?(/\A\d+\z/) && l.include?("--type=renderer")
+
+        threads = Dir["/proc/#{pid}/task/*"].filter_map do |dir|
+          stat = File.read("#{dir}/stat")
+          name = stat[/\((.*)\)/, 1]
+          state = stat.sub(/\A.*\) /, "").split.first
+          "#{name}:#{state}"
+        rescue SystemCallError
+          nil
+        end
+        by_state = threads.group_by { |t| t.split(":").last }.transform_values(&:count)
+        busy = threads.reject { |t| t.end_with?(":S") }.first(8)
+        warner.call("DIAG_CAPTURE #{tag} renderer pid=#{pid} threads=#{threads.size} states=#{by_state} not_sleeping=#{busy}")
+      end
+    rescue StandardError => e
+      warner.call("DIAG_CAPTURE #{tag} ps_error=#{e.class}")
+    end
+
+    def cdp(browser, tag, warner)
+      guarded(tag, "page", warner) do
+        out = Timeout.timeout(CDP_BUDGET) { browser.execute_async_script("var done = arguments[arguments.length - 1]; #{JS}.then(done);") }
+        out.to_s[0, 400]
+      end
+      guarded(tag, "metrics", warner) do
+        browser.execute_cdp("Performance.enable")
+        keep = %w[Timestamp TaskDuration ScriptDuration LayoutDuration RecalcStyleDuration JSHeapUsedSize Nodes Documents Frames]
+        Array(browser.execute_cdp("Performance.getMetrics")["metrics"]).select { |m| keep.include?(m["name"]) }
+          .map { |m| "#{m['name']}=#{m['value'].to_f.round(3)}" }.join(" ")
+      end
+      guarded(tag, "processinfo", warner) do
+        Array(browser.execute_cdp("SystemInfo.getProcessInfo")["processInfo"]).map { |p| "#{p['type']}:#{p['id']}:cpu=#{p['cpuTime']}" }.join(" ")
+      end
+      guarded(tag, "targets", warner) do
+        Array(browser.execute_cdp("Target.getTargets")["targetInfos"]).map { |t| "#{t['type']}:#{t['attached']}" }.join(",")
+      end
+    end
+
+    def guarded(tag, what, warner)
+      result = Timeout.timeout(CDP_BUDGET) { yield }
+      warner.call("DIAG_CAPTURE #{tag} #{what} #{result.to_s[0, 400]}")
+    rescue StandardError, Timeout::Error => e
+      warner.call("DIAG_CAPTURE #{tag} #{what} error=#{e.class}")
+    end
+  end
+end
