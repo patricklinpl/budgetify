@@ -175,8 +175,86 @@ jobs:
           # read against host contention. The logs land in tmp/diagnostics and
           # upload with the rest only when the job failed.
           bash script/host_sampler.sh "${{ github.workspace }}/tmp/diagnostics/hostload"
+          # Timestamped per-second vmstat (UTC), to line host load up with a dropped input.
+          vmstat -n -t 1 > "${{ github.workspace }}/tmp/diagnostics/hostts.vmstat" 2>&1 &
+          echo $! >> "${{ github.workspace }}/tmp/diagnostics/hostload.pids"
           trap 'kill $(cat "${{ github.workspace }}/tmp/diagnostics/hostload.pids" 2>/dev/null) 2>/dev/null || true' EXIT
           bin/rails db:test:prepare && bin/rails test:system -v
+
+      - name: Print host load summary and Chrome log summary
+        # Evidence only (#306): small HOSTINFO lines on every run so red and
+        # green runs can be compared, per-second host rows around any dropped
+        # input, and the message kinds of Chrome's own log. Never fails the job.
+        if: always()
+        continue-on-error: true
+        run: |
+          d="${{ github.workspace }}/tmp/diagnostics"
+          python3 - "$d" <<'PYEOF'
+          import json, os, sys
+          d = sys.argv[1]
+          rows = []
+          cols = None
+          try:
+              for line in open(d + "/hostts.vmstat"):
+                  t = line.split()
+                  if "wa" in t and "id" in t and "us" in t:
+                      cols = [c for c in t if c in ("r", "b", "us", "sy", "id", "wa", "st")]
+                      names = t
+                      continue
+                  if cols and len(t) >= len(names) + 1 and t[0].isdigit():
+                      vals = dict(zip(names, t))
+                      try:
+                          rows.append({"r": int(vals["r"]), "b": int(vals["b"]), "us": int(vals["us"]), "sy": int(vals["sy"]),
+                                       "id": int(vals["id"]), "wa": int(vals["wa"]), "st": int(vals.get("st", 0)), "t": t[-1][:8]})
+                      except (KeyError, ValueError):
+                          pass
+          except OSError:
+              pass
+          def pct(v, p):
+              v = sorted(v)
+              return v[min(len(v) - 1, int(len(v) * p))] if v else 0
+          n = len(rows)
+          if n:
+              wa = [r["wa"] for r in rows]; idl = [r["id"] for r in rows]; run = [r["r"] for r in rows]; st = [r["st"] for r in rows]
+              print("HOSTINFO samples=%d idle_avg=%.1f idle_p05=%d wa_avg=%.1f wa_max=%d wa_p95=%d st_avg=%.1f st_max=%d runq_avg=%.1f runq_p95=%d blocked_max=%d" % (
+                  n, sum(idl) / n, pct(idl, 0.05), sum(wa) / n, max(wa), pct(wa, 0.95), sum(st) / n, max(st), sum(run) / n, pct(run, 0.95), max(r["b"] for r in rows)))
+          else:
+              print("HOSTINFO no vmstat rows")
+          try:
+              print("HOSTINFO nproc=%d psi_cpu=%s" % (os.cpu_count(), open("/proc/pressure/cpu").read().replace("\n", " | ")))
+              print("HOSTINFO psi_io=%s" % open("/proc/pressure/io").read().replace("\n", " | "))
+          except OSError:
+              pass
+          try:
+              la = [float(l.split("loadavg=[")[1].split()[0]) for l in open(d + "/hostload.load") if "loadavg=[" in l]
+              print("HOSTINFO loadavg_avg=%.2f loadavg_max=%.2f" % (sum(la) / len(la), max(la)))
+              print("HOSTINFO hot_samples=%d" % sum(1 for l in open(d + "/hostload.load") if "HOT" in l))
+          except Exception:
+              pass
+          # Per-second rows around each lost input (ts in UTC, 1s resolution).
+          try:
+              for line in open(d + "/input_delivery.jsonl"):
+                  e = json.loads(line)
+                  if e.get("outcome") != "lost":
+                      continue
+                  ts = e["ts"][11:19]
+                  h, m, s = map(int, ts.split(":")); sec = h * 3600 + m * 60 + s
+                  print("HOSTINFO_DROP input=%s ts=%s kind=%s" % (e.get("index"), ts, e.get("kind")))
+                  for r in rows:
+                      hh, mm, ss = map(int, r["t"].split(":"))
+                      if abs(hh * 3600 + mm * 60 + ss - sec) <= 6:
+                          print("HOSTINFO_DROP_ROW %s r=%d b=%d us=%d sy=%d id=%d wa=%d st=%d" % (r["t"], r["r"], r["b"], r["us"], r["sy"], r["id"], r["wa"], r["st"]))
+          except OSError:
+              pass
+          PYEOF
+          echo "HOSTINFO job_status=${{ job.status }}"
+          if [ -f "$d/chrome.log" ]; then
+            echo "CHROMESUM lines=$(wc -l < "$d/chrome.log")"
+            # Message kinds by source file and level (pid, time and line numbers dropped).
+            sed -E 's/^\[[0-9]+:[0-9]+:[0-9]+\/[0-9.]+:([A-Z]+):([^(]*)\([0-9]+\)\] (.{0,70}).*/\1 \2 \3/' "$d/chrome.log" | sort | uniq -c | sort -rn | head -20 | sed 's/^/CHROMESUM /'
+            grep -i 'net::\|ERR_\|dns\|resolve\|updater\|safe_browsing\|safebrowsing\|component\|connection' "$d/chrome.log" | head -12 | cut -c1-240 | sed 's/^/CHROMENET /'
+          fi
+          if [ -f "$d/input_delivery.jsonl" ]; then grep '"lost"' "$d/input_delivery.jsonl" | tail -3 | sed 's/^/DELIVERY /'; fi
 
       - name: Keep diagnostics and screenshots from a failed system test run
         uses: actions/upload-artifact@v7
