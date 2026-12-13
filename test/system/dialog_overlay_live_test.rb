@@ -8,7 +8,7 @@ require "application_system_test_case"
 #   - DLG-07 focus restore: Edit Flags opens from a Flag menu item; when the
 #     dialog closes, focus goes back to the Flag button, not to <body>.
 class DialogOverlayLiveTest < ApplicationSystemTestCase
-  LONG_NAME = "Household-budget-for-the-whole-family-including-every-sinking-fund-2026".freeze
+  LONG_NAME = "HouseholdBudgetForTheWholeFamilyIncludingEverySinkingFund2026".freeze
 
   setup do
     @user = users(:one)
