@@ -84,7 +84,7 @@ class ImportPreviewTest < ActionDispatch::IntegrationTest
   test "no file, or an empty file, is refused with a message" do
     post users_budget_account_import_preview_path(@budget.public_id, @account.public_id), params: { date_format: "iso" }
     assert_response :unprocessable_entity
-    assert_select ".plan-settings__errors", text: /Choose a CSV file/
+    assert_select ".plan-settings__errors", text: /Choose a file/
     upload("")
     assert_response :unprocessable_entity
   end
@@ -93,7 +93,7 @@ class ImportPreviewTest < ActionDispatch::IntegrationTest
     [ "just text", [ "a", "b" ], { "x" => "y" } ].each do |value|
       post users_budget_account_import_preview_path(@budget.public_id, @account.public_id), params: { file: value, date_format: "iso" }
       assert_response :unprocessable_entity
-      assert_select ".plan-settings__errors", text: /Choose a CSV file/
+      assert_select ".plan-settings__errors", text: /Choose a file/
     end
   end
 

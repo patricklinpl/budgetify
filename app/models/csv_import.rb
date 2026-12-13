@@ -49,17 +49,30 @@ class CsvImport
   # this is reported and not read. The cap is my choice, not a YNAB limit.
   MAX_ROWS = 5_000
 
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, keyword_init: true)
+  # already_imported: a :matched row whose match is the transaction imported before with
+  # the same FITID. It is shown as matched and writes nothing.
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, :fitid, :already_imported, keyword_init: true) do
+    # True when confirming writes this row: a new row, or a match to a transaction the user entered.
+    def writes? = status == :new || (status == :matched && !already_imported)
+  end
+  # [engineering] The header BankFileImport gives the column of OFX/QFX transaction ids.
+  # It is read only from a converted bank file (bank_file: true), never from a user's CSV.
+  FITID_HEADER = "FITID"
+  FITID_PREFIX = "FITID:"
   Problem = Struct.new(:line, :message)
   Result = Struct.new(:rows, :problems, :mapping, keyword_init: true) do
-    def counts = rows.group_by(&:status).transform_values(&:size)
+    # A match to an earlier import is counted as :already_imported, not :matched.
+    def counts = rows.group_by { |r| r.already_imported ? :already_imported : r.status }.transform_values(&:size)
   end
 
-  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true, overrides: {})
-    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format, overrides).plan
+  # bank_file: the text is a QIF, OFX or QFX file converted by BankFileImport. Its FITID
+  # column, when present, identifies a row for the already-imported check.
+  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true, overrides: {}, bank_file: false)
+    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format, overrides, bank_file).plan
   end
 
-  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point, overrides = {})
+  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point, overrides = {}, bank_file = false)
+    @bank_file = bank_file
     raise ArgumentError, "amount_format must be :point or :comma" unless %i[point comma].include?(amount_format)
     @amount_format = amount_format
     raise ArgumentError, "date_format must be one of #{DATE_FORMATS.keys.inspect}" unless DATE_FORMATS.key?(date_format)
@@ -87,6 +100,7 @@ class CsvImport
     header = @no_header ? nil : records.shift
     mapping = @mapping || detect(header, records.first)
     width = ([ header ] + records).compact.map(&:size).max.to_i
+    fitid_index = @bank_file && header ? header.index(FITID_HEADER) : nil
     mapping, refusal = apply_overrides(mapping, width)
     return Result.new(rows: [], problems: [ Problem.new(nil, refusal) ], mapping: mapping) if refusal
     problems = []
@@ -97,7 +111,7 @@ class CsvImport
     rows = records.each_with_index.filter_map do |cells, index|
       line = index + (@no_header ? 1 : 2)
       next if cells.all? { |cell| cell.strip.empty? }
-      build_row(cells, line, mapping, problems)
+      build_row(cells, line, mapping, problems)&.tap { |row| row.fitid = cell(cells, fitid_index) }
     end
     rows = rows.reject(&:before_start) unless @include_before_start
     classify(rows)
@@ -406,21 +420,48 @@ class CsvImport
     result
   end
 
+  # [reference] Issue #62 IMPORT-OFX-01: reimporting an identical FITID reports Import
+  # Matched, with one row and no duplicate debit. Here the row is :matched to the
+  # transaction imported before (already_imported) and confirming writes nothing for it.
+  # [engineering] A row with a FITID is checked against earlier imports by its FITID only,
+  # so two transactions on the same day for the same amount with different FITIDs are
+  # both new. When the earlier import is a hidden bank counterpart, the match names the
+  # transaction the user entered that it is linked to. An earlier import the user deleted
+  # is skipped, as are FITIDs seen earlier in the same file. A row without a FITID (CSV,
+  # QIF) keeps the same date and amount rule.
   def classify(rows)
-    existing = @account.budget.transactions.where(account_id: @account.id, transfer_account_id: nil).to_a.group_by(&:amount)
+    existing_rows = @account.budget.transactions.where(account_id: @account.id, transfer_account_id: nil).to_a
+    existing = existing_rows.group_by(&:amount)
+    imported_by_fitid = existing_rows.select { |t| t.import_id&.start_with?(FITID_PREFIX) }.index_by(&:import_id)
+    file_fitids = Set.new
     taken = Set.new
     seen = Hash.new(0)
     rows.each do |row|
-      key = [ row.amount, row.date ]
-      seen[key] += 1
-      row.import_id = "CSV:#{row.amount}:#{row.date.iso8601}:#{seen[key]}"
-      candidates = existing.fetch(row.amount, [])
-      same = candidates.select { |t| t.amount == row.amount && t.date == row.date && t.import_id.present? }
-      if same.any? { |t| t.import_id == row.import_id } || same.size >= seen[key]
-        row.status = :skipped
-        row.reason = "Already imported: same date and amount"
-        next
+      if row.fitid
+        row.import_id = "#{FITID_PREFIX}#{row.fitid}"
+        if file_fitids.include?(row.import_id)
+          row.status = :skipped
+          row.reason = "Repeats an earlier row of this file: same FITID (#{row.fitid})"
+          next
+        end
+        if (earlier = imported_by_fitid[row.import_id])
+          file_fitids << row.import_id
+          match_earlier_import(row, earlier, existing_rows)
+          next
+        end
+        file_fitids << row.import_id
+      else
+        key = [ row.amount, row.date ]
+        seen[key] += 1
+        row.import_id = "CSV:#{row.amount}:#{row.date.iso8601}:#{seen[key]}"
+        same = existing.fetch(row.amount, []).select { |t| t.amount == row.amount && t.date == row.date && t.import_id.present? }
+        if same.any? { |t| t.import_id == row.import_id } || same.size >= seen[key]
+          row.status = :skipped
+          row.reason = "Already imported: same date and amount"
+          next
+        end
       end
+      candidates = existing.fetch(row.amount, [])
       candidate = candidates.select { |t| !t.deleted && t.import_id.blank? && t.matched_transaction_id.nil? && t.cleared != "reconciled" && t.amount == row.amount && !taken.include?(t.id) && (t.date - row.date).abs <= MATCH_DAYS }
         .min_by { |t| [ (t.date - row.date).abs, t.id ] }
       if candidate
@@ -434,5 +475,19 @@ class CsvImport
       end
     end
     enrich(rows.select { |r| r.status == :new })
+  end
+
+  def match_earlier_import(row, earlier, existing_rows)
+    shown = earlier.deleted && earlier.matched_transaction_id ? existing_rows.find { |t| t.id == earlier.matched_transaction_id } : earlier
+    if shown.nil? || shown.deleted
+      row.status = :skipped
+      row.reason = "Already imported and then deleted: same FITID (#{row.fitid})"
+      return
+    end
+    row.status = :matched
+    row.already_imported = true
+    row.matched_transaction = shown
+    payee = shown.payee&.name.presence || shown.import_payee_name.presence || "no payee"
+    row.reason = "Matches the transaction already imported with the same FITID (#{row.fitid}): #{shown.date.iso8601}, #{payee}, #{shown.amount.negative? ? '-' : ''}$#{format('%.2f', shown.amount.abs / 1000.0)}. Nothing is added"
   end
 end

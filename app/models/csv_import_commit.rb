@@ -8,7 +8,9 @@
 #   and is approved automatically. The amounts are equal by the matching rule.
 # - Categories and splits are not imported.
 # [engineering] My choices, not observed or documented:
-# - A new row is uncleared and unapproved. [reference] YNAB's File-Based Import help
+# - A new row from a CSV is uncleared and unapproved. [reference] A new row from a QIF,
+#   OFX or QFX file is cleared and unapproved (issue #62 IMPORT-QIF-01, IMPORT-OFX-01,
+#   IMPORT-QFX-01); the draft's bank_file setting says which. [reference] YNAB's File-Based Import help
 #   says imports clean up payees and auto-categorize by the payee's usual category;
 #   the owner asked for that (CsvImport#enrich). A new row gets the cleaned payee and,
 #   when the payee has a usual category, that category; otherwise none.
@@ -26,7 +28,7 @@ class CsvImportCommit
   Outcome = Struct.new(:created, :matched, :skipped, keyword_init: true)
 
   def self.digest(plan)
-    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.category&.id ] }.to_json)
+    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.category&.id, r.already_imported ] }.to_json)
   end
 
   def initialize(budget:, account:, draft:, user:, history:, digest:)
@@ -55,9 +57,11 @@ class CsvImportCommit
   private
   def write
     raise Refused, "That account is closed, so nothing was imported." if @account.closed
-    plan = CsvImport.plan(@draft.data, account: @account, **@draft.settings)
+    settings = @draft.settings
+    @new_cleared = settings[:bank_file] ? "cleared" : "uncleared"
+    plan = CsvImport.plan(@draft.data, account: @account, **settings)
     raise Refused, "The preview no longer matches the account, so nothing was imported. Preview the file again." unless ActiveSupport::SecurityUtils.secure_compare(self.class.digest(plan), @digest)
-    todo = plan.rows.select { |row| %i[new matched].include?(row.status) }
+    todo = plan.rows.select(&:writes?)
     raise Refused, "There is nothing to import: every row was skipped." if todo.empty?
 
     writer = TransactionWriter.new(@budget)
@@ -77,7 +81,7 @@ class CsvImportCommit
 
     def add!(writer, row, outcome)
       attributes = { "account_id" => @account.public_id, "date" => row.date.iso8601, "amount" => row.amount, "memo" => row.memo,
-        "cleared" => "uncleared", "approved" => false, "import_id" => row.import_id,
+        "cleared" => @new_cleared, "approved" => false, "import_id" => row.import_id,
         "import_payee_name" => row.payee, "import_payee_name_original" => row.payee_original || row.payee, "payee_name" => row.payee,
         "category_id" => row.category&.public_id }.compact
       transaction = writer.persist_new!(writer.build(attributes))

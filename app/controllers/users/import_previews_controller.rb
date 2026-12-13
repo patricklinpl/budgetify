@@ -21,7 +21,7 @@ module Users
       }
       file = params[:file]
       if !file.is_a?(ActionDispatch::Http::UploadedFile) || file.size.zero?
-        @result = CsvImport::Result.new(rows: [], problems: [ CsvImport::Problem.new(nil, "Choose a CSV file") ], mapping: {})
+        @result = CsvImport::Result.new(rows: [], problems: [ CsvImport::Problem.new(nil, "Choose a file") ], mapping: {})
         return render :show, status: :unprocessable_entity
       end
       if file.size > CsvImport::MAX_BYTES
@@ -30,11 +30,26 @@ module Users
       end
       @filename = File.basename(file.original_filename.to_s)
       data = file.read.to_s
-      @result = CsvImport.plan(data, account: @account, **@settings)
-      @header = @settings[:no_header] ? nil : CsvImport.records(data.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF")).first
+      file_problems = []
+      plan_settings = @settings
+      if BankFileImport.bank_file?(@filename, data.dup.force_encoding(Encoding::UTF_8).scrub)
+        # QIF, OFX and QFX are read into CSV text first, so the preview, the stored draft and the
+        # confirm step all work on the same rows. The converted text always has a header, ISO dates
+        # and signed amounts, so those settings are fixed for the plan. The column choices are kept,
+        # so Payee and Memo can be swapped and Memo left out (issue #62 IMPORT-QIF-01). @settings stays
+        # as the user chose it, so the form shown again keeps the date format and the column choices.
+        converted = BankFileImport.convert(data.dup.force_encoding(Encoding::UTF_8).scrub, filename: @filename, date_format: @settings[:date_format])
+        file_problems = converted.problems
+        data = converted.csv
+        plan_settings = @settings.merge(date_format: :iso, amount_format: :point, no_header: false, bank_file: true)
+      end
+      @bank_file = plan_settings[:bank_file]
+      @result = CsvImport.plan(data, account: @account, **plan_settings)
+      @result.problems.unshift(*file_problems)
+      @header = plan_settings[:no_header] ? nil : CsvImport.records(data.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF")).first
       ImportDraft.purge_stale!
-      if @result.rows.any? { |row| %i[new matched].include?(row.status) }
-        @draft = ImportDraft.create!(user: Current.user, budget: @budget, account: @account, filename: @filename, data: data.dup.force_encoding(Encoding::UTF_8).scrub, settings_json: @settings.to_json)
+      if @result.rows.any?(&:writes?)
+        @draft = ImportDraft.create!(user: Current.user, budget: @budget, account: @account, filename: @filename, data: data.dup.force_encoding(Encoding::UTF_8).scrub, settings_json: plan_settings.to_json)
         @digest = CsvImportCommit.digest(@result)
       end
       render :show
