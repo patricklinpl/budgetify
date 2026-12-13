@@ -115,12 +115,62 @@ class MonthlyTarget
     balance
   end
 
+  # #58 TARGET-03: a weekly target edited on the target page names its day
+  # of the week (goal_day 0 = Sunday .. 6 = Saturday, per the pinned API
+  # spec). A weekly target without a day (possible through the API) is shown
+  # but not edited here.
+  def self.weekly_on_day?(category)
+    weekly?(category) && category.goal_day.is_a?(Integer) && category.goal_day.between?(0, 6)
+  end
+
+  # Targets the target page edits and lets the user switch between.
+  def self.editable?(category)
+    monthly?(category) || weekly_on_day?(category)
+  end
+
+  # Dates in the month that fall on the weekday. [reference] TARGET-03:
+  # Saturdays in December 2026 are the 5th, 12th, 19th and 26th.
+  def self.weekday_dates(month, weekday)
+    (month.beginning_of_month..month.end_of_month).select { |date| date.wday == weekday }
+  end
+
+  # [reference] TARGET-03: weekly 200 on Saturday needs 800 in December 2026
+  # (four Saturdays). This is the editor's amount for the month; Auto-Assign's
+  # Underfunded keeps its observed one-week need (auto_need).
+  def self.weekly_month_need(category, month)
+    category.goal_target.to_i * weekday_dates(month, category.goal_day).size
+  end
+
   def self.set!(category, amount, month:)
     raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
-    raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !monthly?(category)
+    raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
     category.update!(goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
       goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month)
+  end
+
+  def self.set_weekly!(category, amount, weekday:, month:)
+    raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
+    raise Refused, "Choose a day of the week." unless weekday.is_a?(Integer) && weekday.between?(0, 6)
+    raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
+
+    category.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: amount,
+      goal_target_date: nil, goal_day: weekday, goal_creation_month: category.goal_creation_month || month)
+  end
+
+  # Runs a target change and records one Undo step holding the category's
+  # target fields before and after (TARGET-03: Undo restores the previous
+  # configuration; no assignment or balance is touched). Nothing is recorded
+  # when the fields did not change.
+  def self.change_with_undo!(category, history:)
+    category.transaction do
+      before = UndoSnapshot.target_image(category)
+      yield
+      after = UndoSnapshot.target_image(category)
+      if history && before != after
+        history.record!(kind: :target, before: { "tx" => {}, "sub" => {}, "target" => before }, after: { "tx" => {}, "sub" => {}, "target" => after })
+      end
+    end
   end
 
   def self.set_debt!(category, amount, month:, payoff_month: nil, due_day: nil)
