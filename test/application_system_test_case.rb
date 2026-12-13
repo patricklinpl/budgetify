@@ -14,8 +14,24 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # ever printed, and only for a failed test. No wait, retry or classification.
   # FailureReport.chrome_args is empty unless DIAG_CHROME_LOG=1 (CI): it asks Chrome
   # to write its own log into the diagnostics directory. Diagnostics only.
+  #
+  # Chrome's password manager is off (#306). Every system test signs in through
+  # the real form as one@example.com / "password", and after that login Chrome
+  # sends the pair to Google's leak check (passwordsleakcheck-pa.googleapis.com).
+  # When the answer flags it, Chrome opens a "Change your password" dialog over
+  # the tab, and the page silently stops receiving trusted clicks and keys while
+  # scripts keep running: the lost-input NotReady failures. Whether a runner gets
+  # an answer or a 429 depends on Google's rate limiter, which is why the
+  # failures came in bursts. The tests never use the password manager.
+  CHROME_PREFS = {
+    "profile.password_manager_leak_detection" => false,
+    "credentials_enable_service" => false,
+    "profile.password_manager_enabled" => false
+  }.freeze
+
   driven_by :selenium, using: :headless_chrome, screen_size: DESKTOP_WINDOW,
             options: ChromedriverTimeline.driver_options do |driver_option|
+    CHROME_PREFS.each { |name, value| driver_option.add_preference(name, value) }
     FailureReport.chrome_args.each { |arg| driver_option.add_argument(arg) }
   end
 
