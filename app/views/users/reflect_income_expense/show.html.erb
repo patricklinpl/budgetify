@@ -23,6 +23,21 @@
     </tr>
   </thead>
 <% end %>
+<%# REPORT-07 [reference T]: a category's month cell opens the exact transactions behind it. A cell with no rows in that month is not a link [engineering]. %>
+<% range_keep = keep.merge("start" => @start_month.strftime("%Y-%m"), "end" => @end_month.strftime("%Y-%m")) %>
+<% category_label = ->(category) { category.equal?(ReportQuery::UNCATEGORIZED) ? "Uncategorized" : category.name } %>
+<% category_cells = lambda do |category|
+     amounts = @months.map { |month| -(@cells.dig(category, month) || 0) }
+     total = amounts.sum
+     month_cells = @months.zip(amounts).map do |month, amount|
+       next content_tag(:td, signed.call(amount), class: "data-table__money") unless @cells.dig(category, month)
+       current = @drill_category == category && @drill_month == month
+       link = link_to(signed.call(amount), users_budget_reflect_income_expense_path(@budget.public_id, range_keep.merge("drill" => drill_key(category), "drill_month" => month.strftime("%Y-%m")).to_hash.merge(anchor: "ive-drilldown")),
+         class: "reflect-ive__drill", "aria-label": "#{category_label.call(category)}, #{month.strftime('%B %Y')}: #{signed.call(amount)}. Show transactions", "aria-current": (current ? "true" : nil))
+       content_tag(:td, link, class: [ "data-table__money", ("reflect-ive__cell--current" if current) ])
+     end
+     safe_join(month_cells + [ content_tag(:td, signed.call(Rational(total, @months.size)), class: "data-table__money"), content_tag(:td, signed.call(total), class: "data-table__money") ])
+   end %>
 <% cells = ->(amounts) { total = amounts.sum; safe_join(amounts.map { |a| content_tag(:td, signed.call(a), class: "data-table__money") } + [ content_tag(:td, signed.call(Rational(total, @months.size)), class: "data-table__money"), content_tag(:td, signed.call(total), class: "data-table__money") ]) } %>
 
 <section class="budget-grid" aria-label="Income v Expense">
@@ -71,7 +86,7 @@
               <%= header %>
               <tbody>
                 <% categories.each do |category| %>
-                  <tr class="data-table__row"><td data-label="Category"><%= category.equal?(ReportQuery::UNCATEGORIZED) ? "Uncategorized" : category.name %></td><%= cells.call(@months.map { |month| -(@cells.dig(category, month) || 0) }) %></tr>
+                  <tr class="data-table__row"><td data-label="Category"><%= category_label.call(category) %></td><%= category_cells.call(category) %></tr>
                 <% end %>
                 <tr class="data-table__row reflect-ive__total"><td data-label="Category">Total <%= group&.name || "Uncategorized" %></td><%= cells.call(group_amounts) %></tr>
               </tbody>
@@ -99,4 +114,37 @@
       </table>
     </div>
   </div>
+
+  <% if @drill_category %>
+    <% drill_name = category_label.call(@drill_category) %>
+    <section class="reflect-drilldown" id="ive-drilldown" aria-labelledby="ive-drilldown-title" tabindex="-1">
+      <div class="reflect-drilldown__head">
+        <h3 id="ive-drilldown-title">Transactions: <%= drill_name %>, <%= @drill_month.strftime("%B %Y") %></h3>
+        <%= link_to "Close", users_budget_reflect_income_expense_path(@budget.public_id, range_keep), class: "btn btn--secondary", "aria-label": "Close transactions for #{drill_name}" %>
+      </div>
+      <% date_format = PlanExport::DATE_FORMATS.fetch(@budget.date_format, "%m/%d/%Y") %>
+      <div class="data-table-wrap">
+        <table class="data-table" aria-label="Transactions for <%= drill_name %>, <%= @drill_month.strftime('%B %Y') %>">
+          <thead><tr><th>Date</th><th>Account</th><th>Payee</th><th>Memo</th><th class="data-table__money">Amount</th></tr></thead>
+          <tbody>
+            <% @drill_rows.each do |row| %>
+              <tr class="data-table__row">
+                <td data-label="Date"><%= row.date.strftime(date_format) %></td>
+                <td data-label="Account"><%= row.account.name %></td>
+                <td data-label="Payee"><%= row.transaction.payee&.name %></td>
+                <td data-label="Memo"><%= row.transaction.memo %></td>
+                <td class="data-table__money" data-label="Amount"><%= signed.call(-row.amount) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+          <tfoot>
+            <tr class="data-table__row reflect-ive__total" id="ive-drilldown-total">
+              <td colspan="4">Total</td>
+              <td class="data-table__money" data-label="Amount"><%= signed.call(-@drill_rows.sum(&:amount)) %></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  <% end %>
 </section>
