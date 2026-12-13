@@ -214,4 +214,145 @@ class DialogPrimitivesSystemTest < ApplicationSystemTestCase
         "focus reached a hidden or outside element"
     end
   end
+
+  # ---- Overlay geometry and safety (#71 reference acceptance list: long-body
+  # wrapping, viewport fit, focus restore, Enter/destructive safety). ----
+
+  def active_text = page.evaluate_script("document.activeElement.textContent.trim()")
+  def active_id = page.evaluate_script("document.activeElement.id")
+
+  def with_window(width, height)
+    page.driver.browser.manage.window.resize_to(width, height)
+    yield
+  ensure
+    page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
+  end
+
+  def rect(selector)
+    page.evaluate_script("(() => { const r = document.querySelector(#{selector.to_json}).getBoundingClientRect(); " \
+      "return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; })()")
+  end
+
+  def viewport = page.evaluate_script("({ width: document.documentElement.clientWidth, height: window.innerHeight })")
+
+  test "DLG-01 [reference] long content stays in the window: the body scrolls, title and actions stay in view, long names wrap" do
+    with_window(1280, 600) do
+      open_dialog "Long destructive dialog"
+      assert_selector "dialog#dlg-long[open]"
+      view = viewport
+      dialog = rect("dialog#dlg-long")
+      assert_operator dialog["top"], :>=, 0
+      assert_operator dialog["bottom"], :<=, view["height"], "the dialog runs past the bottom of the window"
+      %w[dialog#dlg-long\ .dialog__title dialog#dlg-long\ .dialog__footer].each do |part|
+        r = rect(part.delete("\\"))
+        assert_operator r["top"], :>=, dialog["top"] - 1, "#{part} is above the dialog"
+        assert_operator r["bottom"], :<=, dialog["bottom"] + 1, "#{part} is cut off below the dialog"
+      end
+      assert page.evaluate_script("(() => { const b = document.querySelector('#dlg-long .dialog__body'); return b.scrollHeight > b.clientHeight + 10; })()"),
+        "the body does not scroll"
+      assert page.evaluate_script("(() => { const d = document.getElementById('dlg-long'); return d.scrollWidth <= d.clientWidth; })()"),
+        "the long name widened the dialog"
+      title = page.evaluate_script("(() => { const t = document.querySelector('#dlg-long .dialog__title'); return { h: t.getBoundingClientRect().height, line: parseFloat(getComputedStyle(t).lineHeight) || 24 }; })()")
+      assert_operator title["h"], :>, title["line"] * 1.5, "the long title did not wrap"
+      within("dialog#dlg-long") { click_button "Cancel" }
+      assert_no_selector "dialog[open]"
+    end
+  end
+
+  test "DLG-01 [engineering] a destructive dialog with no autofocus and no field opens on Cancel, so Enter dismisses" do
+    page.execute_script("window.__events = []; document.addEventListener('dialog:confirm', () => window.__events.push('confirm'))")
+    page.execute_script("document.querySelector('#dlg-long .field').remove()")
+    open_dialog "Long destructive dialog"
+    assert_selector "dialog#dlg-long[open]"
+    assert_equal "Cancel", active_text
+    page.send_keys :enter
+    assert_no_selector "dialog[open]"
+    assert_equal [], page.evaluate_script("window.__events")
+  end
+
+  test "DLG-07 [engineering] the warning opens on its safe action: Enter cancels the warning and the editor keeps its text" do
+    open_dialog "Editor with warning"
+    fill_in "Memo", with: "typed text"
+    click_button "Save (reconciled)"
+    assert_selector "dialog#dlg-warn[open]"
+    within("dialog#dlg-warn") { assert_equal "Cancel", active_text }
+    page.send_keys :enter
+    assert_no_selector "dialog#dlg-warn[open]"
+    assert_selector "dialog#dlg-editor[open]"
+    assert_equal "typed text", find_field("Memo").value
+    assert_equal "Save (reconciled)", active_text
+  end
+
+  test "DLG-01 [engineering] Enter in a text field of a destructive dialog does not submit it" do
+    page.execute_script("window.__events = []; document.addEventListener('dialog:confirm', () => window.__events.push('confirm'))")
+    open_dialog "Long destructive dialog"
+    assert_equal "long-note", active_id
+    fill_in "Note for the history (optional)", with: "moving to Groceries"
+    find_field("Note for the history (optional)").send_keys(:enter)
+    assert_selector "dialog#dlg-long[open]"
+    assert_equal [], page.evaluate_script("window.__events")
+    within("dialog#dlg-long") { click_button "Delete" }
+    assert_no_selector "dialog[open]"
+    assert_equal [ "confirm" ], page.evaluate_script("window.__events")
+  end
+
+  test "DLG-01 [engineering] an explicit autofocus wins over the first field" do
+    page.execute_script("document.querySelector('#dlg-long [data-dialog-close]').setAttribute('autofocus', '')")
+    open_dialog "Long destructive dialog"
+    assert_equal "Cancel", active_text
+  end
+
+  test "DLG-07 [engineering] closing a dialog opened from a menu item returns focus to the menu trigger" do
+    click_button "Row actions"
+    click_button "Open a dialog"
+    assert_selector "dialog#dlg-basic[open]"
+    page.send_keys :escape
+    assert_no_selector "dialog[open]"
+    assert_no_selector "[role=menu]"
+    assert_equal "Row actions", active_text
+  end
+
+  test "DLG-04 [reference] a menu with no room below opens above its trigger and stays in the window" do
+    click_button "Row actions"
+    assert_selector "[role=menu][aria-label='Row actions']"
+    trigger = rect(".dialog-demo__dock [data-menu-target=trigger]")
+    list = rect("[role=menu][aria-label='Row actions']")
+    assert_operator list["bottom"], :<=, trigger["top"] + 1, "the list is not above its trigger"
+    assert_operator trigger["top"] - list["bottom"], :<=, 16, "the list is not anchored to its trigger"
+    assert_operator list["top"], :>=, 0
+    page.send_keys :escape
+    assert_equal "Row actions", active_text
+  end
+
+  test "DLG-04 [reference] a menu at the right edge lines up with its trigger's right edge and stays in the window" do
+    click_button "More"
+    assert_selector "[role=menu][aria-label=More]"
+    trigger = page.evaluate_script("(() => { const r = [...document.querySelectorAll('.dialog-demo__dock [data-menu-target=trigger]')][1].getBoundingClientRect(); return { right: r.right, top: r.top }; })()")
+    list = rect("[role=menu][aria-label=More]")
+    assert_operator list["right"], :<=, viewport["width"], "the list runs past the right edge"
+    assert_operator (list["right"] - trigger["right"]).abs, :<=, 4, "the list is not lined up with its trigger"
+    assert_operator list["bottom"], :<=, trigger["top"] + 1
+  end
+
+  test "DLG-04 [engineering] a menu taller than the room on either side scrolls inside a capped height" do
+    with_window(1280, 260) do
+      page.execute_script("window.scrollTo(0, 0)")
+      list = "[role=menu][aria-label='Row actions']"
+      page.execute_script("const l = document.querySelector(#{list.to_json}); for (let i = 0; i < 20; i++) { const li = l.firstElementChild.cloneNode(true); l.appendChild(li) }")
+      click_button "Row actions"
+      assert_selector list
+      r = rect(list)
+      assert_operator r["top"], :>=, 0, "the list runs past the top of the window"
+      assert page.evaluate_script("(() => { const l = document.querySelector(#{list.to_json}); return l.scrollHeight > l.clientHeight && getComputedStyle(l).overflowY === 'auto'; })()"),
+        "the capped list does not scroll"
+    end
+  end
+
+  test "DLG-04 [engineering] a menu with room below still opens below its trigger" do
+    click_button "View options"
+    trigger = rect("[data-menu-target=trigger]")
+    list = rect("[role=menu][aria-label='View options']")
+    assert_operator list["top"], :>=, trigger["bottom"] - 1
+    assert_not page.evaluate_script("document.querySelector('[aria-label=\"View options\"]').classList.contains('menu__list--above')")
+  end
 end
