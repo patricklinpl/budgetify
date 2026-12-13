@@ -3,9 +3,10 @@ require "test_helper"
 # QIF, OFX and QFX files through the same preview and confirm steps as a CSV.
 # [reference] Issue #62 IMPORT-QIF-01, IMPORT-OFX-01 and IMPORT-QFX-01: one simple
 # record previews and imports as one cleared, unapproved, uncategorized row; Payee and
-# Memo can be swapped and Memo left out; a repeat is not added again. Savings starts
-# at $45.00 as in the issue. [engineering] The wording and the skipped-record list
-# are this app's own. Synthetic data.
+# Memo can be swapped and Memo left out; reimporting an OFX/QFX row with a FITID
+# imported before reports Matched and adds no row. Savings starts at $45.00 as in the
+# issue. [engineering] The wording and the skipped-record list are this app's own.
+# Synthetic data.
 class BankFileImportFlowTest < ActionDispatch::IntegrationTest
   TURBO = { "X-Turbo-Request-Id" => "t" }.freeze
 
@@ -65,7 +66,7 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     end
     assert_equal [ -4_560 ], imported.pluck(:amount)
     preview(ofx, "bank.ofx")
-    assert_select "tr[data-status=skipped]", text: /Already imported/
+    assert_select "tr[data-status=matched]", text: /Matched \(already imported\).*same FITID \(S1\): 2026-11-23, Shop, -\$4\.56/m
     assert_select "form.import-confirm", count: 0
     assert_equal [ -4_560 ], imported.pluck(:amount)
   end
@@ -97,7 +98,7 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     preview(ofx(fitid: "SYNTHETIC_UNIQUE"), "bank.ofx")
     confirm
     tx = imported.sole
-    assert_equal [ "cleared", false, nil, -4_560 ], [ tx.cleared, tx.approved, tx.category_id, tx.amount ]
+    assert_equal [ "cleared", false, nil, -4_560, "FITID:SYNTHETIC_UNIQUE" ], [ tx.cleared, tx.approved, tx.category_id, tx.amount, tx.import_id ]
     assert_equal [ 40_440, 40_440, 0 ], balances
   end
 
@@ -110,7 +111,7 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     assert_equal [ "cleared", false, -4_560, "QFX memo" ], [ tx.cleared, tx.approved, tx.amount, tx.memo ]
     assert_equal [ 40_440, 40_440, 0 ], balances
     preview(qfx, "bank.qfx")
-    assert_select "tr[data-status=skipped]", text: /Already imported/
+    assert_select "tr[data-status=matched]", text: /already imported.*same FITID \(SYNTHETIC_QFX\)/m
     assert_select "form.import-confirm", count: 0
     assert_equal [ 1, [ 40_440, 40_440, 0 ] ], [ imported.count, balances ]
   end
@@ -149,5 +150,81 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     preview(ofx(fitid: "M1"), "bank.ofx", column_memo: "none")
     confirm
     assert_nil imported.sole.memo
+  end
+
+  # Finding 3: the repeat check went by date and amount, not FITID.
+  test "[reference] OFX rows on the same day for the same amount with different FITIDs are both imported" do
+    preview(ofx(fitid: "A1"), "first.ofx")
+    confirm
+    preview(ofx(fitid: "A2"), "second.ofx")
+    assert_select "tr[data-status=new]", count: 1
+    assert_difference -> { imported.count }, 1 do
+      confirm
+    end
+    assert_equal [ 35_880, 35_880, 0 ], balances
+  end
+
+  test "[reference] reimporting an identical FITID reports Matched with one row and no duplicate debit" do
+    preview(ofx(fitid: "SYNTHETIC_UNIQUE"), "bank.ofx")
+    confirm
+    assert_equal [ 1, [ 40_440, 40_440, 0 ] ], [ imported.count, balances ]
+    preview(ofx(fitid: "SYNTHETIC_UNIQUE"), "bank.ofx")
+    assert_select "tr[data-status=matched]", count: 1
+    assert_select "tr[data-status=new]", count: 0
+    assert_select ".import-preview__counts", text: /0 new, 0 matched to a transaction you entered, 1 matched to a transaction already imported, 0 skipped/
+    assert_select "form.import-confirm", count: 0
+    assert_equal [ 1, [ 40_440, 40_440, 0 ] ], [ imported.count, balances ]
+  end
+
+  test "[engineering] an OFX row with a FITID imported before is matched even when the bank changed its date or amount" do
+    preview(ofx(fitid: "B1"), "first.ofx")
+    confirm
+    preview(ofx(fitid: "B1", date: "20261124", amount: "-4.65") + ofx(fitid: "B2", amount: "-1.00"), "again.ofx")
+    assert_select "tr[data-status=matched]", text: /same FITID \(B1\)/
+    assert_select "tr[data-status=new]", count: 1
+    assert_select ".import-confirm__note", text: /Rows matched to a transaction already imported add nothing/
+    assert_select "form.import-confirm button", text: "Import 1 transactions"
+    confirm
+    assert_equal [ -4_560, -1_000 ].sort, imported.pluck(:amount).sort
+  end
+
+  test "[engineering] an OFX row whose earlier import the user deleted is skipped" do
+    preview(ofx(fitid: "E1"), "first.ofx")
+    confirm
+    imported.sole.update!(deleted: true)
+    preview(ofx(fitid: "E1"), "first.ofx")
+    assert_select "tr[data-status=skipped]", text: /Already imported and then deleted: same FITID \(E1\)/
+    assert_select "form.import-confirm", count: 0
+  end
+
+  test "[engineering] an OFX row whose earlier import was matched to an entered transaction names that transaction" do
+    entered = @budget.transactions.create!(account: @account, date: Date.new(2026, 11, 22), amount: -4_560, cleared: "uncleared",
+      payee: @budget.payees.create!(name: "Entered Shop"))
+    preview(ofx(fitid: "F1"), "first.ofx")
+    assert_select "tr[data-status=matched]", text: /Matches a transaction you entered/
+    confirm
+    preview(ofx(fitid: "F1"), "first.ofx")
+    assert_select "tr[data-status=matched]", text: /already imported.*2026-11-22, Entered Shop/m
+    assert_select "form.import-confirm", count: 0
+    assert_equal [ entered.id ], live.where(amount: -4_560).pluck(:id)
+  end
+
+  test "[engineering] a FITID repeated inside one OFX file is imported once" do
+    two = ofx(fitid: "C1").sub("</STMTTRN>", "</STMTTRN><STMTTRN><DTPOSTED>20261125<TRNAMT>-9.99<FITID>C1<NAME>Other</STMTTRN>")
+    preview(two, "dup.ofx")
+    assert_select "tr[data-status=new]", count: 1
+    assert_select "tr[data-status=skipped]", text: /Repeats an earlier row of this file: same FITID \(C1\)/
+    confirm
+    assert_equal [ -4_560 ], imported.pluck(:amount)
+  end
+
+  test "[engineering] after Undo of an OFX import the same FITID can be imported again" do
+    preview(ofx(fitid: "D1"), "bank.ofx")
+    confirm
+    assert_equal 1, imported.count
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_equal [ 0, [ 45_000, 45_000, 0 ] ], [ imported.count, balances ]
+    preview(ofx(fitid: "D1"), "bank.ofx")
+    assert_select "tr[data-status=new]", count: 1
   end
 end

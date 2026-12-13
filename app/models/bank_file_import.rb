@@ -8,12 +8,15 @@
 # preview and import as one row; a QIF record with an invalid date and amount
 # previews no transactions. This is one syntax of each, not format completeness.
 # [engineering] My choices, not observed: the tags read (QIF D, T, P, M; OFX
-# DTPOSTED, TRNAMT, NAME or PAYEE, MEMO), accepting OFX in SGML or XML form,
+# DTPOSTED, TRNAMT, NAME or PAYEE, MEMO, FITID), accepting OFX in SGML or XML form,
 # a QIF date read in the date format the caller names, and listing every record
 # that cannot be read with its reason instead of dropping it silently (issue #62
 # IMPORT-MIXED-01 marks that as a proposal that needs a product decision; the
-# reference showed no warning). A FITID is not read: a repeated row is caught by
-# CsvImport's same date and amount rule.
+# reference showed no warning).
+# [reference] An OFX/QFX row's FITID identifies it: importing the same FITID again
+# adds no row (IMPORT-OFX-01). It is passed on in a FITID column that CsvImport reads
+# for bank files only. A QIF record has no such id and keeps CsvImport's same date and
+# amount rule.
 class BankFileImport
   Result = Struct.new(:csv, :problems, keyword_init: true)
 
@@ -59,7 +62,7 @@ class BankFileImport
       lines = block.lines.map(&:chomp).map(&:strip).reject { |l| l.empty? || l.start_with?("!") }
       next if lines.empty?
       fields = lines.each_with_object({}) { |l, h| h[l[0]] ||= l[1..].to_s.strip }
-      add("record #{index + 1}", qif_date(fields["D"]), fields["T"] || fields["U"], fields["P"], fields["M"])
+      add("record #{index + 1}", qif_date(fields["D"]), fields["T"] || fields["U"], fields["P"], fields["M"], nil)
     end
   end
 
@@ -82,7 +85,7 @@ class BankFileImport
       date = posted && (Date.strptime(posted, "%Y%m%d") rescue nil)
       name = tag.call("NAME")
       name = tag.call("PAYEE") if name.empty?
-      add("transaction #{index + 1}", date, tag.call("TRNAMT"), unescape(name), unescape(tag.call("MEMO")))
+      add("transaction #{index + 1}", date, tag.call("TRNAMT"), unescape(name), unescape(tag.call("MEMO")), unescape(tag.call("FITID")).presence)
     end
   end
 
@@ -90,7 +93,7 @@ class BankFileImport
     text.to_s.gsub("&amp;", "&").gsub("&lt;", "<").gsub("&gt;", ">").gsub("&quot;", '"').gsub("&apos;", "'")
   end
 
-  def add(label, date, amount_text, payee, memo)
+  def add(label, date, amount_text, payee, memo, fitid)
     amount = CsvImport.milliunits(amount_text)
     reasons = []
     reasons << "the date is missing or not valid" unless date
@@ -100,15 +103,19 @@ class BankFileImport
     if reasons.any?
       @problems << CsvImport::Problem.new(nil, "Skipped #{label}: #{reasons.join(' and ')}")
     else
-      @entries << [ date, payee.to_s, memo.to_s, amount ]
+      @entries << [ date, payee.to_s, memo.to_s, amount, fitid ]
     end
   end
 
   def to_csv
-    rows = @entries.map do |date, payee, memo, amount|
-      [ date.iso8601, payee, memo, format("%s%d.%02d", amount.negative? ? "-" : "", amount.abs / 1000, (amount.abs % 1000) / 10) ].map { |c| quote(c) }.join(",")
+    ids = @entries.any? { |entry| entry.last }
+    rows = @entries.map do |date, payee, memo, amount, fitid|
+      cells = [ date.iso8601, payee, memo, format("%s%d.%02d", amount.negative? ? "-" : "", amount.abs / 1000, (amount.abs % 1000) / 10) ]
+      cells << fitid.to_s if ids
+      cells.map { |c| quote(c) }.join(",")
     end
-    ([ "Date,Payee,Memo,Amount" ] + rows).join("\n") + "\n"
+    header = ids ? "Date,Payee,Memo,Amount,#{CsvImport::FITID_HEADER}" : "Date,Payee,Memo,Amount"
+    ([ header ] + rows).join("\n") + "\n"
   end
 
   def quote(cell)

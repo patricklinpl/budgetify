@@ -28,7 +28,7 @@ class CsvImportCommit
   Outcome = Struct.new(:created, :matched, :skipped, keyword_init: true)
 
   def self.digest(plan)
-    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.category&.id ] }.to_json)
+    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.category&.id, r.already_imported ] }.to_json)
   end
 
   def initialize(budget:, account:, draft:, user:, history:, digest:)
@@ -61,7 +61,7 @@ class CsvImportCommit
     @new_cleared = settings[:bank_file] ? "cleared" : "uncleared"
     plan = CsvImport.plan(@draft.data, account: @account, **settings)
     raise Refused, "The preview no longer matches the account, so nothing was imported. Preview the file again." unless ActiveSupport::SecurityUtils.secure_compare(self.class.digest(plan), @digest)
-    todo = plan.rows.select { |row| %i[new matched].include?(row.status) }
+    todo = plan.rows.select(&:writes?)
     raise Refused, "There is nothing to import: every row was skipped." if todo.empty?
 
     writer = TransactionWriter.new(@budget)

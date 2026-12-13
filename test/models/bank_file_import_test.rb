@@ -93,6 +93,23 @@ class BankFileImportTest < ActiveSupport::TestCase
     refute_equal "=1+1", rows.first[1]
   end
 
+  test "[reference] an OFX FITID is passed on in a FITID column and read for bank files only" do
+    ofx = "<OFX><STMTTRN><DTPOSTED>20261123<TRNAMT>-4.56<FITID>SYN-1<NAME>A<STMTTRN><DTPOSTED>20261123<TRNAMT>-4.56<NAME>B</OFX>"
+    converted = BankFileImport.convert(ofx, filename: "x.ofx", date_format: :us)
+    assert_equal "Date,Payee,Memo,Amount,FITID", converted.csv.lines.first.chomp
+    rows = CsvImport.plan(converted.csv, account: @account, date_format: :iso, bank_file: true).rows
+    assert_equal [ "SYN-1", nil ], rows.map(&:fitid)
+    assert_equal "FITID:SYN-1", rows.first.import_id
+    assert_match(/\ACSV:/, rows.last.import_id)
+    # A user's own CSV with a FITID header is not a bank file: the column is not read.
+    assert_equal [ nil, nil ], CsvImport.plan(converted.csv, account: @account, date_format: :iso).rows.map(&:fitid)
+  end
+
+  test "[engineering] a QIF file has no FITID column" do
+    converted = BankFileImport.convert("!Type:Bank\nD11/23/2026\nT-1.00\nPA\n^\n", filename: "a.qif", date_format: :us)
+    assert_equal "Date,Payee,Memo,Amount", converted.csv.lines.first.chomp
+  end
+
   test "bank_file? goes by extension or content" do
     assert BankFileImport.bank_file?("a.QFX", "")
     assert BankFileImport.bank_file?("a.txt", "!Type:Bank\n")

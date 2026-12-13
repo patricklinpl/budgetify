@@ -48,7 +48,7 @@ module Users
       @result.problems.unshift(*file_problems)
       @header = plan_settings[:no_header] ? nil : CsvImport.records(data.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF")).first
       ImportDraft.purge_stale!
-      if @result.rows.any? { |row| %i[new matched].include?(row.status) }
+      if @result.rows.any?(&:writes?)
         @draft = ImportDraft.create!(user: Current.user, budget: @budget, account: @account, filename: @filename, data: data.dup.force_encoding(Encoding::UTF_8).scrub, settings_json: plan_settings.to_json)
         @digest = CsvImportCommit.digest(@result)
       end
