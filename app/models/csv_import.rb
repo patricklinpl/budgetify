@@ -55,11 +55,13 @@ class CsvImport
     def counts = rows.group_by(&:status).transform_values(&:size)
   end
 
-  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true, overrides: {})
-    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format, overrides).plan
+  # bank_file: the text is a QIF, OFX or QFX file converted by BankFileImport.
+  def self.plan(text, account:, date_format:, amount_format: :point, mapping: nil, no_header: false, swap: false, include_before_start: true, overrides: {}, bank_file: false)
+    new(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format, overrides, bank_file).plan
   end
 
-  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point, overrides = {})
+  def initialize(text, account, date_format, mapping, no_header, swap, include_before_start, amount_format = :point, overrides = {}, bank_file = false)
+    @bank_file = bank_file
     raise ArgumentError, "amount_format must be :point or :comma" unless %i[point comma].include?(amount_format)
     @amount_format = amount_format
     raise ArgumentError, "date_format must be one of #{DATE_FORMATS.keys.inspect}" unless DATE_FORMATS.key?(date_format)
