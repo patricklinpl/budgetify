@@ -23,7 +23,9 @@ class RegisterSearchTest < ActionDispatch::IntegrationTest
 
   teardown { travel_back }
 
-  def list(**query) = users_budget_account_transactions_path(@budget.public_id, @account.public_id, **query)
+  def list(**query)
+    users_budget_account_transactions_path(@budget.public_id, @account.public_id, **query)
+  end
 
   def add(date, payee, outflow)
     post users_budget_account_transactions_path(@budget.public_id, @account.public_id),
@@ -99,6 +101,32 @@ class RegisterSearchTest < ActionDispatch::IntegrationTest
     assert_select "nav[aria-label=Dates] a[aria-current=true]", text: "This month"
     get list(period: "all")
     assert_equal 5, payees.size
+  end
+
+  test "Latest 3 Months includes three full calendar months across a year boundary" do
+    travel_to Time.utc(2027, 1, 14, 12, 0, 0)
+    { "Before range" => "2026-10-31", "First day" => "2026-11-01", "Middle month" => "2026-12-15",
+      "Last day" => "2027-01-31", "After range" => "2027-02-01" }.each do |name, date|
+      payee = @budget.payees.create!(name: name)
+      @account.transactions.create!(budget: @budget, date: date, amount: -1_000, payee: payee, cleared: "uncleared")
+    end
+    balance = @account.reload.balance
+
+    assert_no_difference -> { Transaction.count } do
+      get list(period: "latest_three_months")
+    end
+    assert_response :success
+    assert_includes payees, "First day"
+    assert_includes payees, "Middle month"
+    assert_includes payees, "Last day"
+    refute_includes payees, "Before range"
+    refute_includes payees, "After range"
+    assert_select "nav[aria-label=Dates] a[aria-current=true]", text: "Latest 3 Months"
+    assert_equal balance, @account.reload.balance
+
+    get list(q: "middle", period: "latest_three_months", reconciled: "1")
+    assert_equal [ "Middle month" ], payees
+    assert_select "a[aria-current=true][href*='q=middle'][href*='reconciled=1']", text: "Latest 3 Months"
   end
 
   test "Last month with nothing in it shows the empty filtered message and the notice" do
