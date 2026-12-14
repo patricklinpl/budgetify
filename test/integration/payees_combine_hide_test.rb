@@ -122,13 +122,16 @@ class PayeesCombineHideTest < ActionDispatch::IntegrationTest
     open_manager
     combine([ @alpha, @beta ], "TEST Purchase Alpha")
     assert_equal [ @alpha.id ] * 5, [ @tx_b.reload.payee_id, sub.reload.payee_id, sched.reload.payee_id, ssub.reload.payee_id, location.reload.payee_id ]
-    assert_operator @tx_b.knowledge, :>, knowledge
-    assert_operator sched.knowledge, :>, knowledge
-    assert_operator sched_split.reload.knowledge, :>, knowledge
-    assert_operator split.reload.knowledge, :>, knowledge
+    # The moved rows carry the plan's newest knowledge, so a delta request
+    # from any earlier server_knowledge returns them.
+    newest = @budget.reload.server_knowledge
+    assert_operator newest, :>, knowledge
+    assert_equal [ newest ] * 6, [ @tx_b.knowledge, sub.knowledge, sched.knowledge, sched_split.reload.knowledge, split.reload.knowledge, location.knowledge ]
 
     post users_budget_undo_path(@budget.public_id), headers: turbo
     assert_equal [ @beta.id ] * 5, [ @tx_b.reload.payee_id, sub.reload.payee_id, sched.reload.payee_id, ssub.reload.payee_id, location.reload.payee_id ]
+    newest = @budget.reload.server_knowledge
+    assert_equal [ newest ] * 4, [ @tx_b.knowledge, sub.knowledge, sched.knowledge, location.knowledge ]
   end
 
   test "Undo refuses with nothing changed when a moved row was given another payee since" do
