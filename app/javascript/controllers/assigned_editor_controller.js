@@ -1,7 +1,8 @@
 import { Controller } from "@hotwired/stimulus"
+import { Turbo } from "@hotwired/turbo-rails"
 
-// Display/edit presentation only. The field controller still validates and the
-// submit controller still owns saving, errors and uncertain-outcome retries.
+// The field owns validation and submit owns requests. This controller keeps an
+// uncertain attempt distinct from the last amount rendered by the server.
 export default class extends Controller {
   static targets = [ "amount", "editor", "input", "error", "fallback" ]
 
@@ -18,22 +19,70 @@ export default class extends Controller {
   }
 
   leave() {
-    // The field's blur action runs first. A changed value is now either being
-    // saved or has an error that the user needs to see and correct.
-    if (!this.pending && this.errorTarget.hidden) this.close()
+    if (!this.pending && !this.uncertain && this.errorTarget.hidden) this.close()
   }
 
-  saving() { this.pending = true }
+  saving(event) {
+    if (this.pending) event.stopImmediatePropagation()
+    else this.pending = true
+  }
+
+  receive(event) {
+    const reply = event.detail.fetchResponse
+    // Only the app's explicit rejected response proves that the financial write
+    // did not happen. Let Turbo render that page, including its inline error.
+    if (!reply.succeeded && !this.rejected(reply)) event.preventDefault()
+  }
+
+  rejected(reply) {
+    return reply?.statusCode === 422 && reply.header("X-Budgetify-Assignment-Rejected") === "true"
+  }
 
   finished(event) {
-    // A successful Turbo navigation will replace this row. Until then do not
-    // reveal the old amount. On a failed request keep the editor and its text.
-    if (!event.detail?.success) this.pending = false
+    const { success, fetchResponse } = event.detail
+    if (success) return // Turbo will replace this row with the new amount.
+    this.pending = false
+    if (this.rejected(fetchResponse)) return
+    this.uncertain = true
+    this.notice("Could not confirm the save. Press Enter to retry or Escape to check the saved amount.")
   }
 
-  cancel() {
-    if (!this.pending) this.close(true)
+  escape(event) {
+    if (this.pending || this.uncertain) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!this.pending) this.checkSavedAmount()
+    }
   }
+
+  async checkSavedAmount() {
+    this.pending = true
+    this.notice("Checking the saved amount…")
+    try {
+      // A PATCH may have committed before its response was lost. Read the page
+      // once without cache and render the server's full grid and totals together.
+      const response = await fetch(location.href, { cache: "no-store", signal: AbortSignal.timeout(10000), headers: { Accept: "text/html" } })
+      if (!response.ok || !response.headers.get("Content-Type")?.includes("text/html")) throw new Error()
+      const responseHTML = await response.text()
+      const page = new DOMParser().parseFromString(responseHTML, "text/html")
+      if (!page.getElementById(this.inputTarget.id)) throw new Error()
+      if (!this.element.isConnected) return
+      Turbo.cache.clear()
+      Turbo.visit(response.url, { action: "replace", shouldCacheSnapshot: false, response: {
+        statusCode: response.status, redirected: response.redirected, responseHTML
+      } })
+    } catch {
+      this.pending = false
+      if (this.element.isConnected) this.notice("Could not check the saved amount. Your text is kept. Press Enter to retry the save or Escape to check again.")
+    }
+  }
+
+  notice(message) {
+    this.errorTarget.textContent = message
+    this.errorTarget.hidden = false
+  }
+
+  cancel() { this.close(true) }
 
   close(restoreFocus = false) {
     this.amountTarget.hidden = false
