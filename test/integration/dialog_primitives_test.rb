@@ -13,9 +13,9 @@ class DialogPrimitivesTest < ActionDispatch::IntegrationTest
     assert_select "dialog.dialog--warning[role='alertdialog']"
     assert_select "dialog[data-action*='dialog#trap']", minimum: 5
     # DLG-02 consequence confirm: facts shown, confirm disabled until a choice
-    assert_select "dialog.dialog--destructive .dialog__facts li", count: 2
-    assert_select "dialog.dialog--destructive select[required]"
-    assert_select "dialog.dialog--destructive button[data-dialog-confirm][disabled]"
+    assert_select "dialog#dlg-migrate.dialog--destructive .dialog__facts li", count: 2
+    assert_select "dialog#dlg-migrate.dialog--destructive select[required]"
+    assert_select "dialog#dlg-migrate.dialog--destructive button[data-dialog-confirm][disabled]"
     # DLG-03 inline confirm
     assert_select "[data-controller='inline-confirm'] [data-inline-confirm-target='confirm'][hidden]"
     # DLG-04 menu with toggles and a destructive entry
@@ -28,7 +28,13 @@ class DialogPrimitivesTest < ActionDispatch::IntegrationTest
     # DLG-06 non-modal overlay is an aside, not a dialog
     assert_select "aside.panel[role='complementary'][hidden]"
     # DLG-07 every dialog states what survives dismissal
-    assert_select "dialog .dialog__survives", count: 6
+    assert_select "dialog .dialog__survives", count: 7
+    # DLG-01 long-content destructive dialog: no [autofocus], a text field in a form
+    assert_select "dialog#dlg-long.dialog--destructive form .dialog__body .dialog__facts li", count: 12
+    assert_select "dialog#dlg-long [autofocus]", count: 0
+    assert_select "dialog#dlg-long input#long-note"
+    # DLG-04 viewport-edge menus in a bar fixed to the bottom of the window
+    assert_select ".dialog-demo__dock [data-controller='menu'] [role='menu']", count: 2
     # DLG-08 error dialog with retry
     assert_select "dialog.dialog--error[role='alertdialog'] [data-retry]"
   end

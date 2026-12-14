@@ -10,6 +10,42 @@
   box-shadow: 0 12px 40px color-mix(in srgb, var(--color-surface-sunken) 60%, #000);
 }
 
+/* Viewport fit and long content (DLG-01): an open dialog never grows past the
+   viewport. Header and footer stay in view and the body scrolls; a form or
+   wrapper around the parts passes the same column layout down. Long unbroken
+   words (names, amounts) wrap instead of widening the dialog. */
+.dialog[open],
+.dialog[open] > :is(form, div):has(> .dialog__body) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dialog[open] {
+  max-height: calc(100dvh - 2 * var(--space-6, 24px));
+}
+
+.dialog[open] > :is(form, div):has(> .dialog__body) {
+  flex: 1 1 auto;
+}
+
+.dialog__header,
+.dialog__footer {
+  flex: none;
+}
+
+.dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog__title,
+.dialog__body {
+  overflow-wrap: anywhere;
+}
+
 .dialog::backdrop {
   background: color-mix(in srgb, #000 55%, transparent);
 }
@@ -117,6 +153,24 @@
   border-radius: var(--radius-sm);
 }
 
+/* Viewport fit (menu_controller#place): flip above the trigger, line up with
+   its right edge, and scroll when capped. */
+.menu__list--above {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 2px;
+}
+
+.menu__list--end {
+  left: auto;
+  right: 0;
+}
+
+.menu__list[style*="max-height"] {
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
 .menu__list[hidden] {
   display: none;
 }
@@ -184,6 +238,24 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
+}
+
+.ui-preview:has(.dialog-demo__dock) {
+  padding-bottom: 72px;
+}
+
+/* Preview only: a bar fixed to the bottom of the window for the menu edge demo. */
+.dialog-demo__dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface-raised);
+  border-top: 1px solid var(--color-border-strong);
 }
 
 /* Dark theme: solid primary fills use accent-subtle (see forms.css) */

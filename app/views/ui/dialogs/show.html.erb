@@ -13,7 +13,9 @@
     <button type="button" class="btn btn--destructive" data-dialog-id="dlg-migrate" data-action="dialog#open">Delete with consequences</button>
     <button type="button" class="btn btn--secondary" data-dialog-id="dlg-error" data-action="dialog#open">Error dialog</button>
     <button type="button" class="btn btn--secondary" data-dialog-id="dlg-wizard" data-action="dialog#open">Wizard</button>
+    <button type="button" class="btn btn--destructive" data-dialog-id="dlg-long" data-action="dialog#open">Long destructive dialog</button>
   </div>
+  <p class="form-affordances">Opening focus: an [autofocus] element, else the first field, else the safe action (Cancel) in destructive, warning and alert dialogs, so Enter on open never confirms. In a destructive dialog Enter in a text field does not submit. Closing returns focus to the opener, or to its menu's trigger when the opener was a menu item. Long content scrolls inside the body with the title and actions in view.</p>
 
   <h2>Menu</h2>
   <div class="menu" data-controller="menu">
@@ -24,6 +26,26 @@
       <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="rename" data-action="menu#choose">Rename view</button></li>
       <li role="none"><button type="button" role="menuitem" class="menu__item menu__item--destructive" data-item="delete" data-action="menu#choose">Delete view</button></li>
     </ul>
+  </div>
+
+  <h2>Menu at the viewport edge</h2>
+  <p class="form-affordances">The bar below is fixed to the bottom of the window. Its menus have no room underneath, so they open above their trigger; the one at the right edge lines up with its trigger's right edge.</p>
+  <div class="dialog-demo__dock">
+    <div class="menu" data-controller="menu">
+      <button type="button" class="btn btn--secondary" aria-haspopup="menu" aria-expanded="false" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">Row actions</button>
+      <ul class="menu__list" role="menu" aria-label="Row actions" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
+        <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="duplicate" data-action="menu#choose">Duplicate</button></li>
+        <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="move" data-action="menu#choose">Move to account</button></li>
+        <li role="none"><button type="button" role="menuitem" class="menu__item" data-dialog-id="dlg-basic" data-action="dialog#open menu#choose">Open a dialog</button></li>
+      </ul>
+    </div>
+    <div class="menu" data-controller="menu">
+      <button type="button" class="btn btn--secondary" aria-haspopup="menu" aria-expanded="false" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">More</button>
+      <ul class="menu__list" role="menu" aria-label="More" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
+        <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="export" data-action="menu#choose">Export selected rows</button></li>
+        <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="print" data-action="menu#choose">Print</button></li>
+      </ul>
+    </div>
   </div>
 
   <h2>Inline confirmation</h2>
@@ -85,6 +107,33 @@
     <div class="dialog__header"><h2 class="dialog__title" id="dlg-err-t">Could not choose the image</h2></div>
     <div class="dialog__body"><p>The file could not be read. Try again or pick a different file.</p><p class="dialog__survives">Survives OK: the transaction is unchanged.</p></div>
     <div class="dialog__footer"><button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">OK</button><button type="button" class="btn btn--primary" data-action="dialog#confirm" data-retry>Try again</button></div>
+  </dialog>
+
+  <dialog id="dlg-long" class="dialog dialog--destructive" aria-labelledby="dlg-long-t" data-dialog-name="Long destructive dialog" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+    <form method="dialog">
+      <div class="dialog__header"><h2 class="dialog__title" id="dlg-long-t">Delete "EmergencyFundAndIrregularExpensesSinkingFundFor2026AndBeyond"?</h2></div>
+      <div class="dialog__body">
+        <p>Long content stays inside the window: this body scrolls while the title and the actions stay in view, and the long name above wraps.</p>
+        <ul class="dialog__facts">
+        <li>4 transactions on January 2026 use this category</li>
+        <li>7 transactions on February 2026 use this category</li>
+        <li>3 transactions on March 2026 use this category</li>
+        <li>9 transactions on April 2026 use this category</li>
+        <li>5 transactions on May 2026 use this category</li>
+        <li>6 transactions on June 2026 use this category</li>
+        <li>2 transactions on July 2026 use this category</li>
+        <li>8 transactions on August 2026 use this category</li>
+        <li>4 transactions on September 2026 use this category</li>
+        <li>7 transactions on October 2026 use this category</li>
+        <li>3 transactions on November 2026 use this category</li>
+        <li>6 transactions on December 2026 use this category</li>
+        </ul>
+        <div class="field"><label class="field__label" for="long-note">Note for the history (optional)</label><input class="field__input" id="long-note" autocomplete="off"></div>
+        <p>Enter in the note does not delete: press the Delete button itself.</p>
+        <p class="dialog__survives">Survives Cancel: the category and its history are unchanged. This is a preview; nothing is deleted.</p>
+      </div>
+      <div class="dialog__footer"><button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button><button type="submit" class="btn btn--destructive" data-action="dialog#confirm">Delete</button></div>
+    </form>
   </dialog>
 
   <dialog id="dlg-wizard" class="dialog" aria-labelledby="dlg-wiz-t" data-dialog-name="Add account" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
