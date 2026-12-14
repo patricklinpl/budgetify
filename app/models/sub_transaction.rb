@@ -5,6 +5,8 @@ class SubTransaction < ApplicationRecord
   belongs_to :payee, optional: true
   belongs_to :category, optional: true
   belongs_to :transfer_account, class_name: "Account", optional: true
+  # The counterpart row of a split-transfer child (#60), in its transfer account.
+  belongs_to :transfer_transaction, class_name: "Transaction", optional: true
 
   scope :not_deleted, -> { where(deleted: false) }
 

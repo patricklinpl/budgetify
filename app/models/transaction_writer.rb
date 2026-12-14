@@ -10,6 +10,14 @@ class TransactionWriter
   FUTURE_DATE = "The transaction date cannot be in the future.".freeze
   BAD_DATE = "The transaction date is not valid; use ISO format (e.g. 2016-12-01).".freeze
   SUB_TOTAL = "The subtransactions must add up to the transaction amount.".freeze
+  # Split-transfer children (#60): the audit's reference fixture is a split in
+  # one cash account with a child transferring to another (Savings to Cash).
+  # Card, loan and tracking accounts on either side are untested in the
+  # reference, so they are refused rather than guessed.
+  SUB_TRANSFER_ACCOUNT_TYPES = %w[checking savings cash].freeze
+  SUB_TRANSFER_SCOPE = "A split row can only transfer between two checking, savings or cash accounts on the plan for now. Nothing was changed.".freeze
+  SUB_TRANSFER_SELF = "A split row cannot transfer to the account the split is in. Nothing was changed.".freeze
+  SPLIT_TRANSFER_LOCKED = "This row is the other side of a split transfer in %<account>s. Change or delete it from that split; nothing was changed.".freeze
 
   # `history` is an UndoHistory for the browser editors. The JSON API passes
   # none, so API writes are not recorded (an Undo slice 1 limitation).
@@ -48,6 +56,7 @@ class TransactionWriter
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       sync_transfer!(transaction)
+      sync_sub_transfers!(transaction)
       apply_all_amounts!(transaction, +1)
       extra_rows.each do |row|
         raise Invalid, row.errors.full_messages.to_sentence unless row.save
@@ -78,6 +87,7 @@ class TransactionWriter
   def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, extra_rows: [], replacing: [])
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
+    refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
 
     track(:edit, transaction, extra: extra_rows + replacing) do
       apply_all_amounts!(transaction, -1)
@@ -95,6 +105,7 @@ class TransactionWriter
 
       rebuild_sub_transactions(transaction, attributes["subtransactions"]) if rebuild_subs
       sync_transfer!(transaction)
+      sync_sub_transfers!(transaction)
       apply_all_amounts!(transaction, +1)
       extra_rows.each do |row|
         raise Invalid, row.errors.full_messages.to_sentence unless row.save
@@ -108,6 +119,7 @@ class TransactionWriter
   # replacing joins the payment's estimated-interest and escrow side rows
   # (#66 LOAN-08 Slice B) to the delete as one step.
   def destroy!(transaction, replacing: [])
+    refuse_counterpart!(transaction)
     track(:delete, transaction, extra: replacing) do
       apply_all_amounts!(transaction, -1)
       replacing.each do |row|
@@ -115,6 +127,7 @@ class TransactionWriter
         row.update!(deleted: true)
       end
       transaction.transfer_transaction&.update!(deleted: true)
+      sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
       transaction.update!(deleted: true)
     end
   end
@@ -198,10 +211,25 @@ class TransactionWriter
     entries.each do |entry|
       entry = entry.respond_to?(:permit) ? entry.permit!.to_h : entry.to_h
       sub = transaction.sub_transactions.build(amount: entry["amount"], memo: entry["memo"])
-      if entry["payee_id"].present?
+      if entry["transfer_account_id"].present?
+        target = @plan.accounts.not_deleted.find_by(public_id: entry["transfer_account_id"])
+        raise Invalid, "The transfer_account_id is not valid." if target.nil?
+
+        sub.transfer_account = target
+        sub.payee = target.transfer_payee
+      elsif entry["payee_id"].present?
         sub.payee = @plan.payees.not_deleted.find_by(public_id: entry["payee_id"])
+        # A transfer payee makes the child a split transfer, as on the parent
+        # (spec: SubTransaction.transfer_account_id).
+        sub.transfer_account = sub.payee&.transfer_account
       elsif entry["payee_name"].present?
-        sub.payee = @plan.payees.not_deleted.find_or_create_by!(name: entry["payee_name"], budget: @plan)
+        sub.payee = payee_named(entry["payee_name"])
+      end
+      if sub.transfer_account
+        check_sub_transfer!(transaction, sub.transfer_account)
+        # A transfer between two on-budget accounts has no category
+        # [reference: "Category not needed" on a cash-to-cash transfer].
+        next
       end
       if entry["category_id"].present?
         # Credit Card Payment categories are ignored if supplied (spec:
@@ -215,6 +243,10 @@ class TransactionWriter
   def rebuild_sub_transactions(transaction, entries)
     return if entries.nil?
 
+    # The old children's transfer counterparts go with them; the caller has
+    # already reversed their effects. New counterparts are made by
+    # sync_sub_transfers! after the rebuild.
+    sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
     transaction.sub_transactions.each(&:destroy!)
     build_sub_transactions(transaction, entries)
     transaction.sub_transactions.each { |sub| sub.save! if sub.new_record? }
@@ -223,6 +255,10 @@ class TransactionWriter
   # Transfers auto-create and sync the paired transaction in the other
   # account (spec: transfer_account_id / transfer_transaction_id).
   def sync_transfer!(transaction)
+    # The other side of a split transfer is kept by its split child
+    # (sync_sub_transfers!), never paired here.
+    return if split_transfer_source(transaction)
+
     transfer_account = transaction.transfer_account
     pair = transaction.transfer_transaction
     if transfer_account.nil?
@@ -252,13 +288,58 @@ class TransactionWriter
     transaction.update_columns(transfer_transaction_id: pair.id) if transaction.transfer_transaction_id != pair.id
   end
 
+  # A split child that transfers to another account has its own counterpart
+  # row there: the opposite amount on the parent's date, linked from the child
+  # (sub.transfer_transaction_id) and carrying the parent account as its
+  # transfer account [reference, #60 2026-11-23: a 40 outflow child "Transfer
+  # To Cash" put a 40 inflow from Savings in the Cash register]. The memo is
+  # the child's, else the parent's [engineering]. Counterparts of children
+  # that no longer transfer are soft-deleted by the rebuild.
+  def sync_sub_transfers!(transaction)
+    transaction.sub_transactions.reload.not_deleted.each do |sub|
+      next if sub.transfer_account.nil?
+
+      pair = @plan.transactions.find_by(id: sub.transfer_transaction_id, deleted: false) if sub.transfer_transaction_id
+      pair ||= @plan.transactions.new(account: sub.transfer_account)
+      pair.assign_attributes(
+        account: sub.transfer_account,
+        date: transaction.date,
+        amount: -sub.amount.to_i,
+        memo: sub.memo.presence || transaction.memo,
+        cleared: transaction.cleared,
+        approved: transaction.approved,
+        payee: transaction.account.transfer_payee,
+        transfer_account: transaction.account,
+        transfer_transaction: nil,
+        category: nil
+      )
+      pair.save!
+      sub.update!(transfer_transaction_id: pair.id) if sub.transfer_transaction_id != pair.id
+    end
+  end
+
+  # Live counterpart rows of this transaction's split-transfer children.
+  def sub_transfer_pairs(transaction)
+    ids = SubTransaction.where(transaction_id: transaction.id, deleted: false).where.not(transfer_transaction_id: nil).pluck(:transfer_transaction_id)
+    ids.empty? ? [] : @plan.transactions.where(id: ids, deleted: false).to_a
+  end
+
+  # The split child whose counterpart this row is, or nil.
+  def split_transfer_source(transaction)
+    return nil if transaction.id.nil?
+
+    SubTransaction.not_deleted.find_by(transfer_transaction_id: transaction.id)
+  end
+
   # Applies (or reverses, with sign -1) this transaction's account and
-  # category effects, its subtransactions', and its transfer pair's.
+  # category effects, its subtransactions', its transfer pair's and its
+  # split-transfer children's counterparts'.
   def apply_all_amounts!(transaction, sign)
     transaction.reload
     transaction.apply_amounts!(sign)
     transaction.sub_transactions.not_deleted.each { |sub| apply_sub_amounts(sub, sign) }
     transaction.transfer_transaction&.apply_amounts!(sign)
+    sub_transfer_pairs(transaction).each { |pair| pair.apply_amounts!(sign) }
   end
 
   private
@@ -282,10 +363,43 @@ class TransactionWriter
       result
     end
 
+    def check_sub_transfer!(transaction, target)
+      raise Invalid, SUB_TRANSFER_SELF if target.id == transaction.account_id
+
+      eligible = ->(account) { account.on_budget? && SUB_TRANSFER_ACCOUNT_TYPES.include?(account.type) }
+      raise Invalid, SUB_TRANSFER_SCOPE unless eligible.(transaction.account) && eligible.(target)
+    end
+
+    # [engineering, reference untested] the counterpart of a split transfer
+    # follows its split child: its amount, date, payee, category and account
+    # are changed or deleted only through the split, so the pair cannot drift.
+    # Memo, cleared, approved and flags stay editable on this side.
+    def refuse_counterpart!(transaction)
+      source = split_transfer_source(transaction)
+      raise Invalid, format(SPLIT_TRANSFER_LOCKED, account: source.parent_transaction.account.name) if source
+    end
+
+    def refuse_counterpart_change!(transaction, attributes, rebuild_subs:, move_to_account:)
+      return unless split_transfer_source(transaction)
+
+      changed = move_to_account ||
+        (rebuild_subs && !attributes["subtransactions"].nil?) ||
+        (attributes.key?("amount") && !attributes["amount"].nil? && attributes["amount"].to_i != transaction.amount.to_i) ||
+        (attributes["date"].present? && parse_date(attributes["date"]) != transaction.date) ||
+        (attributes["transfer_account_id"].present? && attributes["transfer_account_id"] != transaction.transfer_account&.public_id) ||
+        (attributes["payee_id"].present? && attributes["payee_id"] != transaction.payee&.public_id) ||
+        (attributes.key?("payee_id") && attributes["payee_id"].nil? && attributes["payee_name"].blank? && attributes["transfer_account_id"].blank?) ||
+        (attributes["payee_name"].present? && attributes["transfer_account_id"].blank? && !attributes["payee_name"].casecmp?(transaction.payee&.name.to_s)) ||
+        attributes["category_id"].present?
+      refuse_counterpart!(transaction) if changed
+    end
+
     def payee_named(name)
       # Matches an existing payee ignoring case, as payee names are unique that way.
       @plan.payees.not_deleted.where("LOWER(name) = ?", name.downcase).first ||
         @plan.payees.create!(name: name)
+    rescue ActiveRecord::RecordInvalid => e
+      raise Invalid, e.record.errors.full_messages.to_sentence
     end
 
     def parse_date(value)

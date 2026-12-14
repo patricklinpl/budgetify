@@ -13,7 +13,7 @@ class SubTransactionSerializer
       category_id: sub.category&.public_id,
       category_name: sub.category&.name,
       transfer_account_id: sub.transfer_account&.public_id,
-      transfer_transaction_id: nil,
+      transfer_transaction_id: sub.transfer_transaction&.public_id,
       deleted: sub.deleted
     }
   end

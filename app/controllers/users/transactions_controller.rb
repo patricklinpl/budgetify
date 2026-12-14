@@ -226,7 +226,12 @@ module Users
 
       # [reference, captured 2026-12-02] deleting a loan payment from the source
       # register also removes its estimated-interest and escrow lines.
-      Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
+      begin
+        Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
+      rescue TransactionWriter::Invalid => e
+        # e.g. the other side of a split transfer (#60), which only its split can delete.
+        return redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: e.message
+      end
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction deleted."
     end
