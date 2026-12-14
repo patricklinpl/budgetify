@@ -179,9 +179,18 @@ class MonthlyTarget
     raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
-    category.update!(goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
-      goal_target_date: nil, goal_day: nil, goal_needs_whole_amount: !refill,
-      goal_creation_month: category.goal_creation_month || month)
+    # goal_needs_whole_amount: false marks Refill. Only a deliberate mode
+    # switch writes it, so re-saving an older Set aside target keeps its
+    # stored nil in the API serialization (no observed contract for rewriting
+    # it); switching out of Refill writes true.
+    attrs = { goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
+      goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month }
+    if refill
+      attrs[:goal_needs_whole_amount] = false
+    elsif category.goal_needs_whole_amount == false
+      attrs[:goal_needs_whole_amount] = true
+    end
+    category.update!(attrs)
   end
 
   def self.set_weekly!(category, amount, weekday:, month:)
