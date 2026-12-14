@@ -61,6 +61,7 @@ class BudgetGridTest < ActionDispatch::IntegrationTest
     user, budget, category = sign_in_with_category
     patch assign_users_budget_category_path(budget.public_id, category.public_id), params: { assigned: { amount: "10+" } }
     assert_response :unprocessable_entity
+    assert_equal "true", response.headers["X-Budgetify-Assignment-Rejected"]
     input = css_select("input#assigned_#{category.public_id}").first
     assert_equal "10+", input["value"]
     assert_equal "true", input["aria-invalid"]
