@@ -185,6 +185,7 @@ module Users
         @grid, @hidden_count = PlanGrid.build(@budget)
         @view_rows = SavedView.ordered_rows(@budget)
         @saved_views = @view_rows.filter_map(&:third)
+        response.set_header("X-Budgetify-Assignment-Rejected", "true")
         @assign_error = { id: @category.public_id, text: text, message: "#{message} Nothing was changed." }
         render "users/budgets/show", status: :unprocessable_entity
       end
