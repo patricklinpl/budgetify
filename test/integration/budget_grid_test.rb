@@ -40,6 +40,7 @@ class BudgetGridTest < ActionDispatch::IntegrationTest
     MonthAssignment.set!(budget: budget, category: category, month: Date.current.beginning_of_month, amount: 12_345, user: user)
     get users_budget_path(budget.public_id)
     assert_select ".budget-grid__exact", text: "exact 12.345", minimum: 3
+    assert_select "button.budget-grid__assigned-amount .budget-grid__exact", text: "exact 12.345"
     assert_select "input[name='assigned[amount]'][value='12.345']"
   end
 
