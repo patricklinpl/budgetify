@@ -410,7 +410,9 @@ module Users
       end
       helper_method :split_transfer_source
 
-      def stored_form = form_from_transaction(@transaction)
+      def stored_form
+        form_from_transaction(@transaction)
+      end
       helper_method :stored_form
 
       def form_from_transaction(transaction)
@@ -527,4 +529,4 @@ module Users
       end
       helper_method :category_options
   end
-  end
+end
