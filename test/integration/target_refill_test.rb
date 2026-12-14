@@ -132,3 +132,30 @@ class TargetRefillTest < ActionDispatch::IntegrationTest
     assert_equal 200_000, cat.goal_target
   end
 end
+
+class TargetRefillEditorStateTest < ActionDispatch::IntegrationTest
+  TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
+
+  setup do
+    travel_to Date.new(2026, 12, 14)
+    @user = User.create!(email_address: "refill-editor@example.com", password: "password123")
+    sign_in_as(@user)
+    @budget = PlanLifecycle.create_plan(@user, name: "Refill editor plan")
+    @cat = @budget.category_groups.create!(name: "Everyday").categories.create!(budget: @budget, name: "Dining")
+  end
+
+  test "a refused amount keeps the selected mode and cadence and the label matches the mode" do
+    patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
+      params: { target: { amount: "-1", cadence: "monthly", mode: "refill" } }, headers: TURBO
+    assert_includes response.body, "Enter an amount above zero."
+    assert_nil @cat.reload.goal_target
+    assert_select "input[name='target[mode]'][value=refill][checked]"
+    assert_select "input[name='target[cadence]'][value=monthly][checked]"
+    assert_select "label[for=target_amount]", text: "Refill up to each month"
+
+    patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
+      params: { target: { amount: "-1", cadence: "monthly", mode: "set_aside" } }, headers: TURBO
+    assert_select "input[name='target[mode]'][value=set_aside][checked]"
+    assert_select "label[for=target_amount]", text: "Set aside every month"
+  end
+end
