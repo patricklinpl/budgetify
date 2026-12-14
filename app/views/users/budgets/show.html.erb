@@ -191,14 +191,18 @@
               <td class="data-table__money" data-label="Assigned">
                 <% err = @assign_error if @assign_error && @assign_error[:id] == category.public_id %>
                 <% input_id = "assigned_#{category.public_id}" %>
-                <%= form_with url: assign_users_budget_category_path(@budget.public_id, category.public_id), method: :patch, scope: :assigned, data: { controller: "submit", action: "field:commit->submit#submit turbo:submit-end->submit#end" } do %>
-                  <div class="field<%= ' field--invalid' if err %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
+                <% edit_value = format("%.#{(row[:assigned] % 10).zero? ? 2 : 3}f", row[:assigned] / 1000.0) %>
+                <%= form_with url: assign_users_budget_category_path(@budget.public_id, category.public_id), method: :patch, scope: :assigned, class: "budget-grid__assigned", data: { controller: "submit assigned-editor", action: "field:commit->submit#submit field:commit->assigned-editor#saving field:cancel->assigned-editor#cancel turbo:submit-end->submit#end turbo:submit-end->assigned-editor#finished" } do %>
+                  <button type="button" class="budget-grid__assigned-amount" data-testid="assigned-editor-<%= category.public_id %>" hidden data-assigned-editor-target="amount" data-action="assigned-editor#open">
+                    <span class="data-table__sr">Edit assigned for <%= category.name %>: </span><%= grid_money(fmt, row[:assigned]) %>
+                  </button>
+                  <div class="field<%= ' field--invalid' if err %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true" data-field-committed-value="<%= edit_value %>" data-assigned-editor-target="editor">
                     <label class="data-table__sr" for="<%= input_id %>">Assigned for <%= category.name %></label>
-                    <input class="field__input field__input--money" id="<%= input_id %>" name="assigned[amount]" value="<%= err ? err[:text] : format("%.#{(row[:assigned] % 10).zero? ? 2 : 3}f", row[:assigned] / 1000.0) %>" inputmode="decimal" autocomplete="off" aria-describedby="<%= input_id %>-err"<%= raw(' aria-invalid="true" autofocus') if err %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
-                    <span class="field__error" id="<%= input_id %>-err" data-field-target="error" role="alert"<%= ' hidden' unless err %>><%= err[:message] if err %></span>
+                    <input class="field__input field__input--money" id="<%= input_id %>" name="assigned[amount]" value="<%= err ? err[:text] : edit_value %>" inputmode="decimal" autocomplete="off" aria-describedby="<%= input_id %>-err"<%= raw(' aria-invalid="true" autofocus') if err %> data-field-target="input" data-assigned-editor-target="input" data-action="keydown->field#keydown blur->field#blur blur->assigned-editor#leave input->field#typing">
+                    <span class="field__error" id="<%= input_id %>-err" data-field-target="error" data-assigned-editor-target="error" role="alert"<%= ' hidden' unless err %>><%= err[:message] if err %></span>
                     <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
                   </div>
-                  <button type="submit" class="btn btn--secondary" aria-label="Set assigned for <%= category.name %>">Set</button>
+                  <button type="submit" class="btn btn--secondary" data-assigned-editor-target="fallback" aria-label="Set assigned for <%= category.name %>">Set</button>
                 <% end %>
               </td>
               <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, row[:activity]) %></td>
