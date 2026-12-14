@@ -178,4 +178,20 @@ class AccountValidationTest < ActionDispatch::IntegrationTest
     assert_select "#account_note[aria-invalid=true]", text: "x" * 2001
     assert_equal [ "Everyday", nil ], [ account.reload.name, account.note ]
   end
+
+  # A hidden escrow is disabled, so a browser never sends it; a no-JS or
+  # scripted submission that does is ignored for every type but Mortgage.
+  test "an escrow sent for a non-mortgage type is ignored on add and on edit" do
+    post "#{@base}/accounts", params: { account: { name: "Plain", type: "checking", balance: "5", escrow_choice: "yes", escrow: "20.005" } }
+    assert_equal [ 5_000, nil ], @plan.accounts.find_by!(name: "Plain").then { |a| [ a.balance, a.escrow ] }
+    post "#{@base}/accounts", params: { account: { name: "Car", type: "autoLoan", balance: "1000", rate: "5", payment: "50", pair: "none", escrow_choice: "yes", escrow: "20.005" } }
+    car = @plan.accounts.find_by!(name: "Car")
+    assert_nil car.escrow
+
+    mortgage = Account.open!(budget: @plan, attributes: { "name" => "Home", "type" => "mortgage", "balance" => -1_000_000,
+      "interest_rate" => 5, "minimum_payment" => 100_000, "escrow" => 20_000 })
+    patch "#{@base}/accounts/#{mortgage.public_id}", params: { account: { name: "Home", type: "autoLoan", rate: "5", payment: "100", escrow: "20.005" } }
+    assert_redirected_to "#{@base}?account=#{mortgage.public_id}"
+    assert_equal [ "autoLoan", nil ], [ mortgage.reload.type, mortgage.escrow ]
+  end
 end
