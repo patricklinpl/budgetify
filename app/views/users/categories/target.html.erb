@@ -40,8 +40,19 @@
         "Assign $200.00 more to meet your target." and fully funded reads
         "You've met your target!". A monthly target's panel keeps its
         remaining/nothing-remaining wording; its funded state is not captured. %>
+    <% if MonthlyTarget.refill?(@category) %>
+      <%# #58 TARGET-05 [reference, captured 2026-12-14]: panel wording and figures.
+          Funded counts carried available plus Assigned, ignores current-month
+          spending, and is unclamped; To Go is target minus Funded floored at
+          zero. "more" appears only when partially funded. %>
+      <% funded = MonthlyTarget.funded(@category, @month) %>
+      <p>Target: Refill up to <%= money_with_exact(fmt, @category.goal_target) %> each month. <%= @month.strftime("%B %Y") %>: needed this month <%= money_with_exact(fmt, @category.goal_target) %>, funded <%= money_with_exact(fmt, funded) %>, to go <%= money_with_exact(fmt, @remaining) %>.
+        <% if funded >= @category.goal_target.to_i %>You've met your target!<% else %>
+          <%= funded.positive? ? "#{[ funded * 100 / @category.goal_target.to_i, 0 ].max}% funded. " : "0% funded. " %>Assign <%= money_with_exact(fmt, @remaining) %><%= funded.positive? ? " more" : "" %> to meet your target.<% end %></p>
+    <% else %>
     <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month.<% if debt %> <%= MonthlyTarget.due_phrase(@category, month: @month)[:panel] %>.<% end %> <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %><% if debt %>. <%= @remaining.positive? ? "Assign #{money_with_exact(fmt, @remaining)} more to meet your target." : "You've met your target!" %><% else %>,
       <% if @remaining.positive? %>remaining <%= money_with_exact(fmt, @remaining) %>.<% else %>nothing remaining.<% end %><% end %></p>
+    <% end %>
     <% if @remaining.positive? %>
       <%= form_with url: target_assign_users_budget_category_path(@budget.public_id, @category.public_id), method: :post, class: "plan-settings__form" do %>
         <input type="hidden" name="expected_remaining" value="<%= @remaining %>">
@@ -90,6 +101,14 @@
               <% end %>
             </select>
           </div>
+        <%# #58 TARGET-05 [reference]: the monthly editor's observed "Next month
+            I want to" choice and explanations; weekly cadence keeps no choice. %>
+        <% mode = @mode_text || (MonthlyTarget.refill?(@category) ? "refill" : "set_aside") %>
+        <fieldset class="field" data-target-cadence-target="modeField"<%= " hidden" if cadence == "weekly" %>>
+          <legend class="field__label">Next month I want to</legend>
+          <label class="choice"><input type="radio" name="target[mode]" value="set_aside"<%= " checked" if mode == "set_aside" %>><span>Set aside another &mdash; <span class="field__hint">Use for: bills, subscriptions, saving over time.</span></span></label>
+          <label class="choice"><input type="radio" name="target[mode]" value="refill"<%= " checked" if mode == "refill" %>><span>Refill up to &mdash; <span class="field__hint">Use for: gasoline, fun money, dining out. Whatever you don't spend will get applied toward next month's target.</span></span></label>
+        </fieldset>
         </div>
       <% end %>
       <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
