@@ -112,8 +112,13 @@ module Users
               MonthlyTarget.set_weekly!(@category, parsed.milliunits, weekday: weekday, month: cover_month)
             end
           else
+            # #58 TARGET-05: the monthly editor's "Next month I want to" choice
+            # (observed options "Set aside another" and "Refill up to").
+            @mode_text = params.dig(:target, :mode).presence || "set_aside"
+            return render_target_error("Choose what happens next month.") unless %w[set_aside refill].include?(@mode_text)
+
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
-              MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+              MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month, refill: @mode_text == "refill")
             end
           end
         end
