@@ -119,7 +119,7 @@ class PlanMenuSystemTest < ApplicationSystemTestCase
     assert_current_path users_budget_path(created.public_id)
     assert_selector ".app-shell-plan-name", text: "TEST New Plan"
     assert_selector ".app-shell-empty", text: "No accounts yet."
-    assert_selector ".shell-pill[aria-label='Ready to Assign'] .shell-pill-amount", text: "$0.00"
+    assert_selector ".shell-pill--zero .shell-pill-amount", text: "$0.00"
     assert_selector ".budget-grid", text: "Groceries"
 
     # The other plans are untouched and still switch back to their own state.
