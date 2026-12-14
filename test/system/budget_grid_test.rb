@@ -152,6 +152,103 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     assert_equal 1_200_000, assigned
   end
 
+  test "Escape after an unconfirmed save reopens the amount actually stored" do
+    field = grid_field
+    page.execute_script(<<~JS)
+      window.__real = window.fetch;
+      window.fetch = function(request, options) {
+        if (options?.method?.toUpperCase() === "POST") return Promise.reject(new TypeError("No response"));
+        return window.__real(request, options);
+      };
+    JS
+    grid_enter(field, "30")
+    assert_text "Press Enter to retry or Escape to check the saved amount"
+    assert_field "Assigned for Zebra fund", with: "30"
+    field.send_keys(:escape)
+    assert_button "Edit assigned for Zebra fund: $0.00", exact: true
+    assert_no_field "Assigned for Zebra fund"
+    grid_field
+    assert_field "Assigned for Zebra fund", with: "0.00"
+    assert_equal 0, assigned
+    assert_equal 0, @plan.money_movements.count
+  end
+
+  test "Escape reconciles if the write completed but its response was lost" do
+    field = grid_field
+    page.execute_script(<<~JS)
+      window.__real = window.fetch;
+      window.fetch = async function(request, options) {
+        const response = await window.__real(request, options);
+        if (options?.method?.toUpperCase() === "POST") throw new TypeError("Reply lost after write");
+        return response;
+      };
+    JS
+    grid_enter(field, "30")
+    assert_text "Press Enter to retry or Escape to check the saved amount"
+    assert_field "Assigned for Zebra fund", with: "30"
+    assert_equal 30_000, assigned
+    field.send_keys(:escape)
+    assert_button "Edit assigned for Zebra fund: $30.00", exact: true
+    assert_no_field "Assigned for Zebra fund"
+    grid_field
+    assert_field "Assigned for Zebra fund", with: "30.00"
+    assert_equal 1, @plan.money_movements.count
+  end
+
+  test "an unavailable reconciliation keeps the attempted value and Escape can check again" do
+    field = grid_field
+    page.execute_script("window.__real = window.fetch; window.fetch = () => Promise.reject(new TypeError('Offline'));")
+    grid_enter(field, "30")
+    assert_text "Press Enter to retry or Escape to check the saved amount"
+    field.send_keys(:escape)
+    assert_text "Could not check the saved amount. Your text is kept."
+    assert_field "Assigned for Zebra fund", with: "30"
+    assert_no_button "Edit assigned for Zebra fund: $0.00", exact: true
+    page.execute_script("window.fetch = window.__real")
+    field.send_keys(:escape)
+    assert_button "Edit assigned for Zebra fund: $0.00", exact: true
+    grid_field
+    assert_field "Assigned for Zebra fund", with: "0.00"
+  end
+
+  test "a confirmed server rejection cancels against the server baseline" do
+    field = grid_field
+    page.execute_script(<<~JS)
+      window.__real = window.fetch;
+      window.fetch = function(request, options) {
+        if (options?.method?.toUpperCase() === "POST") options.body.set("assigned[amount]", "10+");
+        return window.__real(request, options);
+      };
+    JS
+    grid_enter(field, "30")
+    assert_text "Nothing was changed"
+    assert_field "Assigned for Zebra fund", with: "10+"
+    page.execute_script("window.fetch = () => { throw new Error('confirmed rejection must not recheck'); };")
+    find_field("Assigned for Zebra fund").send_keys(:escape)
+    assert_button "Edit assigned for Zebra fund: $0.00", exact: true
+    grid_field
+    assert_field "Assigned for Zebra fund", with: "0.00"
+    assert_equal 0, @plan.money_movements.count
+  end
+
+  test "an unmarked HTTP failure is uncertain even when it has a response" do
+    field = grid_field
+    page.execute_script(<<~JS)
+      window.__real = window.fetch;
+      window.fetch = function(request, options) {
+        if (options?.method?.toUpperCase() === "POST") return Promise.resolve(new Response("Gateway error", {status: 502}));
+        return window.__real(request, options);
+      };
+    JS
+    grid_enter(field, "30")
+    assert_text "Press Enter to retry or Escape to check the saved amount"
+    assert_field "Assigned for Zebra fund", with: "30"
+    field.send_keys(:escape)
+    assert_button "Edit assigned for Zebra fund: $0.00", exact: true
+    grid_field
+    assert_field "Assigned for Zebra fund", with: "0.00"
+  end
+
   test "invalid text is kept with an inline error and nothing is saved; Escape restores" do
     field = grid_field
     field.set("0.004")
