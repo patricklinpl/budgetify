@@ -88,7 +88,7 @@ class ReconciledSplitWarningTest < ActionDispatch::IntegrationTest
     assert_select "button[data-reconcile-guard-save]", text: "Save split"
     @transaction.update_columns(cleared: "cleared")
     get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
-    assert_select "dialog", count: 0
+    assert_select "dialog#dlg-reconciled-save", count: 0
     assert_select "button[type=submit][value=save]", text: "Save split"
   end
 end

@@ -136,7 +136,8 @@ class ReconciledRowWarningTest < ActionDispatch::IntegrationTest
     assert_select "dialog#dlg-reconciled-delete h2", text: "Delete Reconciled Transaction?"
     assert_select "dialog#dlg-reconciled-delete button[type=submit][name=confirm_reconciled][value='1']", text: "Delete"
     get edit_users_budget_account_transaction_path(@budget.public_id, @account.public_id, @other.public_id)
-    assert_select "dialog", count: 0
+    assert_select "dialog#dlg-reconciled-save", count: 0
+    assert_select "dialog#dlg-reconciled-delete", count: 0
   end
 
   test "another user's plan cannot reach the reconciled row, even with the confirmation" do

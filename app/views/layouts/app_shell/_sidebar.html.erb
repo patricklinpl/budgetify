@@ -112,7 +112,11 @@
     </details>
   <% end %>
 
-  <div class="app-shell-sidebar-footer">
+  <div class="app-shell-sidebar-footer" data-controller="dialog">
+    <button type="button" class="app-shell-signout app-shell-shortcuts" data-initial="?" title="Keyboard Shortcuts"
+            aria-label="Keyboard Shortcuts" aria-haspopup="dialog" aria-controls="keyboard-shortcuts"
+            data-dialog-id="keyboard-shortcuts" data-action="dialog#open">Keyboard Shortcuts</button>
+    <%= render "layouts/app_shell/keyboard_shortcuts" %>
     <%= button_to "Sign out", session_path, method: :delete, class: "app-shell-signout", title: "Sign out", form: { class: "app-shell-signout-form" }, data: { initial: "S" } %>
   </div>
 </nav>
