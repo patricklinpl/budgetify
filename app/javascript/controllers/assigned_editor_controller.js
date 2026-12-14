@@ -8,7 +8,13 @@ export default class extends Controller {
 
   connect() {
     this.fallbackTarget.hidden = true
-    if (this.errorTarget.hidden) this.close()
+    const restoreFocus = this.amountTarget.hasAttribute("data-assigned-editor-restore-focus")
+    this.amountTarget.removeAttribute("data-assigned-editor-restore-focus")
+    if (this.errorTarget.hidden) this.close(restoreFocus && document.activeElement === document.body)
+  }
+
+  disconnect() {
+    this.reconciliationRender?.abort()
   }
 
   open() {
@@ -58,6 +64,8 @@ export default class extends Controller {
   async checkSavedAmount() {
     this.pending = true
     this.notice("Checking the saved amount…")
+    const input = this.inputTarget
+    const mayRestore = document.activeElement === input
     try {
       // A PATCH may have committed before its response was lost. Read the page
       // once without cache and render the server's full grid and totals together.
@@ -65,11 +73,25 @@ export default class extends Controller {
       if (!response.ok || !response.headers.get("Content-Type")?.includes("text/html")) throw new Error()
       const responseHTML = await response.text()
       const page = new DOMParser().parseFromString(responseHTML, "text/html")
-      if (!page.getElementById(this.inputTarget.id)) throw new Error()
+      const newAmount = page.getElementById(input.id)?.closest("form")?.querySelector("[data-assigned-editor-target='amount']")
+      if (!newAmount) throw new Error()
       if (!this.element.isConnected) return
+      newAmount.setAttribute("data-assigned-editor-restore-focus", "")
+      const render = this.reconciliationRender = new AbortController()
+      document.addEventListener("turbo:before-render", (event) => {
+        const incoming = event.detail.newBody.querySelector("[data-assigned-editor-restore-focus]")
+        if (!incoming) return
+        render.abort()
+        const renderBody = event.detail.render
+        event.detail.render = (currentBody, newBody) => {
+          // Check at replacement time, not when Escape or the read started.
+          if (!mayRestore || document.activeElement !== input) incoming.removeAttribute("data-assigned-editor-restore-focus")
+          return renderBody(currentBody, newBody)
+        }
+      }, { signal: render.signal })
       Turbo.cache.clear()
       Turbo.visit(response.url, { action: "replace", shouldCacheSnapshot: false, response: {
-        statusCode: response.status, redirected: response.redirected, responseHTML
+        statusCode: response.status, redirected: response.redirected, responseHTML: page.documentElement.outerHTML
       } })
     } catch {
       this.pending = false
