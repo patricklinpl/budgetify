@@ -310,25 +310,35 @@ body.app-shell-body {
 }
 
 .shell-pill {
+  box-sizing: border-box;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: var(--space-2) var(--space-5);
-  border-radius: var(--radius-pill);
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: max-content;
+  min-inline-size: min(13rem, 100%);
+  max-inline-size: 100%;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg);
   background: var(--color-surface-sunken);
   border: var(--border-width) solid var(--color-border);
   color: var(--color-text-primary);
 }
+
+.shell-pill-copy { display: grid; min-inline-size: 0; overflow-wrap: anywhere; }
+.shell-pill--positive { background: var(--color-pill-positive-bg); color: var(--color-pill-positive-text); border-color: transparent; }
+.shell-pill--negative { background: var(--color-status-negative-subtle); color: var(--color-status-negative-text); border-color: var(--color-status-negative-border); }
+.shell-pill--zero { background: var(--color-pill-zero-bg); }
+.shell-pill--unavailable { border-style: dashed; }
+.shell-pill-check { flex: none; font-size: var(--font-size-lg); }
 
 .shell-pill-amount {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
 }
 
-.shell-pill-label {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
+.shell-pill-label { font-size: var(--font-size-sm); }
+
 
 .shell-chips {
   display: flex;
@@ -567,9 +577,7 @@ a.shell-chip { text-decoration: none; }
 .payee-list__form .field { flex: 1 1 14rem; min-width: 0; }
 
 /* Plan header layout slice: no eyebrow, h1 drawn only where the sidebar rail
-   hides the plan name, month and Ready to Assign grouped on the left. The
-   Ready to Assign block stays neutral: its amount is a placeholder, so no
-   green or other status color implies known funds. */
+   hides the plan name, month and Ready to Assign grouped on the left. The banner is display-only. */
 .shell-header--plan .shell-header-row {
   justify-content: flex-start;
   gap: var(--space-5);
@@ -614,12 +622,6 @@ a.shell-chip { text-decoration: none; }
     flex-basis: 100%;
     font-size: var(--font-size-lg);
   }
-}
-
-.shell-header--plan .shell-pill {
-  align-items: flex-start;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-lg);
 }
 
 /* Column allocation: the inspector takes a third column only while the main

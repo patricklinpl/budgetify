@@ -92,6 +92,30 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
     assert_select ".shell-header--plan .shell-pill-amount", ActionController::Base.helpers.number_to_currency(api / 1000.0)
   end
 
+  test "Ready to Assign distinguishes positive, zero and negative without offering an action" do
+    month = Date.current.beginning_of_month
+    [ [ 10_000, "positive", "$90.00", "Ready to Assign" ],
+      [ 100_000, "zero", "$0.00", "All Money Assigned" ],
+      [ 400_000, "negative", "-$300.00", "Ready to Assign" ] ].each do |assigned, state, amount, label|
+      MonthAssignment.set!(budget: @budget, category: @dining, month: month, amount: assigned, user: @user)
+      get users_budget_path(@budget.public_id)
+      assert_select ".shell-pill--#{state}" do
+        assert_select ".shell-pill-amount", amount
+        assert_select ".shell-pill-label", label
+        assert_select ".shell-pill-check[aria-hidden='true']", count: state == "zero" ? 1 : 0
+        assert_select "button, a, [tabindex], [role=button]", count: 0
+      end
+    end
+  end
+
+  test "the plan header distinguishes unavailable figures on an invalid assignment render" do
+    patch assign_users_budget_category_path(@budget.public_id, @dining.public_id), params: { assigned: { amount: "10+" } }
+    assert_response :unprocessable_entity
+    assert_select ".shell-pill--unavailable .shell-pill-amount", "—"
+    assert_select ".shell-pill--unavailable .shell-pill-label", "Ready to Assign unavailable"
+    assert_select ".shell-pill--zero", count: 0
+  end
+
   test "Cost to Be Me totals the monthly targets, hidden categories included" do
     hidden = @dining.category_group.categories.create!(budget: @budget, name: "Hidden target", hidden: true)
     MonthlyTarget.set!(@dining, 12_000, month: Date.current.beginning_of_month)

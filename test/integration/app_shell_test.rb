@@ -61,7 +61,7 @@ class AppShellTest < ActionDispatch::IntegrationTest
     assert_select ".shell-header--plan .shell-eyebrow", count: 0
     assert_select ".shell-header--plan h1.shell-plan-title", "Household"
     assert_select ".shell-header--plan .shell-month-label"
-    assert_select ".shell-header--plan .shell-pill", /Ready to Assign/
+    assert_select ".shell-header--plan .shell-pill--zero .shell-pill-label", "All Money Assigned"
     assert_select ".shell-header--plan .shell-chip", count: 6
     assert_select ".shell-header--plan .shell-toolbar button", text: "Add Category Group"
     assert_select ".app-shell-inspector .shell-panel", count: 3
