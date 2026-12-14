@@ -110,6 +110,27 @@ class BankFileImportTest < ActiveSupport::TestCase
     assert_equal "Date,Payee,Memo,Amount", converted.csv.lines.first.chomp
   end
 
+  test "[engineering] a QIF record uses the U amount when T is absent" do
+    qif = "!Type:Bank\nD11/23/2026\nU-7.50\nPUnit\n^\n"
+    rows, problems = rows_for(qif, "u.qif")
+    assert_equal [ [ Date.new(2026, 11, 23), "Unit", nil, -7_500 ] ], rows
+    assert_empty problems
+  end
+
+  test "[engineering] an OFX transaction uses PAYEE when NAME is absent" do
+    ofx = "<OFX><STMTTRN><DTPOSTED>20261123<TRNAMT>-2.00<PAYEE>Payee Only<MEMO>Synthetic memo</STMTTRN></OFX>"
+    rows, problems = rows_for(ofx, "payee.ofx")
+    assert_equal [ [ Date.new(2026, 11, 23), "Payee Only", "Synthetic memo", -2_000 ] ], rows
+    assert_empty problems
+  end
+
+  test "[engineering] a fractional-cent amount is skipped with its reason" do
+    qif = "!Type:Bank\nD11/23/2026\nT-1.234\nPThree\n^\n"
+    rows, problems = rows_for(qif, "fractional-cent.qif")
+    assert_empty rows
+    assert_equal [ "Skipped record 1: the amount has more than two decimals" ], problems
+  end
+
   test "bank_file? goes by extension or content" do
     assert BankFileImport.bank_file?("a.QFX", "")
     assert BankFileImport.bank_file?("a.txt", "!Type:Bank\n")
