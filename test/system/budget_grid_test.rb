@@ -21,7 +21,8 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
 
   # Stimulus connects after load; typing before that would skip the controller.
   def grid_field
-    assert_selector "[data-controller~=field][data-field-ready=true]", minimum: 1
+    assert_selector "[data-controller~=field][data-field-ready=true]", minimum: 1, visible: :all
+    find("[data-testid='assigned-editor-#{@category.public_id}']").click
     find_field("Assigned for Zebra fund")
   end
 
@@ -90,6 +91,27 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     @category.reload.month_category_for(Date.current.beginning_of_month).budgeted.to_i
   end
 
+  test "Assigned shows a formatted amount until opened and ignores an unchanged blur" do
+    amount = find_button("Edit assigned for Zebra fund: $0.00", exact: true)
+    assert_no_field "Assigned for Zebra fund"
+    assert_no_button "Set assigned for Zebra fund"
+    amount.send_keys(:enter)
+    field = find_field("Assigned for Zebra fund")
+    assert_equal [ true, 0, 4 ], page.evaluate_script(<<~JS, field)
+      [document.activeElement === arguments[0], arguments[0].selectionStart, arguments[0].selectionEnd]
+    JS
+    field.send_keys(:tab)
+    assert_no_field "Assigned for Zebra fund"
+    assert_equal 0, @plan.money_movements.count
+
+    grid_field.set("43.21")
+    find_field("Assigned for Zebra fund").send_keys(:tab)
+    assert_text "Zebra fund assigned $43.21"
+    assert_button "Edit assigned for Zebra fund: $43.21", exact: true
+    assert_equal 43_210, assigned
+    assert_equal 1, @plan.money_movements.count
+  end
+
   test "Enter commits an expression and saves it" do
     field = grid_field
     grid_enter(field, "10+5*2")
@@ -117,7 +139,7 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     field = grid_field
     field.set("1200")
     # Hold the request to look at the page before the server answers.
-    page.execute_script("window.__subs = 0; document.querySelectorAll('form[data-controller=submit]').forEach(f => f.addEventListener('submit', e => { window.__subs++; e.preventDefault() }))")
+    page.execute_script("window.__subs = 0; document.querySelectorAll('form[data-controller~=submit]').forEach(f => f.addEventListener('submit', e => { window.__subs++; e.preventDefault() }))")
     field.send_keys(:enter, :enter, :tab)
     assert_equal 1, page.evaluate_script("window.__subs")
     assert_field "Assigned for Zebra fund", with: "1200"
@@ -139,10 +161,13 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     assert_equal "true", find_field("Assigned for Zebra fund")["aria-invalid"]
     assert_equal 0, assigned
     find_field("Assigned for Zebra fund").send_keys(:escape)
+    assert_no_field "Assigned for Zebra fund"
+    assert_selector "button:focus", text: "$0.00"
+    grid_field
     assert_field "Assigned for Zebra fund", with: "0.00"
 
     # Client and server share one amount ceiling.
-    field = grid_field
+    field = find_field("Assigned for Zebra fund")
     field.set("1000000000")
     field.send_keys(:enter)
     assert_text "That amount is too large"
@@ -158,7 +183,9 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     visit users_budget_path(@plan.public_id)
     assert_selector "td[data-label=Activity]", minimum: 2, visible: true
     assert_equal false, page.evaluate_script("document.documentElement.scrollWidth > document.documentElement.clientWidth")
-    [ ".budget-grid input.field__input", ".budget-grid .btn", ".budget-grid td a" ].each do |selector|
+    assert_operator first(".budget-grid__assigned-amount").native.rect.height, :>=, 44
+    grid_field
+    [ ".budget-grid input.field__input", ".budget-grid td a" ].each do |selector|
       element = first(selector)
       assert_operator element.native.rect.height, :>=, 44, selector
     end
