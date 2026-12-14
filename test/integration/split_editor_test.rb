@@ -239,6 +239,12 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
     get edit_users_budget_account_transaction_split_path(@budget.public_id, cash.public_id, pair.public_id)
     assert_redirected_to users_budget_account_transactions_path(@budget.public_id, cash.public_id)
 
+    get edit_users_budget_account_transaction_path(@budget.public_id, cash.public_id, pair.public_id)
+    assert_select "[role=status]", text: /other side of a split transfer in Checking/
+    assert_select "a[href='#{edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)}']", text: "Open the split in Checking"
+    assert_select "button", text: "Delete transaction", count: 0
+    assert_select "a", text: "Split this transaction", count: 0
+
     delete users_budget_account_transaction_path(@budget.public_id, cash.public_id, pair.public_id)
     assert_redirected_to users_budget_account_transactions_path(@budget.public_id, cash.public_id)
     assert_match(/other side of a split transfer in Checking/, flash[:alert])

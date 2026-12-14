@@ -401,6 +401,14 @@ module Users
       end
       helper_method :reconciled_counterpart
 
+      # The split row this transaction is the counterpart of (#60), or nil.
+      def split_transfer_source
+        return if @transaction&.id.nil?
+
+        @split_transfer_source ||= SubTransaction.not_deleted.find_by(transfer_transaction_id: @transaction.id)
+      end
+      helper_method :split_transfer_source
+
       def stored_form = form_from_transaction(@transaction)
       helper_method :stored_form
 

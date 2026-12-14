@@ -87,8 +87,10 @@ class SplitTransferTest < ActiveSupport::TestCase
 
   test "editing the child's amount, the parent's date and turning the child back to a category keep one live counterpart" do
     split = create_split([ to_cash(-40_000), groceries(10_000) ])
+    first_pair = counterparts.sole
     resplit(split, [ to_cash(-35_000), groceries(5_000) ])
     assert_equal 35_000, counterparts.sole.amount
+    assert_equal first_pair.public_id, counterparts.sole.public_id, "an edit keeps the counterpart's id"
     assert_equal 35_000, @cash.reload.balance
     assert_equal(-30_000, @savings.reload.balance)
 
@@ -99,6 +101,7 @@ class SplitTransferTest < ActiveSupport::TestCase
 
     resplit(split, [ groceries(-35_000), groceries(5_000) ])
     assert_equal 0, counterparts.count
+    assert first_pair.reload.deleted
     assert_equal 0, @cash.reload.balance
     assert_equal(-30_000, @savings.reload.balance)
   end
@@ -137,6 +140,27 @@ class SplitTransferTest < ActiveSupport::TestCase
     assert_equal "cleared", pair.cleared
     assert_equal 40_000, @cash.reload.cleared_balance
     assert_equal split.reload.sub_transactions.find_by!(transfer_account_id: @cash.id).transfer_transaction_id, pair.id
+  end
+
+  test "two transfer children each keep their own counterpart, and a third account's child gets a new one" do
+    checking = @plan.accounts.create!(name: "Checking", type: "checking")
+    split = create_split([ to_cash(-10_000), to_cash(-20_000) ])
+    ids = counterparts.order(:amount).pluck(:public_id)
+    assert_equal [ 10_000, 20_000 ], counterparts.order(:amount).pluck(:amount)
+    resplit(split, [ to_cash(-12_000), { "amount" => -18_000, "transfer_account_id" => checking.public_id } ])
+    assert_equal [ 12_000 ], counterparts.pluck(:amount)
+    assert_includes ids, counterparts.sole.public_id
+    assert_equal [ 18_000 ], checking.transactions.not_deleted.pluck(:amount)
+    assert_equal 12_000, @cash.reload.balance
+    assert_equal 18_000, checking.reload.balance
+    assert_equal(-30_000, @savings.reload.balance)
+
+    @history.undo!
+    assert_equal [ 10_000, 20_000 ], counterparts.order(:amount).pluck(:amount)
+    assert_equal ids, counterparts.order(:amount).pluck(:public_id)
+    assert_equal 0, checking.transactions.not_deleted.count
+    assert_equal 30_000, @cash.reload.balance
+    assert_equal 0, checking.reload.balance
   end
 
   test "transfers to card, tracking or the split's own account are refused and nothing is written" do

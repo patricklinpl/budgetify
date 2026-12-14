@@ -84,12 +84,15 @@ class SplitTransferApiTest < ActionDispatch::IntegrationTest
   test "updating the split's child amount moves the counterpart with it" do
     create_split
     split_id = response.parsed_body.dig("data", "transaction", "id")
+    pair_id = @cash.transactions.not_deleted.sole.public_id
     put "#{base}/#{split_id}", params: { transaction: { amount: -25_000, subtransactions: [
       { amount: -35_000, payee_id: @cash.transfer_payee.public_id },
       { amount: 10_000, category_id: @groceries.public_id }
     ] } }, headers: headers, as: :json
     assert_response :ok
     assert_equal [ 35_000 ], @cash.transactions.not_deleted.pluck(:amount)
+    child = response.parsed_body.dig("data", "transaction", "subtransactions").find { |sub| sub["transfer_account_id"] }
+    assert_equal pair_id, child.fetch("transfer_transaction_id"), "the counterpart keeps its id across the edit"
     assert_equal 35_000, @cash.reload.balance
     assert_equal(-25_000, @savings.reload.balance)
   end

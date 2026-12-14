@@ -243,10 +243,11 @@ class TransactionWriter
   def rebuild_sub_transactions(transaction, entries)
     return if entries.nil?
 
-    # The old children's transfer counterparts go with them; the caller has
-    # already reversed their effects. New counterparts are made by
-    # sync_sub_transfers! after the rebuild.
-    sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
+    # The old children's transfer counterparts (whose effects the caller has
+    # already reversed) are kept aside: sync_sub_transfers! reuses one for a
+    # new child transferring to the same account, so its id survives an edit,
+    # and soft-deletes the rest.
+    @spare_counterparts = sub_transfer_pairs(transaction)
     transaction.sub_transactions.each(&:destroy!)
     build_sub_transactions(transaction, entries)
     transaction.sub_transactions.each { |sub| sub.save! if sub.new_record? }
@@ -293,13 +294,17 @@ class TransactionWriter
   # (sub.transfer_transaction_id) and carrying the parent account as its
   # transfer account [reference, #60 2026-11-23: a 40 outflow child "Transfer
   # To Cash" put a 40 inflow from Savings in the Cash register]. The memo is
-  # the child's, else the parent's [engineering]. Counterparts of children
-  # that no longer transfer are soft-deleted by the rebuild.
+  # the child's, else the parent's; cleared and approved follow the parent,
+  # as sync_transfer! mirrors them for an ordinary transfer [engineering].
+  # Counterparts of children that no longer transfer are soft-deleted.
   def sync_sub_transfers!(transaction)
-    transaction.sub_transactions.reload.not_deleted.each do |sub|
+    spare = @spare_counterparts || []
+    @spare_counterparts = nil
+    transaction.sub_transactions.reload.not_deleted.order(:id).each do |sub|
       next if sub.transfer_account.nil?
 
       pair = @plan.transactions.find_by(id: sub.transfer_transaction_id, deleted: false) if sub.transfer_transaction_id
+      pair ||= spare.find { |row| row.account_id == sub.transfer_account_id }.tap { |row| spare.delete(row) }
       pair ||= @plan.transactions.new(account: sub.transfer_account)
       pair.assign_attributes(
         account: sub.transfer_account,
@@ -316,6 +321,7 @@ class TransactionWriter
       pair.save!
       sub.update!(transfer_transaction_id: pair.id) if sub.transfer_transaction_id != pair.id
     end
+    spare.each { |row| row.update!(deleted: true) }
   end
 
   # Live counterpart rows of this transaction's split-transfer children.
