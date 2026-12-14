@@ -12,6 +12,9 @@ import { Controller } from "@hotwired/stimulus"
 export default class extends Controller {
   submit() {
     if (this.sending) return
+    // A required control still empty (the weekly target's day, #58
+    // TARGET-03) waits for the explicit Save instead of a blur auto-save.
+    if ([ ...this.element.querySelectorAll("[required]") ].some((el) => !el.disabled && el.value.trim() === "")) return
     this.sending = true
     this.element.requestSubmit()
   }
