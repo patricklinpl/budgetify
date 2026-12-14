@@ -77,7 +77,7 @@ class TargetRefillTest < ActionDispatch::IntegrationTest
   test "set-aside targets are untouched and are not refill" do
     cat = category("Rent")
     save(cat, amount: "200", cadence: "monthly", mode: "set_aside")
-    assert_equal true, cat.reload.goal_needs_whole_amount
+    assert_nil cat.reload.goal_needs_whole_amount, "set aside keeps the stored nil; only Refill writes the flag"
     assign(cat, @month, 100_000)
     assert_equal 100_000, MonthlyTarget.remaining(cat.reload, @month), "set-aside remaining is target minus Assigned"
     assert_equal 0, MonthlyTarget.funded(cat, @month)
@@ -104,6 +104,21 @@ class TargetRefillTest < ActionDispatch::IntegrationTest
     assert_select "p", text: /0% funded\. Assign \$500\.00 to meet your target\./
   end
 
+  test "a same-mode re-save keeps a stored nil; only a deliberate switch writes the flag" do
+    cat = category("Dining")
+    cat.update!(goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: 150_000)
+    save(cat, amount: "200", cadence: "monthly", mode: "set_aside")
+    assert_nil cat.reload.goal_needs_whole_amount, "re-saving Set aside keeps the stored nil"
+
+    save(cat, amount: "200", cadence: "monthly", mode: "refill")
+    assert_equal false, cat.reload.goal_needs_whole_amount, "switching to Refill writes false"
+    save(cat, amount: "200", cadence: "monthly", mode: "set_aside")
+    assert_equal true, cat.reload.goal_needs_whole_amount, "switching back writes true"
+    save(cat, amount: "250", cadence: "monthly", mode: "set_aside")
+    assert_equal true, cat.reload.goal_needs_whole_amount
+    assert_equal 250_000, cat.goal_target
+  end
+
   test "an unknown mode is refused without changing the target" do
     cat = category("Dining")
     save(cat, amount: "200", cadence: "monthly", mode: "refill")
@@ -122,7 +137,7 @@ class TargetRefillTest < ActionDispatch::IntegrationTest
     post users_budget_undo_path(@budget.public_id), headers: TURBO
     assert_equal "Undid the target change.", flash[:undo_status]
     cat.reload
-    assert_equal true, cat.goal_needs_whole_amount
+    assert_nil cat.goal_needs_whole_amount
     assert_equal 150_000, cat.goal_target
 
     post users_budget_redo_path(@budget.public_id), headers: TURBO
@@ -157,5 +172,21 @@ class TargetRefillEditorStateTest < ActionDispatch::IntegrationTest
       params: { target: { amount: "-1", cadence: "monthly", mode: "set_aside" } }, headers: TURBO
     assert_select "input[name='target[mode]'][value=set_aside][checked]"
     assert_select "label[for=target_amount]", text: "Set aside every month"
+  end
+
+  test "rejected input writes nothing and the correction saves Refill with the intended amount" do
+    assert_no_difference -> { @cat.reload.month_categories.count } do
+      patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
+        params: { target: { amount: "-1", cadence: "monthly", mode: "refill" } }, headers: TURBO
+    end
+    assert_nil @cat.reload.goal_target
+    assert_nil @cat.goal_needs_whole_amount
+
+    patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
+      params: { target: { amount: "200", cadence: "monthly", mode: "refill" } }, headers: TURBO
+    assert_redirected_to target_users_budget_category_path(@budget.public_id, @cat.public_id)
+    @cat.reload
+    assert_equal 200_000, @cat.goal_target
+    assert_equal false, @cat.goal_needs_whole_amount
   end
 end
