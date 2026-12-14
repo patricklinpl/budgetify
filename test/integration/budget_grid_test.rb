@@ -40,6 +40,7 @@ class BudgetGridTest < ActionDispatch::IntegrationTest
     MonthAssignment.set!(budget: budget, category: category, month: Date.current.beginning_of_month, amount: 12_345, user: user)
     get users_budget_path(budget.public_id)
     assert_select ".budget-grid__exact", text: "exact 12.345", minimum: 3
+    assert_select "button.budget-grid__assigned-amount .budget-grid__exact", text: "exact 12.345"
     assert_select "input[name='assigned[amount]'][value='12.345']"
   end
 
@@ -60,6 +61,7 @@ class BudgetGridTest < ActionDispatch::IntegrationTest
     user, budget, category = sign_in_with_category
     patch assign_users_budget_category_path(budget.public_id, category.public_id), params: { assigned: { amount: "10+" } }
     assert_response :unprocessable_entity
+    assert_equal "true", response.headers["X-Budgetify-Assignment-Rejected"]
     input = css_select("input#assigned_#{category.public_id}").first
     assert_equal "10+", input["value"]
     assert_equal "true", input["aria-invalid"]

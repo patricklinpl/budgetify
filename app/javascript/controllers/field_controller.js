@@ -10,7 +10,7 @@ export default class extends Controller {
   static targets = [ "input", "error", "status" ]
   // defer: the server owns the result (grid rows). Commit keeps the typed text,
   // announces "Saving" and never claims "Saved" or reformats with a currency.
-  static values = { kind: String, committed: String, defer: Boolean }
+  static values = { kind: String, committed: String, defer: Boolean, serverBaseline: Boolean }
 
   connect() {
     if (!this.hasCommittedValue) this.committedValue = this.inputTarget.value
@@ -23,7 +23,7 @@ export default class extends Controller {
   }
 
   blur() {
-    if (this.inputTarget.value !== this.committedValue) this.commit()
+    if (this.inputTarget.value !== (this.lastSubmitted ?? this.committedValue)) this.commit()
   }
 
   commit() {
@@ -47,7 +47,8 @@ export default class extends Controller {
     if (!result.ok) return this.showError(result.error)
     this.clearError()
     if (this.deferValue) {
-      this.committedValue = text
+      if (this.serverBaselineValue) this.lastSubmitted = text
+      else this.committedValue = text
       this.element.dataset.committedRaw = result.raw
       this.say("Saving")
       this.element.dispatchEvent(new CustomEvent("field:commit", { bubbles: true, detail: { raw: result.raw } }))
@@ -62,6 +63,7 @@ export default class extends Controller {
 
   cancel() {
     this.inputTarget.value = this.committedValue
+    this.lastSubmitted = undefined
     this.clearError()
     this.say("Edit cancelled, previous value restored")
     this.element.dispatchEvent(new CustomEvent("field:cancel", { bubbles: true }))

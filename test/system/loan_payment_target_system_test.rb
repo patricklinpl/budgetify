@@ -50,6 +50,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     assert_text "$400.00 needed #{due}"
     save_screenshot("c6_grid_need.png")
 
+    find("[data-testid='assigned-editor-#{@cat.public_id}']").click
     fill_in "Assigned for Car Cat", with: "200"
     find_field("Assigned for Car Cat").send_keys(:enter)
     assert_text "$200.00 more needed #{due}"
@@ -62,6 +63,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     save_screenshot("c6_panel_partial.png")
 
     visit users_budget_path(@plan.public_id)
+    find("[data-testid='assigned-editor-#{@cat.public_id}']").click
     fill_in "Assigned for Car Cat", with: "400"
     find_field("Assigned for Car Cat").send_keys(:enter)
     assert_text "Funded"
@@ -73,6 +75,7 @@ class LoanPaymentTargetSystemTest < ApplicationSystemTestCase
     save_screenshot("c6_panel_funded.png")
 
     visit users_budget_path(@plan.public_id)
+    find("[data-testid='assigned-editor-#{@cat.public_id}']").click
     fill_in "Assigned for Car Cat", with: "0"
     find_field("Assigned for Car Cat").send_keys(:enter)
     assert_text "$400.00 needed #{due}"
