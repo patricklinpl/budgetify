@@ -167,6 +167,7 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     field.send_keys(:escape)
     assert_button "Edit assigned for Zebra fund: $0.00", exact: true
     assert_no_field "Assigned for Zebra fund"
+    assert_selector "[data-testid='assigned-editor-#{@category.public_id}']:focus"
     grid_field
     assert_field "Assigned for Zebra fund", with: "0.00"
     assert_equal 0, assigned
@@ -190,9 +191,30 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     field.send_keys(:escape)
     assert_button "Edit assigned for Zebra fund: $30.00", exact: true
     assert_no_field "Assigned for Zebra fund"
+    assert_selector "[data-testid='assigned-editor-#{@category.public_id}']:focus"
     grid_field
     assert_field "Assigned for Zebra fund", with: "30.00"
     assert_equal 1, @plan.money_movements.count
+  end
+
+  test "Escape does not move focus back if the user leaves during the read" do
+    field = grid_field
+    page.execute_script(<<~JS)
+      window.__real = window.fetch;
+      window.fetch = function(request, options) {
+        if (options?.method?.toUpperCase() === "POST") return Promise.reject(new TypeError("No response"));
+        return new Promise((resolve, reject) => { window.__releaseRead = () => window.__real(request, options).then(resolve, reject); });
+      };
+    JS
+    grid_enter(field, "30")
+    assert_text "Press Enter to retry or Escape to check the saved amount"
+    field.send_keys(:escape)
+    assert_text "Checking the saved amount"
+    field.send_keys(:tab)
+    assert_equal false, page.evaluate_script("document.activeElement === arguments[0]", field)
+    page.execute_script("window.__releaseRead()")
+    assert_button "Edit assigned for Zebra fund: $0.00", exact: true
+    assert_no_selector "[data-testid='assigned-editor-#{@category.public_id}']:focus"
   end
 
   test "an unavailable reconciliation keeps the attempted value and Escape can check again" do
