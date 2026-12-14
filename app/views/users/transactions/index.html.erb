@@ -133,8 +133,25 @@
         </div>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="duplicate" class="shell-button">Duplicate</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="delete" class="shell-button">Delete</button>
+        <% if @move_destinations.present? %>
+          <button type="button" class="shell-button" data-dialog-id="dlg-move-selected" data-action="dialog#open">Move to Account</button>
+        <% end %>
         <button type="button" class="shell-button" data-dialog-id="dlg-export-selected" data-action="dialog#open">Export <span data-selection-target="exportLabel">0 Transactions</span></button>
       </div>
+      <% if @move_destinations.present? %>
+        <dialog id="dlg-move-selected" class="dialog" aria-labelledby="dlg-move-selected-t" data-dialog-name="Move to Account" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+          <div class="dialog__header"><h2 class="dialog__title" id="dlg-move-selected-t">Move to Account</h2></div>
+          <div class="dialog__body">
+            <p>Move one ordinary posted transaction to another cash, checking or savings account in this plan.</p>
+            <label for="register-move-destination">Destination account</label>
+            <%= select_tag :destination_account_id, options_from_collection_for_select(@move_destinations, :public_id, :name), include_blank: "Choose an account", id: "register-move-destination", form: "register-selection-form" %>
+          </div>
+          <div class="dialog__footer">
+            <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+            <button type="submit" class="btn btn--primary" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="move">Move transaction</button>
+          </div>
+        </dialog>
+      <% end %>
       <dialog id="dlg-export-selected" class="dialog" aria-labelledby="dlg-export-selected-t" data-dialog-name="Export Transactions" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
         <div class="dialog__header"><h2 class="dialog__title" id="dlg-export-selected-t">Export Transactions</h2></div>
         <div class="dialog__body"><p>The selected transactions will download as a CSV file.</p></div>
