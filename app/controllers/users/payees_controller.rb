@@ -22,7 +22,8 @@ module Users
       payee = payees.find_by!(public_id: params[:public_id])
       name = params.dig(:payee, :name).to_s.strip
       payee.name = name
-      if payee.valid?
+      payee.errors.add(:base, PayeeCombine::TRANSFER_NAME.delete_suffix(".")) if PayeeCombine.transfer_like?(name)
+      if payee.errors.none? && payee.valid?
         payee.save!
         redirect_to users_budget_payees_path(@budget.public_id), notice: "Payee renamed to #{payee.name}."
       else

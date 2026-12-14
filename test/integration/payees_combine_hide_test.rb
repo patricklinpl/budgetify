@@ -193,6 +193,18 @@ class PayeesCombineHideTest < ActionDispatch::IntegrationTest
     assert_not UndoStep.exists?(budget: @budget)
   end
 
+  test "a name the payee field reads as a transfer is refused for combine and rename" do
+    open_manager
+    combine([ @alpha, @beta ], "to/from TEST Savings")
+    assert_response :unprocessable_entity
+    assert_select "[role=alert]", text: PayeeCombine::TRANSFER_NAME
+    patch users_budget_payee_path(@budget.public_id, @alpha.public_id), params: { payee: { name: "To/From Somewhere" } }
+    assert_response :unprocessable_entity
+    assert_select "[role=alert]", text: PayeeCombine::TRANSFER_NAME
+    assert_equal [ "TEST Purchase Alpha", false ], [ @alpha.reload.name, @alpha.deleted ]
+    assert_not @beta.reload.deleted
+  end
+
   test "transfer payees, deleted payees and other plans' payees cannot be combined" do
     other_user = User.create!(email_address: "other-combine@example.com", password: "password123")
     theirs = PlanLifecycle.create_plan(other_user, name: "Theirs").payees.create!(name: "Theirs Only")

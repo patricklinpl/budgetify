@@ -28,6 +28,12 @@ class PayeeCombine
   PAYEE_FIELDS = %w[name deleted].freeze
   NAME_MISSING = "Enter the name of the payee to combine into.".freeze
   TOO_FEW = "Select at least two payees to combine.".freeze
+  # [engineering] The payee editors read a name that starts with "To/From " as
+  # a transfer, so a payee with such a name could never be chosen there.
+  TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
+  TRANSFER_NAME = "A payee name cannot start with \"#{TRANSFER_PREFIX.strip}\": the payee field uses it for transfers.".freeze
+
+  def self.transfer_like?(name) = name.to_s.strip.downcase.start_with?(TRANSFER_PREFIX.downcase)
 
   attr_reader :kept, :combined, :before, :after
 
@@ -45,6 +51,7 @@ class PayeeCombine
   def call!
     raise Invalid, TOO_FEW if @payee_ids.size < 2
     raise Invalid, NAME_MISSING if @name.empty?
+    raise Invalid, TRANSFER_NAME if self.class.transfer_like?(@name)
 
     selected = self.class.manageable(@budget).where(public_id: @payee_ids).lock.to_a
     raise ActiveRecord::RecordNotFound if selected.size != @payee_ids.size
