@@ -1,0 +1,322 @@
+require "application_system_test_case"
+
+# #59 VIEW-04 (Display Options: Dark theme, Match System, Differentiate Without
+# Color, Progress Bars) and VIEW-05 (Hide Amounts warning, masking across the
+# shell, Unhide restores exact values) in a real browser, opened from the plan
+# menu. Synthetic data, real records.
+class DisplayOptionsSystemTest < ApplicationSystemTestCase
+  KEYS = %w[budgetify.theme budgetify.tableBars budgetify.balanceStyle budgetify.hideAmounts].freeze
+  MASK = "•••••".freeze
+
+  setup do
+    @user = users(:one)
+    @plan = PlanLifecycle.create_plan(@user, name: "Display plan")
+    @plan.categories.where(internal: false).update_all(deleted: true)
+    @plan.category_groups.where(internal: false).update_all(deleted: true)
+    @cash = Account.open!(budget: @plan, attributes: { "name" => "TEST Cash", "type" => "checking", "balance" => 1_234_560 })
+    group = @plan.category_groups.create!(name: "Needs")
+    @groceries = group.categories.create!(budget: @plan, name: "Groceries", goal_type: "NEED", goal_cadence: 1, goal_target: 400_000)
+    fun = group.categories.create!(budget: @plan, name: "Fun money")
+    MonthAssignment.set!(budget: @plan, category: @groceries, month: Date.current.beginning_of_month, amount: 143_210, user: @user)
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => @cash.public_id, "date" => Date.current.iso8601, "amount" => -12_340,
+      "payee_name" => "Cinema", "category_id" => fun.public_id, "cleared" => "uncleared"))
+    visit users_sign_in_path
+    fill_in "Email", with: @user.email_address
+    fill_in "Password", with: "password"
+    click_button "Log in"
+    assert_no_current_path users_sign_in_path
+    clear_preferences
+    visit_plan
+  end
+
+  # Preferences live in this browser's localStorage, which outlives one test.
+  teardown do
+    clear_preferences
+    page.driver.browser.execute_cdp("Emulation.setEmulatedMedia", features: [])
+  rescue StandardError
+    nil
+  end
+
+  def clear_preferences
+    page.execute_script("#{KEYS.to_json}.forEach((k) => window.localStorage.removeItem(k))")
+  end
+
+  def visit_plan
+    visit users_budget_path(@plan.public_id)
+    wait_for_shell
+  end
+
+  def wait_for_shell
+    page.document.synchronize do
+      ready = page.evaluate_script(<<~JS)
+        !!window.Stimulus && ["dialog", "display-options", "amount-privacy"].every((id) =>
+          window.Stimulus.getControllerForElementAndIdentifier(document.body, id))
+      JS
+      raise Capybara::ExpectationNotMet, "shell controllers not connected" unless ready
+    end
+  end
+
+  def root_attr(name) = page.evaluate_script("document.documentElement.getAttribute(#{name.to_json})")
+
+  def open_plan_menu
+    assert_selector "#plan-menu-trigger[aria-expanded=false]"
+    settled_click_button_until("plan-menu-trigger", name: "plan menu trigger") { page.has_selector?("#plan-menu:not([hidden])", wait: 0) }
+  end
+
+  def open_display_options
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Display Options") { page.document.has_selector?("#display-options-dialog[open]", wait: 0) }
+    end
+    assert_selector "#display-options-dialog[open]"
+  end
+
+  def choose_option(group, label)
+    within("#display-options-dialog") { within(:fieldset, group) { find(:radio_button, label, visible: :all).click } }
+  end
+
+  def apply
+    within("#display-options-dialog") do
+      settled_click_button_until("Apply") { page.document.has_no_selector?("#display-options-dialog[open]", visible: :all, wait: 0) }
+    end
+  end
+
+  def checked_options
+    within("#display-options-dialog") { all("input[type=radio]:checked", visible: :all).map { |r| r.find(:xpath, "..").text } }
+  end
+
+  def pill_style(kind, property)
+    page.evaluate_script("getComputedStyle(document.querySelector('.budget-grid .status-pill--#{kind}'))[#{property.to_json}]")
+  end
+
+  def pill_glyph(kind)
+    page.evaluate_script("getComputedStyle(document.querySelector('.budget-grid .status-pill--#{kind}'), '::before').content")
+  end
+
+  def page_background = page.evaluate_script("getComputedStyle(document.body).backgroundColor")
+
+  test "VIEW-04 Dark and Differentiate Without Color apply on Apply only and survive reload" do
+    light_background = page_background
+    open_display_options
+    assert_equal [ "Default", "On", "Default" ], checked_options
+    assert_equal "light", find("#display-options-dialog input[name=display_theme]:focus", visible: :all).value
+
+    choose_option "Theme", "Dark"
+    choose_option "Balance Style", "Differentiate Without Color"
+    within("#display-options-dialog") { click_button "Cancel" }
+    assert_no_selector "#display-options-dialog[open]"
+    assert_equal "light", root_attr("data-theme")
+    assert_nil root_attr("data-balance-style")
+
+    open_display_options
+    assert_equal [ "Default", "On", "Default" ], checked_options, "Cancel discarded the draft"
+    choose_option "Theme", "Dark"
+    find("#display-options-dialog").send_keys(:escape)
+    assert_no_selector "#display-options-dialog[open]"
+    assert_equal "light", root_attr("data-theme")
+
+    # Default balance style: filled pills with no outline; the glyphs are there in both styles.
+    assert_equal "rgba(0, 0, 0, 0)", pill_style(:negative, "borderTopColor")
+    assert_equal "rgb(191, 46, 59)", pill_style(:negative, "backgroundColor")
+
+    # Default theme + Differentiate Without Color: a black outline and a darker negative fill.
+    open_display_options
+    choose_option "Balance Style", "Differentiate Without Color"
+    apply
+    assert_equal "light", root_attr("data-theme")
+    assert_equal "rgb(0, 0, 0)", pill_style(:negative, "borderTopColor")
+    assert_equal "rgb(145, 35, 51)", pill_style(:negative, "backgroundColor")
+    assert_equal "rgb(251, 228, 142)", pill_style(:underfunded, "backgroundColor")
+
+    open_display_options
+    choose_option "Theme", "Dark"
+    choose_option "Balance Style", "Differentiate Without Color"
+    apply
+    assert_equal "dark", root_attr("data-theme")
+    assert_equal "alternative", root_attr("data-balance-style")
+    assert_not_equal light_background, page_background
+    # Dark + alternative: a white outline, a stronger negative fill, and the sign glyphs.
+    assert_equal "rgb(255, 255, 255)", pill_style(:negative, "borderTopColor")
+    assert_equal "rgb(255, 255, 255)", pill_style(:underfunded, "borderTopColor")
+    assert_equal "rgb(191, 46, 59)", pill_style(:negative, "backgroundColor")
+    assert_equal "rgb(246, 201, 29)", pill_style(:underfunded, "backgroundColor")
+    assert_equal '"✕"', pill_glyph(:negative)
+    assert_equal '"!"', pill_glyph(:underfunded)
+    assert_selector ".budget-grid .status-pill--negative", text: "-$12.34"
+
+    visit_plan
+    assert_equal "dark", root_attr("data-theme")
+    assert_equal "alternative", root_attr("data-balance-style")
+    open_display_options
+    assert_equal [ "Dark", "On", "Differentiate Without Color" ], checked_options
+    assert_equal "dark", find("#display-options-dialog input[name=display_theme]:focus", visible: :all).value
+
+    # The register keeps the choice too.
+    visit users_budget_account_transactions_path(@plan.public_id, @cash.public_id)
+    assert_equal "dark", root_attr("data-theme")
+
+    visit_plan
+    open_display_options
+    choose_option "Theme", "Default"
+    choose_option "Balance Style", "Default"
+    apply
+    assert_equal "light", root_attr("data-theme")
+    assert_nil root_attr("data-balance-style")
+    assert_equal light_background, page_background
+    assert_equal "rgba(0, 0, 0, 0)", pill_style(:negative, "borderTopColor")
+  end
+
+  test "VIEW-04 Match System follows the operating system theme, live" do
+    page.driver.browser.execute_cdp("Emulation.setEmulatedMedia", features: [ { name: "prefers-color-scheme", value: "dark" } ])
+    open_display_options
+    choose_option "Theme", "Match System"
+    apply
+    assert_equal "system", root_attr("data-theme-choice")
+    assert_equal "dark", root_attr("data-theme")
+
+    page.driver.browser.execute_cdp("Emulation.setEmulatedMedia", features: [ { name: "prefers-color-scheme", value: "light" } ])
+    page.document.synchronize { raise Capybara::ExpectationNotMet, "theme did not follow" unless root_attr("data-theme") == "light" }
+
+    visit_plan
+    assert_equal "light", root_attr("data-theme")
+    open_display_options
+    assert_equal "Match System", checked_options.first
+  end
+
+  test "DISPLAY-BARS-01 Progress Bars Off and On from Display Options" do
+    amounts = all("td.data-table__money", visible: true).map(&:text)
+    assert_selector ".budget-grid__meter", visible: true
+    open_display_options
+    choose_option "Progress Bars", "Off"
+    apply
+    assert_no_selector ".budget-grid__meter", visible: true
+    assert_no_text "more needed this month"
+    assert_not find_field("Progress bars").checked?
+    assert_equal amounts, all("td.data-table__money", visible: true).map(&:text)
+
+    visit_plan
+    assert_no_selector ".budget-grid__meter", visible: true
+    open_display_options
+    assert_equal "Off", checked_options.second
+    choose_option "Progress Bars", "On"
+    apply
+    assert_selector ".budget-grid__meter", visible: true
+    assert find_field("Progress bars").checked?
+  end
+
+  def open_hide_warning
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Hide Amounts") { page.document.has_selector?("#hide-amounts-dialog[open]", wait: 0) }
+    end
+  end
+
+  def assert_amounts_visible
+    within(".app-shell-sidebar") { assert_selector ".app-shell-account", text: /TEST Cash\s*\$1,222\.22/ }
+    assert_selector ".shell-pill-amount", text: "$1,091.35"
+    assert_selector ".budget-grid .status-pill--negative", text: "-$12.34"
+    assert_selector ".budget-grid .status-pill--underfunded", text: "$143.21"
+    assert_text "$143.21 assigned of $400.00 monthly target"
+    assert_no_text MASK
+  end
+
+  def assert_amounts_masked
+    assert_text MASK
+    within(".app-shell-sidebar") { assert_selector ".app-shell-account", text: /TEST Cash\s*#{MASK}/ }
+    assert_selector ".shell-pill-amount", exact_text: MASK
+    assert_selector ".budget-grid .status-pill--negative", text: MASK
+    assert_text "#{MASK} assigned of #{MASK} monthly target"
+    %w[$1,222.22 $1,091.35 -$12.34 $143.21 $400.00 $256.79].each { |amount| assert_no_text amount }
+    assert find_field("Assigned for Groceries", visible: :all, readonly: true)
+  end
+
+  test "VIEW-05 Hide Amounts warns, masks every surface, and Unhide restores exact values" do
+    assert_amounts_visible
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      assert_selector "h2", text: "Hide Amounts"
+      assert_text "While amounts are hidden, amount edits are not saved."
+      assert_equal "Cancel", page.evaluate_script("document.activeElement.textContent.trim()")
+      click_button "Cancel"
+    end
+    assert_no_selector "#hide-amounts-dialog[open]"
+    assert_nil root_attr("data-hide-amounts")
+    assert_amounts_visible
+
+    open_hide_warning
+    find("#hide-amounts-dialog").send_keys(:escape)
+    assert_no_selector "#hide-amounts-dialog[open]"
+    assert_amounts_visible
+
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_equal "on", root_attr("data-hide-amounts")
+    assert_amounts_masked
+    assert_selector "#plan-menu button", text: "Unhide Amounts", visible: :all
+
+    # Amount edits are not saved: the field is locked, and submitting keeps the stored value.
+    field = find_field("Assigned for Groceries", visible: :all)
+    field.send_keys("999")
+    assert_equal "143.21", field.value
+
+    # Reload, the register and Reflect stay hidden.
+    visit_plan
+    assert_amounts_masked
+    visit users_budget_account_transactions_path(@plan.public_id, @cash.public_id)
+    assert_text "Cinema"
+    assert_text MASK
+    assert_no_text "-$12.34"
+    assert_no_text "$1,234.56"
+    visit users_budget_reflect_path(@plan.public_id)
+    assert_text "Total spending"
+    assert_text MASK
+    assert_no_text "$12.34"
+
+    # Leave the hidden plan page by a Turbo link, unhide on Reflect, then go
+    # Back: the page Turbo cached while hidden comes back with exact values.
+    visit_plan
+    assert_amounts_masked
+    within(".app-shell-nav") { settled_click_link "Reflect" }
+    assert_current_path users_budget_reflect_path(@plan.public_id)
+    wait_for_shell
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Unhide Amounts") { page.document.has_no_selector?("html[data-hide-amounts]", wait: 0) }
+    end
+    assert_text "$12.34"
+    assert_selector "#plan-menu button", text: "Hide Amounts", visible: :all
+    page.go_back
+    assert_current_path users_budget_path(@plan.public_id)
+    wait_for_shell
+    assert_amounts_visible
+    assert_equal "143.21", find_field("Assigned for Groceries").value
+    assert_not find_field("Assigned for Groceries").readonly?
+    assert_equal 143_210, @groceries.month_category_for(Date.current.beginning_of_month).reload.budgeted
+
+    # Reload keeps amounts shown.
+    visit_plan
+    assert_amounts_visible
+  end
+
+  test "VIEW-05 masks amounts in the plan's own currency format and leaves dates readable" do
+    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge(
+      "iso_code" => "EUR", "decimal_separator" => ",", "group_separator" => ".", "currency_symbol" => "€", "symbol_first" => false))
+    path = users_budget_account_transactions_path(@plan.public_id, @cash.public_id)
+    visit path
+    wait_for_shell
+    date = Date.current.iso8601
+    assert_text "12,34€"
+    assert_text "1.234,56€"
+    assert_text date
+    page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
+    visit path
+    wait_for_shell
+    assert_text MASK
+    [ "12,34€", "1.234,56€", "$1,222.22", "-$12.34" ].each { |amount| assert_no_text amount }
+    assert_text date
+    assert_text "Cinema"
+  end
+end

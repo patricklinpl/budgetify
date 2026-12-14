@@ -1,0 +1,113 @@
+/* #59 VIEW-04 Display Options and VIEW-05 Hide Amounts. Tokens only. */
+
+/* Dialog layout [reference, #59 capture]: one row of cards per setting, each
+   card a preview over its radio. */
+.dialog.display-options { max-width: 640px; }
+.display-options .dialog__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.display-options__close {
+  display: inline-grid; place-items: center; width: 2rem; height: 2rem; padding: 0;
+  border: 0; border-radius: var(--radius-md); background: transparent;
+  color: var(--color-accent); font-size: var(--font-size-xl); cursor: pointer;
+}
+.display-options__close:hover, .display-options__close:focus-visible { background: var(--color-accent-faint); }
+.display-options__group { margin: 0 0 var(--space-4); padding: 0; border: 0; min-width: 0; }
+.display-options__group:last-child { margin-bottom: 0; }
+.display-options__legend { padding: 0; margin-bottom: var(--space-2); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); }
+.display-options__grid { display: grid; gap: var(--space-3); }
+.display-options__grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.display-options__grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 560px) {
+  .display-options__grid--3, .display-options__grid--2 { grid-template-columns: minmax(0, 1fr); }
+}
+.display-options__choice {
+  display: flex; flex-direction: column; overflow: hidden; cursor: pointer;
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+.display-options__choice:has(input:checked) { border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
+.display-options__choice:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--color-focus-ring); border-color: var(--color-accent); }
+.display-options__radio {
+  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+  border-top: var(--border-width) solid var(--color-border-subtle); font-size: var(--font-size-md);
+}
+.display-options__radio input { margin: 0; accent-color: var(--color-accent); }
+
+/* Previews. Theme cards always draw their own theme (theme-independent tokens). */
+.display-options__preview { display: flex; height: 4.5rem; min-width: 0; }
+.display-options__mini-rail { flex: 0 0 28%; padding: var(--space-2); }
+.display-options__mini-rail::before { content: ""; display: block; height: 0.35rem; border-radius: var(--radius-pill); background: var(--preview-rail-item); }
+.display-options__mini-rows { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; padding: var(--space-2); }
+.display-options__mini-rows i { display: block; height: 0.35rem; border-radius: var(--radius-pill); }
+.display-options__mini-rows i:nth-child(odd) { width: 80%; }
+.display-options__preview--theme-light { background: var(--preview-light-page); }
+.display-options__preview--theme-light .display-options__mini-rail { background: var(--preview-light-rail); }
+.display-options__preview--theme-light i { background: var(--preview-light-row); }
+.display-options__preview--theme-dark { background: var(--preview-dark-page); }
+.display-options__preview--theme-dark .display-options__mini-rail { background: var(--preview-dark-rail); }
+.display-options__preview--theme-dark i { background: var(--preview-dark-row); }
+/* Match System: half light, half dark, split on the diagonal. */
+.display-options__preview--theme-system { background: linear-gradient(135deg, var(--preview-light-page) 50%, var(--preview-dark-page) 50%); }
+.display-options__preview--theme-system .display-options__mini-rail { background: linear-gradient(135deg, var(--preview-light-rail) 50%, var(--preview-dark-rail) 50%); }
+.display-options__preview--theme-system i { background: var(--preview-dark-row); }
+.display-options__preview--theme-system i:first-child { background: var(--preview-light-row); }
+
+.display-options__preview--bars-on, .display-options__preview--bars-off {
+  flex-direction: column; justify-content: center; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-sunken);
+}
+.display-options__preview--bars-on i, .display-options__preview--bars-off i {
+  display: block; height: 0.3rem; border-radius: var(--radius-pill); background: var(--color-border-strong);
+}
+/* On: each row carries a meter under its text; Off: rows only, closer together. */
+.display-options__preview--bars-on i { box-shadow: 0 0.55rem 0 -0.05rem var(--color-accent-light); margin-bottom: 0.55rem; width: 70%; }
+.display-options__preview--bars-off { gap: var(--space-1); }
+.display-options__preview--bars-off i { width: 85%; }
+
+.display-options__preview--pills { align-items: center; justify-content: center; gap: var(--space-2); padding: 0 var(--space-2); background: var(--color-surface-sunken); flex-wrap: wrap; }
+.display-options__preview--pills .status-pill { padding: 0.1rem 0.6rem; border-color: transparent; font-size: var(--font-size-md); }
+.display-options__preview--pills .status-pill::before { content: none; }
+.display-options__preview--pills .status-pill--negative { background: var(--color-pill-negative-bg); color: var(--color-pill-negative-text); }
+.display-options__preview--pills .status-pill--underfunded { background: var(--color-pill-underfunded-bg); color: var(--color-pill-underfunded-text); }
+.display-options__preview--pills .status-pill--positive { background: var(--color-pill-positive-bg); color: var(--color-pill-positive-text); }
+
+.display-options__status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Balance Style "Differentiate Without Color" [reference CSSOM: .alternative]:
+   balance pills get a contrasting outline and stronger fills, on top of the
+   glyph and label they already carry, so overspent, underfunded and funded
+   read apart without relying on hue. The preview card always shows it. */
+:root[data-balance-style="alternative"] .status-pill--negative,
+:root[data-balance-style="alternative"] .budget-grid .status-pill--negative,
+.display-options__preview--pills[data-balance-style-sample="alternative"] .status-pill--negative {
+  background: var(--color-pill-alt-negative-bg); color: var(--color-pill-alt-negative-text); border-color: var(--color-pill-alt-border);
+}
+:root[data-balance-style="alternative"] .status-pill--negative::before,
+:root[data-balance-style="alternative"] .budget-grid .status-pill--negative::before { color: var(--color-pill-alt-negative-text); }
+:root[data-balance-style="alternative"] .status-pill--underfunded,
+:root[data-balance-style="alternative"] .budget-grid .status-pill--underfunded,
+.display-options__preview--pills[data-balance-style-sample="alternative"] .status-pill--underfunded {
+  background: var(--color-pill-alt-underfunded-bg); color: var(--color-pill-alt-underfunded-text); border-color: var(--color-pill-alt-border);
+}
+:root[data-balance-style="alternative"] .status-pill--underfunded::before,
+:root[data-balance-style="alternative"] .budget-grid .status-pill--underfunded::before { color: var(--color-pill-alt-underfunded-text); }
+:root[data-balance-style="alternative"] .status-pill--positive,
+:root[data-balance-style="alternative"] .budget-grid .status-pill--positive,
+.display-options__preview--pills[data-balance-style-sample="alternative"] .status-pill--positive {
+  border-color: var(--color-pill-alt-border);
+}
+/* The default preview card stays default even while the alternative is applied. */
+:root[data-balance-style="alternative"] .display-options__preview--pills[data-balance-style-sample="default"] .status-pill { border-color: transparent; }
+:root[data-balance-style="alternative"] .display-options__preview--pills[data-balance-style-sample="default"] .status-pill--negative { background: var(--color-pill-negative-bg); color: var(--color-pill-negative-text); }
+:root[data-balance-style="alternative"] .display-options__preview--pills[data-balance-style-sample="default"] .status-pill--underfunded { background: var(--color-pill-underfunded-bg); color: var(--color-pill-underfunded-text); }
+
+/* VIEW-05 Hide Amounts. Text amounts are replaced by amount_privacy_controller;
+   locked money fields draw their characters as dots. */
+:root[data-hide-amounts="on"] input[data-amount-privacy-locked] { -webkit-text-security: disc; cursor: not-allowed; }
+@supports not (-webkit-text-security: disc) {
+  :root[data-hide-amounts="on"] input[data-amount-privacy-locked] { color: transparent; text-shadow: 0 0 0.5em var(--color-text-primary); }
+}
+/* Until the controller has masked the first page, a reload with amounts hidden
+   paints nothing of the shell. If scripts never run, the page still appears
+   after a short delay rather than staying blank. [engineering] */
+:root[data-hide-amounts="on"]:not([data-amounts-masked]) .app-shell { visibility: hidden; animation: amount-privacy-reveal 0s linear 2s forwards; }
+@keyframes amount-privacy-reveal { to { visibility: visible; } }

@@ -1,0 +1,21 @@
+<%# #59 VIEW-04 / VIEW-05 / DISPLAY-BARS-01: Display Options and Hide Amounts are
+    remembered per browser in localStorage [engineering] and applied to <html>
+    before first paint, so a reload never flashes the light theme, the progress
+    bars or real amounts. display_options_controller.js and
+    amount_privacy_controller.js own the same keys. %>
+<script>
+  (function () {
+    var root = document.documentElement, store
+    try { store = window.localStorage } catch (e) { return }
+    try {
+      var theme = store.getItem("budgetify.theme") || "light"
+      var dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+      root.setAttribute("data-theme-choice", theme)
+      root.setAttribute("data-theme", dark ? "dark" : "light")
+      if (store.getItem("budgetify.balanceStyle") === "alternative") root.setAttribute("data-balance-style", "alternative")
+      var bars = store.getItem("budgetify.tableBars")
+      if (bars) root.setAttribute("data-table-bars", bars)
+      if (store.getItem("budgetify.hideAmounts") === "on") root.setAttribute("data-hide-amounts", "on")
+    } catch (e) {}
+  })()
+</script>
