@@ -13,15 +13,18 @@
     <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
 
     <% if @budgets.any? %>
-      <div class="budget-list">
+      <%# View All Plans (#54 PLAN-CANCEL-01): every plan the signed-in user owns, by name; choosing one, the current plan included, opens that plan. %>
+      <ul class="budget-list" aria-label="Your plans">
         <% @budgets.each do |budget| %>
-          <%= link_to users_budget_path(budget.public_id), class: "budget-selection-card" do %>
-            <span class="budget-selection-mark" aria-hidden="true">B</span>
-            <span class="budget-selection-name"><%= budget.name %></span>
-            <span class="budget-selection-arrow" aria-hidden="true">→</span>
-          <% end %>
+          <li>
+            <%= link_to users_budget_path(budget.public_id), class: "budget-selection-card" do %>
+              <span class="budget-selection-mark" aria-hidden="true"><%= budget.name.first.upcase %></span>
+              <span class="budget-selection-name"><%= budget.name %></span>
+              <span class="budget-selection-arrow" aria-hidden="true">→</span>
+            <% end %>
+          </li>
         <% end %>
-      </div>
+      </ul>
     <% else %>
       <div class="budget-empty-state" role="status">
         <h2>No budgets are available yet.</h2>
@@ -29,13 +32,15 @@
       </div>
     <% end %>
 
-    <%= form_with url: users_budgets_path, method: :post, class: "plan-settings__form" do %>
+    <%= form_with url: users_budgets_path, method: :post, id: "new-plan", class: "plan-settings__form plan-new" do %>
       <h2>New plan</h2>
       <div class="field<%= ' field--invalid' if @new_plan_error %>">
         <label class="field__label" for="new_plan_name">Plan name</label>
-        <input class="field__input" id="new_plan_name" name="budget[name]" value="<%= @new_plan_name %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>"<%= ' aria-invalid="true" aria-describedby="new_plan_error" data-controller="focus"'.html_safe if @new_plan_error %>>
+        <input class="field__input" id="new_plan_name" name="budget[name]" value="<%= @new_plan_name %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>" aria-describedby="new_plan_audience<%= ' new_plan_error' if @new_plan_error %>"<%= ' aria-invalid="true" data-controller="focus"'.html_safe if @new_plan_error %><%= ' autofocus'.html_safe if @focus_new_plan && !@new_plan_error %>>
         <% if @new_plan_error %><span class="field__error" id="new_plan_error" role="alert"><%= @new_plan_error %></span><% end %>
       </div>
+      <%# PLAN-06 [reference: the reference shared new plans with a manager automatically and said so before creation]. Budgetify has no plan sharing, so the audience is stated here, before the plan exists [engineering]. %>
+      <p class="plan-new__audience" id="new_plan_audience">Only you can see this plan. Budgetify does not share plans with anyone, and creating one sends no invitation.</p>
       <button type="submit" class="btn btn--primary">Create plan</button>
     <% end %>
   </section>

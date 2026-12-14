@@ -7,8 +7,11 @@ module Users
 
     before_action :set_budget, only: %i[show settings update fresh_start moves]
 
+    # View All Plans. ?new=1 (the plan menu's Create New Plan) puts focus in
+    # the new plan name field.
     def index
       @budgets = Current.user.budgets.order(:name)
+      @focus_new_plan = params[:new] == "1"
     end
 
     def show

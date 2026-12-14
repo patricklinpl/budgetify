@@ -144,7 +144,6 @@ body.app-shell-body {
 }
 
 /* Collapsed rail: names and group chrome hide; the toggle stays reachable. */
-.app-shell--collapsed .app-shell-sidebar-title,
 .app-shell--collapsed .app-shell-account-group,
 .app-shell--collapsed .app-shell-empty {
   display: none;

@@ -72,3 +72,202 @@
 .debt-target__months { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
 .debt-target__month { box-sizing: border-box; min-height: 44px; min-width: 44px; }
 .debt-target__month[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+
+/* View All Plans (#54 PLAN-CANCEL-01): one card per plan, stacked. */
+.budget-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+
+.budget-selection-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.budget-selection-card:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.budget-selection-card:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.budget-selection-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  font-weight: var(--font-weight-bold);
+}
+
+.budget-selection-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-semibold);
+}
+
+.budget-selection-arrow {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* PLAN-06: who can see a new plan, stated before it exists. */
+.plan-new__audience {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* Sidebar plan menu (#54): the plan name opens the plan menu. */
+.app-shell-plan-menu {
+  display: block;
+  min-width: 0;
+}
+
+.app-shell-plan-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 var(--space-1) 0 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-shell-plan-trigger:hover {
+  background: color-mix(in srgb, var(--color-text-on-inverse) 12%, transparent);
+}
+
+.app-shell-plan-trigger:focus-visible {
+  outline: 2px solid var(--color-highlight-on-inverse);
+  outline-offset: 2px;
+}
+
+.app-shell-plan-caret {
+  flex: none;
+  font-size: var(--font-size-sm);
+}
+
+.app-shell-plan-menu__list {
+  width: max-content;
+  min-width: 240px;
+  max-width: min(320px, calc(100vw - 72px));
+  box-sizing: border-box;
+}
+
+.app-shell-plan-menu__list a.menu__item {
+  box-sizing: border-box;
+  min-height: 44px;
+  align-items: center;
+  text-decoration: none;
+}
+
+.app-shell-plan-menu__plans {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-shell-plan-menu__plan-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-shell-plan-menu__plan[aria-current="true"] {
+  font-weight: var(--font-weight-bold);
+  box-shadow: inset 3px 0 0 var(--color-accent-active);
+}
+
+.app-shell-plan-menu__current {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.menu__separator {
+  height: 0;
+  margin: var(--space-1) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.menu__label,
+.menu__note {
+  display: block;
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.06em;
+}
+
+.menu__label {
+  text-transform: uppercase;
+}
+
+.menu__note {
+  font-weight: var(--font-weight-regular, 400);
+  letter-spacing: 0;
+}
+
+/* While the plan menu is open the sidebar stops clipping, so the menu can
+   extend past the 56px rail over the page instead of scrolling inside it. */
+.app-shell-sidebar:has(.app-shell-plan-menu__list:not([hidden])) {
+  overflow: visible;
+}
+
+/* The rail hides the brand and the name; the trigger stays as a badge. */
+.app-shell--collapsed .app-shell-sidebar-top {
+  flex-direction: column;
+}
+
+.app-shell--collapsed .app-shell-sidebar-title {
+  display: flex;
+  width: 100%;
+}
+
+.app-shell--collapsed .app-shell-brand {
+  display: none;
+}
+
+.app-shell--collapsed .app-shell-plan-trigger {
+  justify-content: center;
+  padding: 0;
+}
+
+.app-shell--collapsed .app-shell-plan-trigger > * {
+  display: none;
+}
+
+.app-shell--collapsed .app-shell-plan-trigger::before {
+  content: attr(data-initial);
+  font-size: var(--font-size-lg);
+}

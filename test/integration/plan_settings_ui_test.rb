@@ -38,7 +38,7 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
     end
     assert_response :unprocessable_entity
     assert_select "#new_plan_error", /Enter a plan name/
-    assert_select "input[aria-invalid=true][aria-describedby=new_plan_error]"
+    assert_select "input[aria-invalid=true][aria-describedby~=new_plan_error]"
   end
 
   test "settings page shows the saved values, a Cancel link and the Fresh Start dialog" do
