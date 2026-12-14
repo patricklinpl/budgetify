@@ -14,7 +14,8 @@ export default class extends Controller {
     this.dayTarget.disabled = !weekly
     this.dayTarget.required = weekly
     const label = this.element.closest("form")?.querySelector("[data-target-cadence-label]")
-    if (label) label.textContent = weekly ? "Set aside every week" : "Set aside every month"
+    const refill = this.element.querySelector("input[name='target[mode]']:checked")?.value === "refill"
+    if (label) label.textContent = weekly ? "Set aside every week" : (refill ? "Refill up to each month" : "Set aside every month")
     this.dayTarget.dispatchEvent(new Event("input", { bubbles: true }))
   }
 }
