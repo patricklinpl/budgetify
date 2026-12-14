@@ -739,3 +739,20 @@ a.shell-chip { text-decoration: none; }
   color: var(--color-text-secondary);
   opacity: 0.6;
 }
+
+/* Payees manager: select, hide and combine (#65 PAYEE-02, PAYEE-03). */
+.payee-list__row { display: grid; grid-template-columns: 1.1rem minmax(0, 28rem) 7rem auto; justify-content: start; align-items: end; gap: 0.5rem 0.75rem; }
+.payee-list__row .payee-list__form .field { flex: 1 1 10rem; }
+.payee-list__select { width: 1.1rem; height: 1.1rem; margin: 0 0 0.6rem; }
+.payee-list__count { align-self: end; margin-bottom: 0.7rem; color: var(--color-text-muted, inherit); font-size: var(--font-size-sm, 0.875rem); white-space: nowrap; }
+@media (max-width: 40rem) {
+  .payee-list__row { grid-template-columns: 1.1rem 1fr auto; justify-content: stretch; }
+  .payee-list__row .payee-list__form { grid-column: 2 / -1; }
+  .payee-list__count { grid-column: 2; justify-self: start; }
+}
+.payee-list__action { margin: 0; }
+.payee-list__heading { margin: var(--space-4, 1rem) 0 var(--space-2, 0.5rem); font-size: var(--font-size-lg, 1.125rem); }
+.payee-hidden > summary { cursor: pointer; list-style-position: inside; }
+.payee-hidden > summary .payee-list__heading { display: inline; }
+.payee-combine-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; max-width: 40rem; }
+.payee-list { max-width: 48rem; }

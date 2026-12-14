@@ -23,6 +23,7 @@
       <input class="field__input" id="transaction_payee" name="transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off" list="transaction_payee_options" aria-describedby="transaction_payee_hint" data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
       <datalist id="transaction_payee_options">
         <% transfer_labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
+        <% payee_suggestions(@budget).each do |name| %><option value="<%= name %>"></option><% end %>
       </datalist>
       <span class="field__hint" id="transaction_payee_hint">Choose "To/From" and an account to record a transfer or card payment. It adds a matching row in that account and replaces the category.</span>
     </div>

@@ -50,7 +50,13 @@ Rails.application.routes.draw do
       resource :reflect_age_of_money, only: :show, path: "reflect/age-of-money", controller: "reflect_age_of_money"
       resource :export, only: %i[show create]
       resource :auto_assign, only: %i[show create], controller: "auto_assigns"
-      resources :payees, only: %i[index update], param: :public_id
+      resources :payees, only: %i[index update], param: :public_id do
+        member do
+          patch :hide
+          patch :unhide
+        end
+        collection { post :combine }
+      end
       resources :saved_views, only: %i[create update destroy] do
         collection { patch :move }
       end

@@ -1,11 +1,14 @@
 module Users
-  # Payees manager (#65 PAYEE-01, partial): list the plan's payees and rename one
-  # with an explicit Save button. [engineering] The reference showed typing and
-  # then Done did not commit, and the audit asks for a clear commit affordance, so
-  # each row is a form with a Save button and Enter submits it too.
+  # Payees manager (#65). PAYEE-01: rename with an explicit Save button
+  # ([engineering] the reference showed typing and then Done did not commit, and
+  # the audit asks for a clear commit affordance, so each row is a form with a
+  # Save button and Enter submits it too). PAYEE-02: Hide and Unhide; a hidden
+  # payee moves to the Hidden Payees list, keeps its transactions and is left out
+  # of payee suggestions. PAYEE-03: Combine the selected payees into one, with
+  # Undo and Redo in the toolbar (PayeeCombine).
   # Transfer payees belong to their account and are not listed or editable. A
   # duplicate name (case-insensitive, within the plan) is rejected by the model
-  # and nothing is written. Combine, hide and unhide are not built.
+  # and nothing is written.
   class PayeesController < ApplicationController
     layout "app_shell"
 
@@ -29,17 +32,55 @@ module Users
       end
     end
 
+    # [engineering] Hide and Unhide are not Undo steps: each is undone by the
+    # other button, which stays next to the payee.
+    def hide = set_hidden(true, "is hidden. It stays on its transactions and is no longer suggested.")
+    def unhide = set_hidden(false, "is no longer hidden.")
+
+    def combine
+      ids = Array(params[:payee_ids])
+      name = params[:name].to_s
+      combine = nil
+      Transaction.transaction do
+        combine = PayeeCombine.new(budget: @budget, payee_ids: ids, name: name).call!
+        undo_history.record!(kind: :combine_payees, before: combine.before, after: combine.after)
+      end
+      announce_undo_notice
+      keep_undo_history_for(users_budget_payees_path(@budget.public_id))
+      redirect_to users_budget_payees_path(@budget.public_id), notice: combined_notice(combine)
+    rescue PayeeCombine::Invalid => e
+      load_payees
+      @combine_error = { ids: ids.map(&:to_s), name: name.strip, message: e.message }
+      render :index, status: :unprocessable_entity
+    end
+
     private
       def set_budget
         @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])
       end
 
-      def payees
-        @budget.payees.not_deleted.where(transfer_account_id: nil)
+      def payees = PayeeCombine.manageable(@budget)
+
+      def set_hidden(hidden, outcome)
+        payee = payees.find_by!(public_id: params[:public_id])
+        payee.update!(hidden: hidden) unless payee.hidden == hidden
+        redirect_to users_budget_payees_path(@budget.public_id), notice: "#{payee.name} #{outcome}"
+      end
+
+      def combined_notice(combine)
+        count = combine.combined.size + 1
+        "Combined #{count} payees into #{combine.kept.name}."
       end
 
       def load_payees
-        @payees = payees.order(Arel.sql("LOWER(name)"), :id).to_a
+        all = payees.order(Arel.sql("LOWER(name)"), :id).to_a
+        @payees, @hidden_payees = all.partition { |payee| !payee.hidden }
+        # Rows on the payee: transactions and the split lines of transactions
+        # that are not deleted. It shows that hiding and combining keep them.
+        live = @budget.transactions.not_deleted
+        @counts = live.where(payee_id: all.map(&:id)).group(:payee_id).count
+        SubTransaction.where(deleted: false, transaction_id: live.select(:id), payee_id: all.map(&:id)).group(:payee_id).count
+          .each { |id, n| @counts[id] = @counts.fetch(id, 0) + n }
       end
   end
 end

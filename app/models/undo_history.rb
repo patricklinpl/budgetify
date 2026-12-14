@@ -69,10 +69,12 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "combine_payees" => "combining the payees" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
+      return apply_combine!(step, undone) if step.kind == "combine_payees"
+
       writer = TransactionWriter.new(@budget)
       Transaction.transaction do
         tx_ids = from["tx"].keys.map(&:to_i)
@@ -90,6 +92,15 @@ class UndoHistory
         restore_scheduled!(to, live_sched)
         restore_reset!(to)
         @budget.transactions.where(id: tx_ids, deleted: false).find_each { |transaction| writer.effects!(transaction, +1) }
+        step.update!(undone: undone)
+      end
+    end
+
+    # Combining payees (#65 PAYEE-03) moves rows between payees and changes no
+    # money, so it has its own compact step (PayeeCombine).
+    def apply_combine!(step, undone)
+      Transaction.transaction do
+        PayeeCombine.replay!(@budget, step, undone ? :undo : :redo)
         step.update!(undone: undone)
       end
     end

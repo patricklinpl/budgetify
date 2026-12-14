@@ -43,6 +43,7 @@
     <% transfer_labels = transfer_options.to_h { |name| [ name, "Category not needed" ] } %>
     <datalist id="split_payee_options">
       <% transfer_options.each do |name| %><option value="<%= name %>"></option><% end %>
+        <% payee_suggestions(@budget).each do |name| %><option value="<%= name %>"></option><% end %>
     </datalist>
     <% @rows.each_with_index do |row, index| %>
       <fieldset class="split-editor__row">
