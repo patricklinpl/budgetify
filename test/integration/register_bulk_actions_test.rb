@@ -28,7 +28,9 @@ class RegisterBulkActionsTest < ActionDispatch::IntegrationTest
     post bulk_users_budget_account_transactions_path(@plan.public_id, account.public_id), params: { operation: operation, memo: memo, transaction_ids: rows.map(&:public_id) }.merge(extra)
   end
 
-  def live_count = @checking.transactions.not_deleted.count
+  def live_count
+    @checking.transactions.not_deleted.count
+  end
 
   test "[reference] Memo changes only the selected rows and the notice count equals the selected count" do
     bulk("memo", [ @a, @b ], memo: "bulk memo")
@@ -69,6 +71,49 @@ class RegisterBulkActionsTest < ActionDispatch::IntegrationTest
     assert_equal "2 transactions deleted.", flash[:notice]
     assert_equal [ true, false, true ], [ @a, @b, @c ].map { |t| t.reload.deleted }
     assert_equal balance + 14_000, @checking.reload.balance
+  end
+
+  test "[reference] Move transfers one ordinary outflow between open cash accounts" do
+    item = put(-7_000, "Move Shop", memo: "keep me", cleared: "cleared")
+    opening = @checking.transactions.find_by!(opening_balance: true)
+    transfer = @writer.persist_new!(@writer.build("account_id" => @checking.public_id, "date" => Date.current.iso8601,
+      "amount" => -1_000, "transfer_account_id" => @savings.public_id))
+    source_before, destination_before = [ @checking, @savings ].map { |account| account.reload.balance }
+    fields = item.attributes.slice("id", "date", "payee_id", "memo", "category_id", "amount", "cleared", "approved")
+
+    assert_no_difference -> { Transaction.not_deleted.count } do
+      bulk("move", [ item ], extra: { destination_account_id: @savings.public_id })
+    end
+    assert_equal "1 transaction moved.", flash[:notice]
+    assert_equal @savings.id, item.reload.account_id
+    assert_equal fields, item.attributes.slice(*fields.keys)
+    assert_equal [ source_before + 7_000, destination_before - 7_000 ], [ @checking, @savings ].map { |account| account.reload.balance }
+    assert_equal [ @checking.id, @checking.id ], [ opening.reload.account_id, transfer.reload.account_id ]
+
+    post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "t1" }
+    assert_equal @checking.id, item.reload.account_id
+    assert_equal [ source_before, destination_before ], [ @checking, @savings ].map { |account| account.reload.balance }
+    post users_budget_redo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "t2" }
+    assert_equal @savings.id, item.reload.account_id
+    assert_equal [ source_before + 7_000, destination_before - 7_000 ], [ @checking, @savings ].map { |account| account.reload.balance }
+  end
+
+  test "[engineering] Move refuses invalid destinations and multiple or special rows without a partial move" do
+    other = PlanLifecycle.create_plan(@user, name: "Other plan")
+    outside = other.accounts.create!(name: "Outside", type: "checking", on_budget: true)
+    unsuitable = @plan.accounts.create!(name: "Credit", type: "creditCard", on_budget: true)
+    closed = @plan.accounts.create!(name: "Closed cash", type: "cash", on_budget: true, closed: true)
+    [ nil, @checking.public_id, outside.public_id, unsuitable.public_id, closed.public_id ].each do |destination_id|
+      bulk("move", [ @a ], extra: { destination_account_id: destination_id })
+      assert_match(/Choose another open/, flash[:alert])
+      assert_equal @checking.id, @a.reload.account_id
+    end
+    destination = { destination_account_id: @savings.public_id }
+    bulk("move", [ @a, @b ], extra: destination)
+    assert_match(/Select one ordinary/, flash[:alert])
+    bulk("move", [ @checking.transactions.find_by!(opening_balance: true) ], extra: destination)
+    assert_match(/ordinary posted transactions only/, flash[:alert])
+    assert_equal @checking.id, @a.reload.account_id
   end
 
   test "[engineering] more than the limit is refused before any write" do
