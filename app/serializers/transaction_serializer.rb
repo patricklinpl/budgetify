@@ -44,7 +44,7 @@ class TransactionSerializer
       payee_id: sub.payee&.public_id,
       category_id: sub.category&.public_id,
       transfer_account_id: sub.transfer_account&.public_id,
-      transfer_transaction_id: nil,
+      transfer_transaction_id: sub.transfer_transaction&.public_id,
       matched_transaction_id: nil,
       import_id: nil,
       import_payee_name: nil,

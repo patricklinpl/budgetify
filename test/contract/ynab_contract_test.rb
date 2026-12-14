@@ -415,6 +415,43 @@ class YnabContractTest < ActionDispatch::IntegrationTest
     assert_json_conforms_to_schema response.parsed_body, "TransactionResponse"
   end
 
+  test "a split with a transfer child (#60) conforms to the transaction schemas on create, read, update and the counterpart's refusal" do
+    user = User.create!(email_address: "contract-split-transfer@example.com", password: "password123")
+    token = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test").generate_api_token!
+    plan = user.budgets.create!(name: "Everyday")
+    savings = plan.accounts.create!(name: "Savings", type: "savings")
+    cash = plan.accounts.create!(name: "Cash", type: "cash")
+    groceries = plan.category_groups.create!(name: "Everyday").categories.create!(budget: plan, name: "Groceries")
+    headers = { "Authorization" => "Bearer #{token}" }
+    base = "/v1/plans/#{plan.public_id}/transactions"
+    children = ->(transfer) { [ { amount: -transfer, payee_id: cash.transfer_payee.public_id, memo: "to jar" }, { amount: 10_000, category_id: groceries.public_id } ] }
+
+    post base, params: { transaction: { account_id: savings.public_id, date: Date.current.iso8601, amount: -30_000, subtransactions: children.(40_000) } }, headers: headers, as: :json
+    assert_response :created
+    assert_json_conforms_to_schema response.parsed_body, "SaveTransactionsResponse"
+    split = response.parsed_body.dig("data", "transaction")
+    child = split.fetch("subtransactions").find { |sub| sub["transfer_account_id"] }
+    pair = cash.transactions.not_deleted.sole
+    assert_equal [ cash.public_id, pair.public_id ], child.values_at("transfer_account_id", "transfer_transaction_id")
+
+    get "#{base}/#{split.fetch("id")}", headers: headers
+    assert_json_conforms_to_schema response.parsed_body, "TransactionResponse"
+    get "#{base}/#{pair.public_id}", headers: headers
+    assert_json_conforms_to_schema response.parsed_body, "TransactionResponse"
+    get base, headers: headers
+    assert_json_conforms_to_schema response.parsed_body, "TransactionsResponse"
+    get "/v1/plans/#{plan.public_id}/accounts/#{cash.public_id}/transactions", headers: headers
+    assert_json_conforms_to_schema response.parsed_body, "HybridTransactionsResponse"
+
+    put "#{base}/#{split.fetch("id")}", params: { transaction: { amount: -25_000, subtransactions: children.(35_000) } }, headers: headers, as: :json
+    assert_response :ok
+    assert_json_conforms_to_schema response.parsed_body, "TransactionResponse"
+
+    delete "#{base}/#{cash.transactions.not_deleted.sole.public_id}", headers: headers
+    assert_response :bad_request
+    assert_json_conforms_to_schema response.parsed_body, "ErrorResponse"
+  end
+
   test "GET /v1/plans/:plan_id/scheduled_transactions conforms to the spec's ScheduledTransactionsResponse schema" do
     user = User.create!(email_address: "contract-scheduled-transactions@example.com", password: "password123")
     token = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test").generate_api_token!

@@ -226,7 +226,12 @@ module Users
 
       # [reference, captured 2026-12-02] deleting a loan payment from the source
       # register also removes its estimated-interest and escrow lines.
-      Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
+      begin
+        Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
+      rescue TransactionWriter::Invalid => e
+        # e.g. the other side of a split transfer (#60), which only its split can delete.
+        return redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: e.message
+      end
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction deleted."
     end
@@ -395,6 +400,14 @@ module Users
         other.account if other && !other.deleted? && other.cleared == "reconciled"
       end
       helper_method :reconciled_counterpart
+
+      # The split row this transaction is the counterpart of (#60), or nil.
+      def split_transfer_source
+        return if @transaction&.id.nil?
+
+        @split_transfer_source ||= SubTransaction.not_deleted.find_by(transfer_transaction_id: @transaction.id)
+      end
+      helper_method :split_transfer_source
 
       def stored_form = form_from_transaction(@transaction)
       helper_method :stored_form

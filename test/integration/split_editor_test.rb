@@ -29,14 +29,15 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
     { split_action: action, split: { outflow: total_outflow, inflow: total_inflow, rows: rows.each_with_index.to_h { |entry, index| [ index.to_s, entry ] } } }
   end
 
-  test "the editor opens on an ordinary transaction with spare rows and the audit's unbuilt features stated" do
+  test "the editor opens on an ordinary transaction with spare rows and Auto-Distribute stated as unbuilt" do
     get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
     assert_response :success
     assert_select "input[name='split[outflow]'][value='30.00']"
     assert_select "select[name='split[rows][0][category_id]']"
     assert_select "select[name='split[rows][1][category_id]']"
     assert_select "button[name=split_action][value=save]"
-    assert_select "p", text: /Auto-Distribute and split-transfer rows are not built/
+    assert_select "p", text: /Auto-Distribute is not built/
+    assert_select "input[name='split[rows][0][payee]'][list=split_payee_options]"
   end
 
   test "TX-SPLIT-01: splitting moves the account once and each child its own category" do
@@ -148,11 +149,106 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
     transfer.save!
     get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, transfer.public_id)
     assert_redirected_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
-    assert_match(/Split transfers are not built/, flash[:alert])
+    assert_match(/A transfer cannot be split here/, flash[:alert])
 
     other = User.create!(email_address: "other-split@example.com", password: "password123")
     sign_in_as(other)
     get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
     assert_response :not_found
+  end
+
+  def transfer_row(name, outflow: "", inflow: "", memo: "", category: nil) = row(category, outflow: outflow, inflow: inflow, memo: memo).merge(payee: "To/From #{name}")
+
+  test "split transfer: the reference vector through the editor, and Undo removes the counterpart" do
+    cash = @budget.accounts.create!(name: "Cash", type: "cash")
+    patch split_path, params: split_params(rows: [ row(@groceries, outflow: "40"), row(@dining, inflow: "10") ])
+    get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
+    assert_select "#split_payee_options option[value='To/From Cash']"
+
+    get users_budget_account_transactions_path(@budget.public_id, @account.public_id)
+    patch split_path, params: split_params(rows: [ transfer_row("cash", outflow: "40"), row(@dining, inflow: "10") ])
+    assert_redirected_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
+    follow_redirect!
+    assert_select "form[action='#{users_budget_undo_path(@budget.public_id)}'] button:not([disabled])", text: "Undo"
+    assert_equal(-30_000, @account.reload.balance)
+    assert_equal 40_000, cash.reload.balance
+    assert_equal 0, activity(@groceries)
+    assert_equal 10_000, activity(@dining)
+    pair = cash.transactions.not_deleted.sole
+    assert_equal [ 40_000, @account.id ], [ pair.amount, pair.transfer_account_id ]
+
+    post users_budget_undo_path(@budget.public_id), headers: { "X-Turbo-Request-Id" => "t1" }
+    assert_equal 0, cash.transactions.not_deleted.count
+    assert_equal 0, cash.reload.balance
+    assert_equal(-30_000, @account.reload.balance)
+    assert_equal(-40_000, activity(@groceries))
+  end
+
+  test "split transfer: reopening shows the To/From payee with the category replaced, and the counterpart is in the other register" do
+    cash = @budget.accounts.create!(name: "Cash", type: "cash")
+    patch split_path, params: split_params(rows: [ transfer_row("Cash", outflow: "40", memo: "jar"), row(@dining, inflow: "10") ])
+    get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
+    assert_select "input[name='split[rows][0][payee]'][value='To/From Cash']"
+    assert_select "select[name='split[rows][0][category_id]'][disabled]"
+    assert_select "select[name='split[rows][0][category_id]'] option[selected]", text: "Category not needed"
+    assert_select "input[name='split[rows][0][memo]'][value='jar']"
+
+    get users_budget_account_transactions_path(@budget.public_id, cash.public_id)
+    assert_select "tr", text: /Checking.*jar/m
+  end
+
+  test "split transfer: an ordinary row payee is kept, and bad transfer rows are refused with nothing saved" do
+    cash = @budget.accounts.create!(name: "Cash", type: "cash")
+    card = @budget.accounts.create!(name: "Visa", type: "creditCard")
+    @budget.accounts.create!(name: "Old jar", type: "cash", closed: true)
+    patch split_path, params: split_params(rows: [ row(@groceries, outflow: "10").merge(payee: "Corner Shop"), row(@dining, outflow: "20") ])
+    assert_equal "Corner Shop", @transaction.reload.sub_transactions.find_by!(category_id: @groceries.id).payee.name
+
+    get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
+    assert_select "#split_payee_options option[value='To/From Cash']"
+    assert_select "#split_payee_options option[value='To/From Visa']", count: 0
+    assert_select "#split_payee_options option[value='To/From Old jar']", count: 0
+
+    {
+      "Nowhere" => /no other open account with that name/,
+      "Old jar" => /no other open account with that name/,
+      "Checking" => /no other open account with that name/,
+      "Visa" => /only transfer between two checking, savings or cash accounts/
+    }.each do |name, message|
+      patch split_path, params: split_params(rows: [ transfer_row(name, outflow: "10"), row(@dining, outflow: "20") ])
+      assert_response :unprocessable_entity
+      assert_select "fieldset p[role=alert]", text: message
+      assert_select "input[name='split[rows][0][payee]'][value='To/From #{name}']"
+    end
+
+    patch split_path, params: split_params(rows: [ transfer_row("Cash", outflow: "10", category: @groceries), row(@dining, outflow: "20") ])
+    assert_response :unprocessable_entity
+    assert_select "fieldset p[role=alert]", text: /does not use a category/
+
+    assert_equal 0, cash.reload.balance
+    assert_equal 0, card.reload.balance
+    assert_equal 0, @budget.transactions.not_deleted.where.not(account_id: @account.id).count
+    assert_equal [ -10_000, -20_000 ], @transaction.reload.sub_transactions.order(:id).pluck(:amount)
+  end
+
+  test "split transfer: the counterpart cannot be split or deleted from its own register" do
+    cash = @budget.accounts.create!(name: "Cash", type: "cash")
+    patch split_path, params: split_params(rows: [ transfer_row("Cash", outflow: "25"), row(@dining, outflow: "5") ])
+    pair = cash.transactions.not_deleted.sole
+
+    get edit_users_budget_account_transaction_split_path(@budget.public_id, cash.public_id, pair.public_id)
+    assert_redirected_to users_budget_account_transactions_path(@budget.public_id, cash.public_id)
+
+    get edit_users_budget_account_transaction_path(@budget.public_id, cash.public_id, pair.public_id)
+    assert_select "[role=status]", text: /other side of a split transfer in Checking/
+    assert_select "a[href='#{edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)}']", text: "Open the split in Checking"
+    assert_select "button", text: "Delete transaction", count: 0
+    assert_select "a", text: "Split this transaction", count: 0
+
+    delete users_budget_account_transaction_path(@budget.public_id, cash.public_id, pair.public_id)
+    assert_redirected_to users_budget_account_transactions_path(@budget.public_id, cash.public_id)
+    assert_match(/other side of a split transfer in Checking/, flash[:alert])
+    assert_not pair.reload.deleted
+    assert_equal 25_000, cash.reload.balance
   end
 end

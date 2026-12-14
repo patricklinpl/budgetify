@@ -37,18 +37,37 @@
       </div>
     <% end %>
     <h2>Split rows</h2>
+    <%# A row's payee can be "To/From <account>": the row becomes a split
+        transfer, as in the register editor its category is replaced by
+        "Category not needed", and saving adds the matching row there. %>
+    <% transfer_labels = transfer_options.to_h { |name| [ name, "Category not needed" ] } %>
+    <datalist id="split_payee_options">
+      <% transfer_options.each do |name| %><option value="<%= name %>"></option><% end %>
+    </datalist>
     <% @rows.each_with_index do |row, index| %>
       <fieldset class="split-editor__row">
         <legend>Row <%= index + 1 %></legend>
         <% (@row_errors[index] || []).each do |message| %><p class="field__error" role="alert"><%= message %></p><% end %>
-        <div class="field">
-          <label class="field__label" for="split_rows_<%= index %>_category_id">Category</label>
-          <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]">
-            <option value="">No category</option>
-            <% category_options.each do |category| %>
-              <option value="<%= category.public_id %>"<%= " selected" if category.public_id == row[:category_id] %>><%= category.name %></option>
+        <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(row[:payee].to_s) }&.last %>
+        <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= transfer_labels.to_json %>">
+          <div class="field">
+            <label class="field__label" for="split_rows_<%= index %>_payee">Payee</label>
+            <input class="field__input" id="split_rows_<%= index %>_payee" name="split[rows][<%= index %>][payee]" value="<%= row[:payee] %>" maxlength="200" autocomplete="off" list="split_payee_options"<%= raw(%( aria-describedby="split_payee_hint")) if index.zero? && transfer_options.any? %> data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
+            <% if index.zero? && transfer_options.any? %>
+              <span class="field__hint" id="split_payee_hint">Choose "To/From" and an account to make a row a transfer. Saving adds a matching row in that account; the row needs no category.</span>
             <% end %>
-          </select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="split_rows_<%= index %>_category_id">Category</label>
+            <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]" data-transfer-payee-target="category"<%= " disabled" if current_transfer %>>
+              <option value="">No category</option>
+              <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
+              <% category_options.each do |category| %>
+                <option value="<%= category.public_id %>"<%= " selected" if category.public_id == row[:category_id] && !current_transfer %>><%= category.name %></option>
+              <% end %>
+            </select>
+            <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
+          </div>
         </div>
         <div class="field">
           <label class="field__label" for="split_rows_<%= index %>_memo">Memo</label>
@@ -102,5 +121,5 @@
       </dialog>
     <% end %>
   <% end %>
-  <p class="form-affordances">Auto-Distribute and split-transfer rows are not built. Saving a split can be undone from the register until the page is reloaded.</p>
+  <p class="form-affordances">Auto-Distribute is not built. Saving a split can be undone from the register until the page is reloaded.</p>
 </section>
