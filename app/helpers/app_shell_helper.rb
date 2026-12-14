@@ -30,6 +30,20 @@ module AppShellHelper
     number_to_currency(milliunits / 1000.0)
   end
 
+  # Plans offered in the sidebar plan menu (#54 PLAN-01, PLAN-CANCEL-01):
+  # the current plan plus the owner's other plans, by name, at most
+  # PLAN_MENU_LIMIT. [engineering] The cap keeps the menu short; View All
+  # Plans lists every plan. Only the plan owner's own plans are listed.
+  PLAN_MENU_LIMIT = 8
+
+  # Returns [plans, count of plans left out].
+  def shell_plan_menu_plans(budget)
+    others = budget.user.budgets.where.not(id: budget.id)
+    shown = others.order(:name, :id).limit(PLAN_MENU_LIMIT - 1).to_a
+    plans = (shown + [ budget ]).sort_by { |plan| [ plan.name, plan.id ] }
+    [ plans, others.count - shown.size ]
+  end
+
   def shell_money_class(milliunits)
     milliunits.negative? ? "money money--negative" : "money"
   end

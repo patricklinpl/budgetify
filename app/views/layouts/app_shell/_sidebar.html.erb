@@ -3,7 +3,42 @@
   <div class="app-shell-sidebar-top">
     <div class="app-shell-sidebar-title">
       <%= link_to "Budgetify", app_root_path, class: "app-shell-brand" %>
-      <span class="app-shell-plan-name"><%= @budget.name %></span>
+      <%# Plan menu [reference]: the plan name at the top of the sidebar is a button that opens the plan menu, which holds Export Plan (#62 capture) and View All Plans (#54 PLAN-CANCEL-01). The reference's nested Open Plan submenu was not observed clearly, so the owner's plans are listed flat in the same menu [engineering]. Uses the #71 menu primitive. %>
+      <% menu_plans, more_plans = shell_plan_menu_plans(@budget) %>
+      <div class="menu app-shell-plan-menu" data-controller="menu">
+        <button type="button" class="app-shell-plan-trigger" id="plan-menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="plan-menu"
+                title="Plan menu: <%= @budget.name %>" data-initial="&#8801;" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">
+          <span class="app-shell-plan-name"><%= @budget.name %></span>
+          <span class="app-shell-plan-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <ul class="menu__list app-shell-plan-menu__list" id="plan-menu" role="menu" aria-labelledby="plan-menu-trigger" data-menu-target="list" data-action="keydown->menu#keydown turbo:before-cache@document->menu#close" hidden>
+          <li role="none"><%= link_to "Plan Settings", settings_users_budget_path(@budget.public_id), class: "menu__item", role: "menuitem" %></li>
+          <%# Export Plan [reference, issue #62 capture 2026-12-04]: plan menu > Export Plan asks first, then downloads one ZIP; it is a page, not a dialog, so no dialog sits on every shell page [engineering]. %>
+          <li role="none"><%= link_to "Export Plan", users_budget_export_path(@budget.public_id), class: "menu__item", role: "menuitem" %></li>
+          <li role="separator" class="menu__separator"></li>
+          <li role="none">
+            <span class="menu__label" id="plan-menu-open-label">Open plan</span>
+            <ul class="app-shell-plan-menu__plans" role="group" aria-labelledby="plan-menu-open-label">
+              <% menu_plans.each do |plan| %>
+                <% current = plan.id == @budget.id %>
+                <li role="none">
+                  <%= link_to users_budget_path(plan.public_id), class: "menu__item app-shell-plan-menu__plan", role: "menuitem",
+                              aria: { current: (current ? "true" : nil) }, data: { plan_menu_plan: plan.public_id } do %>
+                    <span class="app-shell-plan-menu__plan-name"><%= plan.name %></span>
+                    <% if current %><span class="app-shell-plan-menu__current">Current</span><% end %>
+                  <% end %>
+                </li>
+              <% end %>
+            </ul>
+            <% if more_plans.positive? %>
+              <p class="menu__note"><%= pluralize(more_plans, "more plan") %> in View All Plans</p>
+            <% end %>
+          </li>
+          <li role="separator" class="menu__separator"></li>
+          <li role="none"><%= link_to "View All Plans", users_budgets_path, class: "menu__item", role: "menuitem" %></li>
+          <li role="none"><%= link_to "Create New Plan", users_budgets_path(new: 1, anchor: "new-plan"), class: "menu__item", role: "menuitem" %></li>
+        </ul>
+      </div>
     </div>
     <button type="button" class="app-shell-collapse" data-action="app-shell#toggle"
             data-app-shell-target="toggle" aria-expanded="true" aria-label="Collapse sidebar">
@@ -76,11 +111,6 @@
       </ul>
     </details>
   <% end %>
-
-  <%# Export Plan [reference, issue #62 capture 2026-12-04]: plan menu > Export Plan asks first, with the reference wording, then downloads one ZIP. It is a page rather than a dialog so no dialog sits on every shell page [engineering]. %>
-  <div class="app-shell-export">
-    <%= link_to "Export Plan", users_budget_export_path(@budget.public_id), class: "shell-button", title: "Export Plan" %>
-  </div>
 
   <div class="app-shell-sidebar-footer">
     <%= button_to "Sign out", session_path, method: :delete, class: "app-shell-signout", title: "Sign out", form: { class: "app-shell-signout-form" }, data: { initial: "S" } %>
