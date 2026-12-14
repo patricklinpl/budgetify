@@ -15,13 +15,15 @@ class ReflectIncomeExpenseSystemTest < ApplicationSystemTestCase
     audit = @plan.category_groups.create!(name: "TEST Audit")
     loan_cat = audit.categories.create!(budget: @plan, name: "Loan payment")
     groceries = needs.categories.create!(budget: @plan, name: "Groceries")
-    add = lambda do |amount, date, cat, transfer: nil|
-      attrs = { "account_id" => cash.public_id, "date" => date, "amount" => amount, "category_id" => cat.public_id, "payee_name" => "Shop" }
+    @savings = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "savings", "balance" => 500_000 })
+    @add = add = lambda do |amount, date, cat, transfer: nil, account: cash, payee: "Shop"|
+      attrs = { "account_id" => account.public_id, "date" => date, "amount" => amount, "category_id" => cat.public_id, "payee_name" => payee }
       attrs["transfer_account_id"] = loan.public_id if transfer
       writer.persist_new!(writer.build(attrs))
     end
     add.call(-300_000, "2026-11-10", loan_cat, transfer: true)
     add.call(-33_210, "2026-11-13", groceries)
+    @groceries = groceries
     visit users_sign_in_path
     fill_in "Email", with: @user.email_address
     fill_in "Password", with: "password"
@@ -67,5 +69,39 @@ class ReflectIncomeExpenseSystemTest < ApplicationSystemTestCase
     shot "03-export-report"
     click_button "Export"
     assert_current_path users_budget_reflect_income_expense_export_path(@plan.public_id), ignore_query: true
+  end
+
+  # #64 REPORT-07 [reference T]: a category's month cell opens the exact
+  # transactions behind it (Savings, October 15, payee, 20).
+  test "a Groceries month cell opens its transactions and Close returns to the report" do
+    @add.call(-20_000, "2026-10-15", @groceries, account: @savings, payee: "Farm Stand")
+    visit users_budget_reflect_income_expense_path(@plan.public_id)
+    assert_selector "#ive-total-expenses td", text: "−$353.21"
+    shot "04-before-drilldown"
+    find("a[aria-label='Groceries, October 2026: −$20.00. Show transactions']").click
+    within "#ive-drilldown" do
+      assert_selector "h3", text: "Transactions: Groceries, October 2026"
+      assert_selector "tbody tr", count: 1
+      assert_selector "tbody tr", text: /10\/15\/2026\s*Savings\s*Farm Stand.*−\$20\.00/m
+      assert_selector "#ive-drilldown-total", text: "−$20.00"
+    end
+    assert_selector "td.reflect-ive__cell--current a[aria-current='true']", text: "−$20.00"
+    shot "05-drilldown-october"
+
+    find("a[aria-label='Groceries, November 2026: −$33.21. Show transactions']").click
+    within "#ive-drilldown" do
+      assert_selector "h3", text: "Transactions: Groceries, November 2026"
+      assert_selector "tbody tr", count: 1
+      assert_selector "#ive-drilldown-total", text: "−$33.21"
+    end
+    shot "06-drilldown-november"
+
+    # The drilldown lives in the URL, so it survives a reload.
+    visit current_url
+    assert_selector "#ive-drilldown h3", text: "Transactions: Groceries, November 2026"
+
+    within("#ive-drilldown") { click_link "Close" }
+    assert_no_selector "#ive-drilldown"
+    assert_selector "#ive-total-expenses td", text: "−$353.21"
   end
 end

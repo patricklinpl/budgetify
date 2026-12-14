@@ -2,6 +2,11 @@ import { Controller } from "@hotwired/stimulus"
 
 // Dropdown / context menu (DLG-04). Anchored to its trigger, arrow-key
 // navigation, Escape and outside click close it, supports toggle items.
+// Viewport fit: the list opens below its trigger; it flips above when it would
+// run past the bottom of the viewport and there is more room above, lines up
+// with the trigger's right edge when it would run past the right edge, and
+// scrolls inside a capped height when neither side has room for all of it.
+const GAP = 8
 export default class extends Controller {
   static targets = [ "trigger", "list" ]
 
@@ -18,8 +23,24 @@ export default class extends Controller {
 
   open() {
     this.listTarget.hidden = false
+    this.place()
     this.triggerTarget.setAttribute("aria-expanded", "true")
     this.items[0]?.focus()
+  }
+
+  place() {
+    const list = this.listTarget
+    list.classList.remove("menu__list--above", "menu__list--end")
+    list.style.maxHeight = ""
+    const trigger = this.triggerTarget.getBoundingClientRect()
+    const height = list.scrollHeight
+    const below = window.innerHeight - trigger.bottom - GAP
+    const above = trigger.top - GAP
+    const flip = height > below && above > below
+    if (flip) list.classList.add("menu__list--above")
+    const room = flip ? above : below
+    if (height > room) list.style.maxHeight = `${Math.max(room, 0)}px`
+    if (list.getBoundingClientRect().right > document.documentElement.clientWidth - GAP) list.classList.add("menu__list--end")
   }
 
   close(restore) {

@@ -4,15 +4,18 @@ module Users
   # Saving needs the children to add up to the total. When they do not, the
   # editor shows the mismatch and saves nothing; "Update Total" sets the total
   # to the children's sum in the form, and "Adjust Manually" returns to the
-  # editor with the values kept (audit TX-SPLIT-01 to 04). Auto-Distribute and
-  # split-transfer children are not built (see the PR). Writes go through
-  # TransactionWriter; effects follow the writer: the account moves by the
-  # parent once, each child moves its own category.
+  # editor with the values kept (audit TX-SPLIT-01 to 04). A row's Payee can be
+  # "To/From <account>": the row becomes a split transfer and the writer keeps
+  # a counterpart row in that account (#60 split-transfer children).
+  # Auto-Distribute is not built. Writes go through TransactionWriter; effects
+  # follow the writer: the account moves by the parent once, each child moves
+  # its own category or, for a transfer row, the other account.
   class TransactionSplitsController < ApplicationController
     layout "app_shell"
 
     EXTRA_ROWS = 2
     MAX_ROWS = 30
+    TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
 
     before_action :set_budget
     before_action :set_account
@@ -85,8 +88,19 @@ module Users
         {
           "amount" => total, "category_id" => nil,
           "flag_color" => @transaction.flag_color, "flag_name" => @transaction.flag_name,
-          "subtransactions" => entries.map { |row| { "amount" => row[:amount], "category_id" => row[:category_id].presence, "memo" => row[:memo] } }
+          "subtransactions" => entries.map { |row| entry_for(row) }
         }
+      end
+
+      def entry_for(row)
+        entry = { "amount" => row[:amount], "category_id" => row[:category_id].presence, "memo" => row[:memo] }
+        if row[:transfer_account]
+          entry.merge("transfer_account_id" => row[:transfer_account].public_id, "category_id" => nil)
+        elsif row[:payee].present?
+          entry.merge("payee_name" => row[:payee])
+        else
+          entry
+        end
       end
 
       def fail_with(message)
@@ -112,8 +126,8 @@ module Users
 
         rows = raw[:rows].respond_to?(:values) ? raw[:rows].values : []
         @rows = rows.first(MAX_ROWS).map do |entry|
-          entry = entry.permit(:category_id, :memo, :outflow, :inflow)
-          { category_id: entry[:category_id].to_s, memo: entry[:memo].to_s, outflow: entry[:outflow].to_s.strip, inflow: entry[:inflow].to_s.strip }
+          entry = entry.permit(:payee, :category_id, :memo, :outflow, :inflow)
+          { payee: entry[:payee].to_s.strip, category_id: entry[:category_id].to_s, memo: entry[:memo].to_s, outflow: entry[:outflow].to_s.strip, inflow: entry[:inflow].to_s.strip }
         end
         @rows.each_with_index do |row, index|
           errors = {}
@@ -124,6 +138,7 @@ module Users
           if row[:category_id].present? && category_options.none? { |category| category.public_id == row[:category_id] }
             (@row_errors[index] ||= []) << "Choose a category from the list."
           end
+          row_payee_errors(row).each { |message| (@row_errors[index] ||= []) << message }
           if !blank_row?(row) && row[:outflow].blank? && row[:inflow].blank?
             (@row_errors[index] ||= []) << "Enter an amount, or clear this row."
           end
@@ -131,6 +146,48 @@ module Users
           (@row_errors[index] ||= []) << errors.values.first if errors.any?
         end
       end
+
+      # A row's payee: blank, an ordinary payee name, or "To/From <account>" for
+      # a split transfer. A transfer row needs no category, so one chosen with it
+      # is refused rather than silently dropped (as in the register editor).
+      def row_payee_errors(row)
+        return [ "Payee must be 200 characters or fewer." ] if row[:payee].length > 200
+        return [] unless row[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
+
+        wanted = row[:payee][TRANSFER_PREFIX.length..].strip.downcase
+        matches = @budget.accounts.not_deleted.where.not(id: @account.id).select { |account| account.name.downcase == wanted }
+        open_matches = matches.reject(&:closed?)
+        # Editing keeps a row's current target valid after that account closed.
+        open_matches = matches.select { |account| current_transfer_account_ids.include?(account.id) } if open_matches.empty?
+        return [ "There is no other open account with that name. Choose a To/From entry from the list." ] if open_matches.empty?
+        return [ "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." ] if open_matches.size > 1
+        return [ "A split row can only transfer between two checking, savings or cash accounts for now." ] unless sub_transfer_eligible?(@account) && sub_transfer_eligible?(open_matches.first)
+        return [ "A transfer row does not use a category. Clear the category or the payee." ] if row[:category_id].present?
+
+        row[:transfer_account] = open_matches.first
+        []
+      end
+
+      def current_transfer_account_ids
+        @current_transfer_account_ids ||= @transaction.sub_transactions.not_deleted.where.not(transfer_account_id: nil).pluck(:transfer_account_id)
+      end
+
+      def sub_transfer_eligible?(account)
+        account.on_budget? && TransactionWriter::SUB_TRANSFER_ACCOUNT_TYPES.include?(account.type)
+      end
+
+      # The "To/From <account>" entries the Payee list offers: other open cash
+      # accounts, when this split's account is one too. Names shared by two
+      # accounts are left out as ambiguous.
+      def transfer_options
+        @transfer_options ||= if sub_transfer_eligible?(@account)
+          @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).select { |account| sub_transfer_eligible?(account) }
+            .group_by { |account| account.name.downcase }.values.select(&:one?).flatten.map { |account| "#{TRANSFER_PREFIX}#{account.name}" }
+        else
+          []
+        end
+      end
+      helper_method :transfer_options
 
       def parse_pair(source, errors, _scope)
         value = nil
@@ -162,15 +219,16 @@ module Users
       end
 
       def blank_row?(row)
-        row[:category_id].blank? && row[:memo].blank? && row[:outflow].blank? && row[:inflow].blank?
+        row[:payee].blank? && row[:category_id].blank? && row[:memo].blank? && row[:outflow].blank? && row[:inflow].blank?
       end
 
       def blank_row
-        { category_id: "", memo: "", outflow: "", inflow: "", field_errors: {} }
+        { payee: "", category_id: "", memo: "", outflow: "", inflow: "", field_errors: {} }
       end
 
       def row_from(sub)
-        { category_id: sub.category&.public_id.to_s, memo: sub.memo.to_s, field_errors: {} }.merge(money_pair(sub.amount.to_i))
+        payee = sub.transfer_account ? "#{TRANSFER_PREFIX}#{sub.transfer_account.name}" : sub.payee&.name.to_s
+        { payee: payee, category_id: sub.category&.public_id.to_s, memo: sub.memo.to_s, field_errors: {} }.merge(money_pair(sub.amount.to_i))
       end
 
       def money_pair(milliunits)
@@ -196,7 +254,9 @@ module Users
         @transaction = @budget.transactions.not_deleted.find_by!(public_id: params[:transaction_public_id], account_id: @account.id)
         return unless @transaction.transfer_account_id.present?
 
-        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "Split transfers are not built yet, so this transfer cannot be split. Nothing was changed."
+        # A transfer row itself (or the other side of a split transfer) is not
+        # split; a split's rows can transfer instead.
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "A transfer cannot be split here. To split money into a transfer, split an ordinary transaction and choose To/From an account as a row's payee. Nothing was changed."
       end
 
       def writer

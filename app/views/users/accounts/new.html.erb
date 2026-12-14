@@ -8,14 +8,19 @@
 
 <section class="plan-settings">
   <%= render "users/accounts/errors", heading: "The account was not added." %>
-  <%= form_with url: users_budget_accounts_path(@budget.public_id), method: :post, scope: :account, class: "plan-settings__form", data: { controller: "escrow-gate" } do %>
-    <div class="field">
+  <%# ACCT-VALID-01 (#70 FRM-05): Add account stays disabled while the
+      nickname, type or balance is blank or a field shows an error. Each
+      field keeps its typed text and shows its own message beside it. %>
+  <%= form_with url: users_budget_accounts_path(@budget.public_id), method: :post, scope: :account, class: "plan-settings__form",
+        data: { controller: "escrow-gate form", action: "input->form#update change->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+    <div class="<%= account_field_class("account_name") %>" data-controller="field" data-field-kind-value="text">
       <label class="field__label" for="account_name">Account nickname</label>
-      <input class="field__input" id="account_name" name="account[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
+      <input class="field__input" id="account_name" name="account[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>" aria-describedby="account_name-err"<%= account_field_invalid("account_name") %> data-field-target="input" data-action="input->field#typing">
+      <%= account_field_error("account_name") %>
     </div>
-    <div class="field">
+    <div class="<%= account_field_class("account_type") %>" data-controller="field" data-field-kind-value="text">
       <label class="field__label" for="account_type">Account type</label>
-      <select class="field__input" id="account_type" name="account[type]" required data-escrow-gate-target="type" data-action="escrow-gate#toggle">
+      <select class="field__input" id="account_type" name="account[type]" required aria-describedby="account_type-err"<%= account_field_invalid("account_type") %> data-escrow-gate-target="type" data-field-target="input" data-action="escrow-gate#toggle field#typing">
         <option value="">Choose a type</option>
         <% Users::AccountsController::TYPE_OPTIONS.each do |label, value| %>
           <option value="<%= value %>" <%= "selected" if value == @form[:type] %>><%= label %></option>
@@ -24,22 +29,28 @@
           <option value="" disabled><%= label %> (not available yet)</option>
         <% end %>
       </select>
+      <%= account_field_error("account_type") %>
     </div>
-    <div class="field">
+    <%# Whole cents (tracked #55 repair gap): the shared currency field refuses
+        a fraction of a cent in the browser and the server refuses it again. %>
+    <div class="<%= account_field_class("account_balance") %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
       <label class="field__label" for="account_balance">Current balance</label>
-      <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance_hint">
-      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for a loan, enter a positive amount owed. Recorded today as a Starting Balance.</span>
+      <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance-err account_balance_hint"<%= account_field_invalid("account_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+      <%= account_field_error("account_balance") %>
+      <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for a loan, enter a positive amount owed. Recorded today as a Starting Balance. Whole cents only (at most 2 decimal places).</span>
     </div>
     <fieldset class="plan-settings__loan">
       <legend class="field__label">Loan details</legend>
       <p class="field__hint">For a loan, enter the balance above as a positive amount you owe, for example 10000 (not negative). It is stored as debt and leaves Ready to Assign alone.</p>
-      <div class="field">
+      <div class="<%= account_field_class("account_rate") %>" data-controller="field" data-field-kind-value="text">
         <label class="field__label" for="account_rate">Interest rate (%)</label>
-        <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off">
+        <input class="field__input" id="account_rate" name="account[rate]" value="<%= @form[:rate] %>" inputmode="decimal" autocomplete="off" aria-describedby="account_rate-err"<%= account_field_invalid("account_rate") %> data-field-target="input" data-action="input->field#typing">
+        <%= account_field_error("account_rate") %>
       </div>
-      <div class="field">
+      <div class="<%= account_field_class("account_payment") %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
         <label class="field__label" for="account_payment">Monthly payment required by your lender</label>
-        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" aria-describedby="account_payment_hint">
+        <input class="field__input field__input--money" id="account_payment" name="account[payment]" value="<%= @form[:payment] %>" inputmode="decimal" autocomplete="off" aria-describedby="account_payment-err account_payment_hint"<%= account_field_invalid("account_payment") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+        <%= account_field_error("account_payment") %>
         <%# [reference, captured 2026-12-01] the same help text shows for
             every loan subtype, verbatim. %>
         <span class="field__hint" id="account_payment_hint">Enter the total amount you are required to pay your lender each month, including principal, interest, escrow, fees, etc. You can add extra payments as a target in your plan later.</span>
@@ -49,29 +60,32 @@
           [engineering] the choice is a select alongside the other loan
           fields rather than YNAB's yes/no step. %>
       <div data-escrow-gate-target="escrow">
-      <div class="field">
+      <div class="<%= account_field_class("account_escrow_choice") %>" data-controller="field" data-field-kind-value="text">
         <label class="field__label" for="account_escrow_choice">Escrow or impound account?</label>
-        <select class="field__input" id="account_escrow_choice" name="account[escrow_choice]">
+        <select class="field__input" id="account_escrow_choice" name="account[escrow_choice]" aria-describedby="account_escrow_choice-err"<%= account_field_invalid("account_escrow_choice") %> data-field-target="input" data-action="field#typing">
           <option value="no" <%= "selected" if @form[:escrow_choice] == "no" %>>No</option>
           <option value="yes" <%= "selected" if @form[:escrow_choice] == "yes" %>>Yes</option>
         </select>
+        <%= account_field_error("account_escrow_choice") %>
       </div>
-      <div class="field">
+      <div class="<%= account_field_class("account_escrow") %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
         <label class="field__label" for="account_escrow">Monthly escrow amount</label>
-        <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off">
+        <input class="field__input field__input--money" id="account_escrow" name="account[escrow]" value="<%= @form[:escrow] %>" inputmode="decimal" autocomplete="off" aria-describedby="account_escrow-err"<%= account_field_invalid("account_escrow") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+        <%= account_field_error("account_escrow") %>
       </div>
       </div>
-      <div class="field">
+      <div class="<%= account_field_class("account_pair") %>" data-controller="field" data-field-kind-value="text">
         <label class="field__label" for="account_pair">Pair a category (optional)</label>
-        <select class="field__input" id="account_pair" name="account[pair]">
+        <select class="field__input" id="account_pair" name="account[pair]" aria-describedby="account_pair-err"<%= account_field_invalid("account_pair") %> data-field-target="input" data-action="field#typing">
           <option value="none" <%= "selected" if @form[:pair] == "none" %>>Skip</option>
           <option value="existing" <%= "selected" if @form[:pair] == "existing" %>>Use an existing category</option>
           <option value="new" <%= "selected" if @form[:pair] == "new" %>>Create a new category</option>
         </select>
+        <%= account_field_error("account_pair") %>
       </div>
-      <div class="field">
+      <div class="<%= account_field_class("account_pair_category") %>" data-controller="field" data-field-kind-value="text">
         <label class="field__label" for="account_pair_category">Existing category</label>
-        <select class="field__input" id="account_pair_category" name="account[pair_category]">
+        <select class="field__input" id="account_pair_category" name="account[pair_category]" aria-describedby="account_pair_category-err"<%= account_field_invalid("account_pair_category") %> data-field-target="input" data-action="field#typing">
           <option value="">Choose a category</option>
           <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
             <optgroup label="<%= group.name %>">
@@ -81,23 +95,26 @@
             </optgroup>
           <% end %>
         </select>
+        <%= account_field_error("account_pair_category") %>
       </div>
-      <div class="field">
+      <div class="<%= account_field_class("account_pair_name") %>" data-controller="field" data-field-kind-value="text">
         <label class="field__label" for="account_pair_name">New category name</label>
-        <input class="field__input" id="account_pair_name" name="account[pair_name]" value="<%= @form[:pair_name] %>" maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
+        <input class="field__input" id="account_pair_name" name="account[pair_name]" value="<%= @form[:pair_name] %>" maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>" aria-describedby="account_pair_name-err"<%= account_field_invalid("account_pair_name") %> data-field-target="input" data-action="input->field#typing">
+        <%= account_field_error("account_pair_name") %>
       </div>
-      <div class="field">
+      <div class="<%= account_field_class("account_pair_group") %>" data-controller="field" data-field-kind-value="text">
         <label class="field__label" for="account_pair_group">New category group</label>
-        <select class="field__input" id="account_pair_group" name="account[pair_group]">
+        <select class="field__input" id="account_pair_group" name="account[pair_group]" aria-describedby="account_pair_group-err"<%= account_field_invalid("account_pair_group") %> data-field-target="input" data-action="field#typing">
           <option value="">Choose a group</option>
           <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
             <option value="<%= group.public_id %>" <%= "selected" if group.public_id == @form[:pair_group] %>><%= group.name %></option>
           <% end %>
         </select>
+        <%= account_field_error("account_pair_group") %>
       </div>
     </fieldset>
     <div class="plan-settings__actions">
-      <button type="submit" class="btn btn--primary">Add account</button>
+      <button type="submit" class="btn btn--primary" data-form-target="submit">Add account</button>
       <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
     </div>
   <% end %>

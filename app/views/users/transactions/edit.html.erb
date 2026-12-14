@@ -6,7 +6,13 @@
   </div></div></div>
 <% end %>
 <section class="plan-settings">
+  <% if (source = split_transfer_source) %>
+    <%# #60: the other side of a split transfer follows its split row. %>
+    <p class="plan-settings__notice" role="status">This row is the other side of a split transfer in <%= source.parent_transaction.account.name %>. Its amount, date and payee follow that split, so change or delete it there; the memo, cleared status and flag can be changed here.
+      <%= link_to "Open the split in #{source.parent_transaction.account.name}", edit_users_budget_account_transaction_split_path(@budget.public_id, source.parent_transaction.account.public_id, source.parent_transaction.public_id) %></p>
+  <% end %>
   <%= render "form", transaction: @transaction %>
+  <% unless source %>
   <section class="plan-settings__fresh">
     <h2>Split</h2>
     <p>Divide this transaction across several categories.</p>
@@ -40,4 +46,5 @@
       <% end %>
     <% end %>
   </section>
+  <% end %>
 </section>
