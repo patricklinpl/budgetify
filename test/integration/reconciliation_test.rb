@@ -245,11 +245,17 @@ class ReconciliationTest < ActionDispatch::IntegrationTest
     assert_equal [ 1_000_000, -10_000, 990_000 ], balances
   end
 
-  test "a reconciliation that marked nothing and adjusted nothing records no step" do
+  # This replaces "a reconciliation that marked nothing and adjusted nothing
+  # records no step": [reference, 2026-11-23] a reconciliation that changes no
+  # row still moves the reconciled time and is its own Undo step (REC-06).
+  test "a reconciliation that marked nothing and adjusted nothing still stamps the time and records one step" do
     add(-10_000, "uncleared")
     post path, params: { answer: "yes" }
-    assert_not UndoHistory.new(user: @user, budget: @budget, session_key: Current.session&.id.to_s, token: "none").can_undo?
-    assert_equal 0, UndoStep.where(budget: @budget).count
+    assert_not_nil @account.reload.last_reconciled_at
+    assert_equal 1, UndoStep.where(budget: @budget).count
+    undo_step
+    assert_nil @account.reload.last_reconciled_at
+    assert_equal [ 0, -10_000, -10_000 ], balances
   end
 
   test "Undo is refused and writes nothing when a reconciled row was changed by another path after the reconciliation" do

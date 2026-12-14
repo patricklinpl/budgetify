@@ -84,7 +84,8 @@ class AppShellTest < ActionDispatch::IntegrationTest
     assert_select "h1", /Checking/
     assert_select ".shell-header--register .shell-balance-summary", /Cleared\s+\$1,000\.00.*Uncleared\s+\$500\.00.*Working\s+\$1,500\.00/m
     assert_select ".shell-header--register .shell-search"
-    assert_select ".shell-header--register button", text: "Reconcile"
+    assert_select ".shell-header--register a[data-dialog-id='reconcile-dialog']", text: "Reconcile"
+    assert_select ".shell-header--register .reconcile-status", text: /Not Yet Reconciled/
     assert_select ".shell-header--plan", count: 0
     assert_select ".app-shell-inspector", count: 0
     assert_select "a.app-shell-account--selected[aria-current='page']", /Checking/

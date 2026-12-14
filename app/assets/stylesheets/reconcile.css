@@ -5,3 +5,20 @@
 .reconcile-page__difference { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem var(--space-3); margin: var(--space-2) 0; }
 .reconcile-page__difference dt { font-weight: 600; }
 .reconcile-page__difference dd { margin: 0; text-align: right; }
+
+/* Reconciliation headline under the account title (#63 REC-06). */
+.reconcile-status { display: inline-flex; align-items: center; gap: var(--space-1); margin: var(--space-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.reconcile-status__lock { flex: none; }
+
+/* Reconcile prompt (#63): the question, the help disclosure and No / Yes. */
+.reconcile-prompt { max-width: 320px; }
+.reconcile-prompt .dialog__body { display: flex; flex-direction: column; gap: var(--space-3); }
+.reconcile-prompt__question { margin: 0; padding: var(--space-3); text-align: center; background: var(--color-surface-sunken); border-radius: var(--radius-md); }
+.reconcile-prompt__amount { display: block; margin-top: var(--space-1); font-size: var(--font-size-xl, 1.25rem); }
+.reconcile-prompt__help { margin: var(--space-3) 0; text-align: center; }
+.reconcile-prompt__help summary { cursor: pointer; color: var(--color-text-link, var(--color-accent)); min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.reconcile-prompt__help p { margin: var(--space-2) 0 0; text-align: left; font-size: var(--font-size-sm); }
+.reconcile-prompt__actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.reconcile-prompt__actions form { display: contents; }
+.reconcile-prompt__actions .btn { box-sizing: border-box; min-height: 44px; width: 100%; }
+.reconcile-prompt .field__input { box-sizing: border-box; min-height: 44px; width: 100%; }

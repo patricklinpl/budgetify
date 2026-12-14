@@ -84,11 +84,13 @@ class UndoHistory
         check_scheduled!(from, live_sched)
         check_reset!(from)
         check_accounts!(to)
+        live_accts = check_reconciled!(from)
 
         live.values.reject(&:deleted).each { |transaction| writer.effects!(transaction, -1) }
         restore!(to, live, live_subs)
         restore_scheduled!(to, live_sched)
         restore_reset!(to)
+        restore_reconciled!(to, live_accts)
         @budget.transactions.where(id: tx_ids, deleted: false).find_each { |transaction| writer.effects!(transaction, +1) }
         step.update!(undone: undone)
       end
@@ -154,6 +156,26 @@ class UndoHistory
         category = @budget.categories.find(id.to_i)
         MonthAssignment.set!(budget: @budget, category: category, month: month, amount: figures["assigned"], user: @user)
         raise Refused, STALE unless UndoSnapshot.reset_image(category, month)["cat"][id] == figures
+      end
+    end
+
+    # A reconcile step holds the account's reconciled stamp (#63 REC-06). A
+    # later reconciliation (another tab, another session) moved it, so the
+    # step refuses rather than putting an older stamp over a newer one.
+    def check_reconciled!(from)
+      section = from["acct"] || {}
+      live = @budget.accounts.where(id: section.keys.map(&:to_i)).lock.index_by(&:id)
+      section.each do |id, attrs|
+        account = live[id.to_i]
+        raise Refused, STALE if account.nil? || account.reconciled_stamp.presence != attrs["last_reconciled_at"]
+      end
+      live
+    end
+
+    def restore_reconciled!(to, live_accts)
+      (to["acct"] || {}).each do |id, attrs|
+        stamp = attrs["last_reconciled_at"]
+        live_accts.fetch(id.to_i).update!(last_reconciled_at: stamp && Time.iso8601(stamp))
       end
     end
 

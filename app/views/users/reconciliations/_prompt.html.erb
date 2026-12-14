@@ -1,0 +1,43 @@
+<%# Reconcile trigger and prompt (#63 REC-01/02). [reference, 2026-12-05] the
+    Reconcile button opens a small panel: "Is your current balance" with the
+    cleared balance and "?", a "How do I find my account balance?" link, and No
+    and Yes. [engineering] the anchored popover with a pointer is open #71
+    scope, so this uses the existing modal dialog primitive. Without
+    JavaScript the link goes to the full Reconcile page. Needs an ancestor
+    with data-controller="dialog". Expects locals `account` and `budget`. %>
+<% path = users_budget_account_reconciliation_path(budget.public_id, account.public_id) %>
+<%= link_to "Reconcile", path, class: "shell-button shell-button--primary", data: { dialog_id: "reconcile-dialog", action: "dialog#open:prevent" } %>
+<dialog id="reconcile-dialog" class="dialog reconcile-prompt" aria-labelledby="reconcile-prompt-title" data-dialog-name="Reconcile" data-dialog-backdrop="dismiss" data-controller="reconcile-prompt" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop dialog:dismiss->reconcile-prompt#reset">
+  <div class="dialog__body">
+    <div data-reconcile-prompt-target="ask">
+      <p class="reconcile-prompt__question" id="reconcile-prompt-title">Is your current balance <strong class="reconcile-prompt__amount"><%= shell_money(account.cleared_balance) %>?</strong></p>
+      <details class="reconcile-prompt__help">
+        <summary>How do I find my account balance?</summary>
+        <p>Look at the current balance on your bank or card website, app or latest statement. Compare it with your cleared balance here. Pending bank items are usually not in that balance yet; leave them uncleared.</p>
+      </details>
+      <div class="reconcile-prompt__actions">
+        <button type="button" class="btn btn--secondary" data-reconcile-prompt-target="no" data-action="reconcile-prompt#no">No</button>
+        <%= form_with url: path, method: :post, data: { turbo: false } do %>
+          <input type="hidden" name="answer" value="yes">
+          <input type="hidden" name="reconciled_stamp" value="<%= account.reconciled_stamp %>">
+          <button type="submit" class="btn btn--primary">Yes</button>
+        <% end %>
+      </div>
+    </div>
+    <%= form_with url: path, method: :post, html: { hidden: true }, data: { turbo: false, reconcile_prompt_target: "entry" } do %>
+      <input type="hidden" name="answer" value="no">
+      <input type="hidden" name="step" value="review">
+      <input type="hidden" name="reconciled_stamp" value="<%= account.reconciled_stamp %>">
+      <div class="field" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
+        <label class="field__label" for="reconcile_prompt_balance">What is your current account balance?</label>
+        <input class="field__input field__input--money" id="reconcile_prompt_balance" name="balance" inputmode="decimal" autocomplete="off" data-reconcile-prompt-target="input" data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+        <span class="field__error" data-field-target="error" role="alert" hidden></span>
+        <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
+      </div>
+      <div class="reconcile-prompt__actions">
+        <button type="button" class="btn btn--secondary" data-action="reconcile-prompt#back">Back</button>
+        <button type="submit" class="btn btn--primary">Review difference</button>
+      </div>
+    <% end %>
+  </div>
+</dialog>

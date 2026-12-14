@@ -14,16 +14,20 @@ module Users
     before_action :set_account
 
     def show
+      @stamp = @account.reconciled_stamp
       @entered = ""
       @errors = []
       @review = nil
     end
 
     def create
+      # A review page keeps the stamp its question was asked with, so a
+      # reconciliation finished meanwhile still stops the final step.
+      @stamp = expected_stamp || @account.reconciled_stamp
       return refuse("This account is closed. Reopen it before reconciling.") if @account.closed?
 
       if params[:answer] == "yes"
-        return finish { @account.reconcile!(history: undo_history) }
+        return finish { @account.reconcile!(history: undo_history, expected_stamp: expected_stamp) }
       end
 
       @entered = params[:balance].to_s.strip
@@ -31,7 +35,7 @@ module Users
       return fail_with([ parsed.error ]) if parsed.error
 
       @review = { entered: parsed.milliunits, difference: parsed.milliunits - @account.cleared_balance }
-      return finish { @account.reconcile!(entered: parsed.milliunits, history: undo_history) } if params[:step] == "finish"
+      return finish { @account.reconcile!(entered: parsed.milliunits, history: undo_history, expected_stamp: expected_stamp) } if params[:step] == "finish"
 
       @errors = []
       render :show
@@ -46,6 +50,12 @@ module Users
         @account = @budget.accounts.not_deleted.find_by!(public_id: params[:account_public_id])
       end
 
+      # The reconciled stamp the form was drawn with. A form without one (an
+      # older page, a script) is not guarded.
+      def expected_stamp
+        params.key?(:reconciled_stamp) ? params[:reconciled_stamp].to_s : nil
+      end
+
       def finish
         result = yield
         notice = if result.adjustment
@@ -58,6 +68,12 @@ module Users
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: notice
       rescue Account::Blocked => e
         refuse(e.message)
+      rescue Account::AlreadyReconciled
+        # [engineering] #63 REC-06: a repeated or stale finish (double click,
+        # retried request, second tab) is answered with the register and
+        # writes nothing more: no second Undo step, no second adjustment.
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id),
+          notice: "This account was already reconciled since that page opened. Nothing more was changed."
       end
 
       def refuse(message)

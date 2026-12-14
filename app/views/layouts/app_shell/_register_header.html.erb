@@ -9,9 +9,10 @@
         <%= account.name %>
         <button type="button" class="shell-icon-button" disabled aria-label="Star account"><span aria-hidden="true">&#9734;</span></button>
       </h1>
+      <%= render "users/reconciliations/status", account: account %>
     </div>
     <div class="shell-toolbar">
-      <button type="button" class="shell-button shell-button--primary" disabled>Reconcile</button>
+      <%= render "users/reconciliations/prompt", account: account, budget: @budget unless account.closed? %>
       <%= link_to "Edit", edit_users_budget_account_path(@budget.public_id, account.public_id), class: "shell-button" %>
     </div>
   </div>
