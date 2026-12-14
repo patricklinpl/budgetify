@@ -7,8 +7,6 @@ module Users
     before_action :set_budget
     before_action :set_account, only: %i[edit update destroy close reopen dismiss_banner adjust loan_activity loan_payment]
 
-    BALANCE_PATTERN = /\A-?\d{1,12}(\.\d{1,3})?\z/
-
     # Types offered on the form. [reference, captured 2026-12-01] the loan
     # types follow YNAB's "Mortgages and Loans" order: Mortgage, Auto Loan,
     # Student Loan, Personal Loan, Medical Debt, Other Debt (#66 LOAN-08
@@ -25,16 +23,27 @@ module Users
     RATE_PATTERN = /\A\d{1,3}(\.\d{1,3})?\z/
     PAIR_CHOICES = %w[none existing new].freeze
     ESCROW_CHOICES = %w[no yes].freeze
+    PAYMENT_MESSAGE = "Enter the minimum monthly payment as a number such as 300.00.".freeze
+    ESCROW_MESSAGE = "Enter the monthly escrow amount as a number such as 20.00.".freeze
 
     def new
       @form = blank_form
       @errors = []
     end
 
+    # Inline errors keyed by the input's DOM id (#55 ACCT-VALID-01, #70
+    # FRM-05): each message renders next to its field, linked by
+    # aria-describedby, and again in the summary as a link to that field.
+    def field_errors
+      @field_errors ||= {}
+    end
+    helper_method :field_errors
+
     def create
       attrs = account_params
       @form = blank_form.merge(attrs.to_h.symbolize_keys.transform_values { |v| v.to_s.strip }.slice(*blank_form.keys))
-      @errors = validate_new(@form)
+      @field_errors = validate_new(@form)
+      @errors = @field_errors.values
       return render(:new, status: :unprocessable_entity) if @errors.any?
 
       account = nil
@@ -79,10 +88,11 @@ module Users
           escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow],
           pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
       end
-      @errors = []
-      @errors << name_error unless PlanLifecycle.clean_name(@form[:name])
-      @errors << "The note can be up to 2000 characters." if @form[:note].length > 2000
-      @errors.concat(validate_loan_edit(@form)) if @account.loan?
+      @field_errors = {}
+      @field_errors["account_name"] = name_error unless PlanLifecycle.clean_name(@form[:name])
+      @field_errors["account_note"] = "The note can be up to 2000 characters." if @form[:note].length > 2000
+      @field_errors.merge!(validate_loan_edit(@form)) if @account.loan?
+      @errors = @field_errors.values
       return render(:edit, status: :unprocessable_entity) if @errors.any?
 
       updates = { name: @form[:name], note: @form[:note].presence }
@@ -149,23 +159,22 @@ module Users
     # (#66 LOAN-08 Slice C2). Other on-budget adjustment has no tested
     # reference behavior and is refused with a reason.
     def adjust
-      # Accept a prefilled or pasted currency value ("$9,750.00").
-      text = params.dig(:adjustment, :balance).to_s.strip.gsub(/[$,]/, "")
-      unless text.match?(BALANCE_PATTERN)
-        @form = edit_form
-        @errors = [ "Enter the new balance as a number such as 1000.00 or -50.25." ]
-        return render(:edit, status: :unprocessable_entity)
-      end
+      # Accept a prefilled or pasted currency value ("$9,750.00") under the
+      # shared whole-cent rules; the typed text is kept on a refusal.
+      @adjustment_text = params.dig(:adjustment, :balance).to_s.strip
+      target, error = parse_money(@adjustment_text, subject: "The new balance",
+        invalid: "Enter the new balance as a number such as 1000.00 or -50.25.")
 
       # [reference, captured 2026-12-01] a loan's Today's Balance takes the
       # amount owed as a positive number; the automatic adjustment lands on
       # the same side as the opening row.
-      if @account.loan? && text.start_with?("-")
+      error = "Enter the loan balance as the amount you owe, not a negative number." if error.nil? && @account.loan? && target.negative?
+      if error
         @form = edit_form
-        @errors = [ "Enter the loan balance as the amount you owe, not a negative number." ]
+        @field_errors = { "adjustment_balance" => error }
+        @errors = @field_errors.values
         return render(:edit, status: :unprocessable_entity)
       end
-      target = to_milliunits(text)
       target = -target if @account.loan?
 
       @account.adjust_balance!(target)
@@ -182,7 +191,7 @@ module Users
       text = raw[:amount].to_s.strip
       date = Date.iso8601(raw[:date].to_s) rescue nil
       errors = []
-      errors << "Enter the amount as a number above zero, such as 20.00." unless text.match?(/\A\d{1,12}(\.\d{1,3})?\z/) && text.to_d.positive?
+      errors << "Enter the amount as a number above zero, such as 20.00." unless positive_money?(text)
       errors << "Enter a valid date." unless date
       errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
       if errors.any?
@@ -215,7 +224,7 @@ module Users
       from = @budget.accounts.not_deleted.find_by(public_id: raw[:from_account_id].to_s)
       errors = []
       errors << "Choose an account to pay from." if from.nil?
-      errors << "Enter the amount as a number above zero, such as 20.00." unless text.match?(/\A\d{1,12}(\.\d{1,3})?\z/) && text.to_d.positive?
+      errors << "Enter the amount as a number above zero, such as 20.00." unless positive_money?(text)
       errors << "Enter a valid date." unless date
       errors << "The memo can be up to 200 characters." if raw[:memo].to_s.length > 200
       if errors.any?
@@ -264,39 +273,73 @@ module Users
         Account::LOAN_TYPES.include?(type)
       end
 
+      # ACCT-VALID-01: name, type and balance are checked independently, so
+      # every omitted or malformed field gets its own message at once.
       def validate_new(form)
-        errors = []
-        errors << name_error unless PlanLifecycle.clean_name(form[:name])
-        errors << "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type]) || loan_type?(form[:type])
-        errors << "Enter the current balance as a number such as 1000.00 or -50.25." unless form[:balance].match?(BALANCE_PATTERN)
-        errors.concat(validate_loan(form)) if loan_type?(form[:type]) && errors.none? { |e| e.include?("balance") }
+        errors = {}
+        errors["account_name"] = name_error unless PlanLifecycle.clean_name(form[:name])
+        errors["account_type"] = "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type]) || loan_type?(form[:type])
+        balance, error = parse_money(form[:balance], subject: "The current balance",
+          invalid: "Enter the current balance as a number such as 1000.00 or -50.25.")
+        errors["account_balance"] = error if error
+        errors.merge!(validate_loan(form, balance)) if loan_type?(form[:type])
         errors
       end
 
-      def validate_loan(form)
-        errors = []
-        errors << "Enter the loan balance as the amount you owe, not a negative number." if form[:balance].start_with?("-")
-        errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
-        errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
-        errors << "Choose how to pair a category." unless PAIR_CHOICES.include?(form[:pair])
+      # balance is nil when the balance itself was refused; the loan's own
+      # sign rule only applies to a parsed amount.
+      def validate_loan(form, balance)
+        errors = {}
+        errors["account_balance"] = "Enter the loan balance as the amount you owe, not a negative number." if balance&.negative?
+        errors["account_rate"] = "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
+        _, error = parse_money(form[:payment], subject: "The minimum monthly payment", invalid: PAYMENT_MESSAGE, min: 0)
+        errors["account_payment"] = error if error
+        errors["account_pair"] = "Choose how to pair a category." unless PAIR_CHOICES.include?(form[:pair])
         # [reference, audit 2026-11-30] a mortgage setup asks whether the loan
         # has an escrow or impound account; Yes takes the monthly amount. The
         # question is mortgage-only: other loan types neither validate nor
         # store it, matching the gated form fields.
         if form[:type] == "mortgage"
-          errors << "Choose whether the loan has an escrow account." unless ESCROW_CHOICES.include?(form[:escrow_choice])
-          if form[:escrow_choice] == "yes" && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
-            errors << "Enter the monthly escrow amount as a number such as 20.00."
+          errors["account_escrow_choice"] = "Choose whether the loan has an escrow account." unless ESCROW_CHOICES.include?(form[:escrow_choice])
+          if form[:escrow_choice] == "yes"
+            _, error = parse_money(form[:escrow], subject: "The monthly escrow amount", invalid: ESCROW_MESSAGE, min: 0)
+            errors["account_escrow"] = error if error
           end
         end
         case form[:pair]
         when "existing"
-          errors << "Choose a category to pair, or skip pairing." unless paired_category(form)
+          errors["account_pair_category"] = "Choose a category to pair, or skip pairing." unless paired_category(form)
         when "new"
-          errors << "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(form[:pair_name])
-          errors << "Choose a category group for the new category." unless pair_group(form)
+          errors["account_pair_name"] = "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(form[:pair_name])
+          errors["account_pair_group"] = "Choose a category group for the new category." unless pair_group(form)
         end
         errors
+      end
+
+      # Whole-cent money input (the tracked #55 repair gap; #70 FRM-02 and
+      # PR #76 policy: displayed and stored values always agree). The server
+      # applies the same rules as the shared currency field in the browser
+      # (AssignedExpression mirrors currency_expression.js): "$", spaces and
+      # thousands commas are accepted, and a fraction of a cent is refused,
+      # never rounded. Returns [milliunits, nil] or [nil, message]; min: 0
+      # also refuses a negative amount with the field's own message.
+      def parse_money(text, subject:, invalid:, min: nil)
+        result = AssignedExpression.parse(text.to_s)
+        message = if result.error.nil?
+          invalid if min && result.milliunits < min
+        elsif result.error.include?("whole cents")
+          "#{subject} can have at most 2 decimal places (whole cents)."
+        elsif result.error.include?("too large")
+          "#{subject} is too large."
+        else
+          invalid
+        end
+        message ? [ nil, message ] : [ result.milliunits, nil ]
+      end
+
+      def positive_money?(text)
+        milliunits, = parse_money(text, subject: "The amount", invalid: "invalid")
+        milliunits&.positive? || false
       end
 
       def paired_category(form)
@@ -319,8 +362,9 @@ module Users
           "paired_category_id" => category&.id }
       end
 
+      # Only called on text that parse_money already accepted.
       def to_milliunits(text)
-        (BigDecimal(text) * 1000).to_i
+        AssignedExpression.parse(text.to_s).milliunits
       end
 
       # The edit form covers name and note for every account, plus the loan
@@ -350,15 +394,17 @@ module Users
       helper_method :pair_categories
 
       def validate_loan_edit(form)
-        errors = []
-        errors << "Choose a loan type." unless Account::LOAN_TYPES.include?(form[:type])
-        errors << "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
-        errors << "Enter the minimum monthly payment as a number such as 300.00." unless form[:payment].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
-        if form[:type] == "mortgage" && form[:escrow].present? && !form[:escrow].match?(/\A\d{1,12}(\.\d{1,3})?\z/)
-          errors << "Enter the monthly escrow amount as a number such as 20.00."
+        errors = {}
+        errors["account_type"] = "Choose a loan type." unless Account::LOAN_TYPES.include?(form[:type])
+        errors["account_rate"] = "Enter the interest rate as a percentage from 0 to 100, such as 6 or 4.25." unless form[:rate].match?(RATE_PATTERN) && form[:rate].to_d <= 100
+        _, error = parse_money(form[:payment], subject: "The minimum monthly payment", invalid: PAYMENT_MESSAGE, min: 0)
+        errors["account_payment"] = error if error
+        if form[:type] == "mortgage" && form[:escrow].present?
+          _, error = parse_money(form[:escrow], subject: "The monthly escrow amount", invalid: ESCROW_MESSAGE, min: 0)
+          errors["account_escrow"] = error if error
         end
         if form.key?(:pair_category) && form[:pair_category].present? && pair_category_for(form[:pair_category]).nil?
-          errors << "Choose a category to pair, or leave the loan unpaired."
+          errors["account_pair_category"] = "Choose a category to pair, or leave the loan unpaired."
         end
         errors
       end

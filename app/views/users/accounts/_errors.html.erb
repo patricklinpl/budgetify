@@ -2,6 +2,10 @@
 <% if @errors.any? %>
   <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
     <p><%= heading %></p>
-    <ul><% @errors.each do |message| %><li><%= message %></li><% end %></ul>
+    <%# Field messages link to their field; the same text sits next to it. %>
+    <ul>
+      <% field_errors.each do |id, message| %><li><a href="#<%= id %>"><%= message %></a></li><% end %>
+      <% (@errors - field_errors.values).each do |message| %><li><%= message %></li><% end %>
+    </ul>
   </div>
 <% end %>
