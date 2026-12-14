@@ -8,6 +8,7 @@ class UndoHistory
   MAX_STEPS = 50
   MAX_STEP_BYTES = 64 * 1024
   STALE = "Nothing was changed: the transaction was edited or reconciled after that step, so it cannot be applied safely.".freeze
+  TARGET_STALE = "Nothing was changed: the target was edited or the category was deleted after that step, so it cannot be applied safely.".freeze
   CLEARED = "Undo history was cleared because that change cannot be undone.".freeze
 
   class Refused < StandardError; end
@@ -69,7 +70,7 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
@@ -83,12 +84,14 @@ class UndoHistory
         check_current!(from, live, live_subs)
         check_scheduled!(from, live_sched)
         check_reset!(from)
+        check_target!(from)
         check_accounts!(to)
 
         live.values.reject(&:deleted).each { |transaction| writer.effects!(transaction, -1) }
         restore!(to, live, live_subs)
         restore_scheduled!(to, live_sched)
         restore_reset!(to)
+        restore_target!(to)
         @budget.transactions.where(id: tx_ids, deleted: false).find_each { |transaction| writer.effects!(transaction, +1) }
         step.update!(undone: undone)
       end
@@ -154,6 +157,30 @@ class UndoHistory
         category = @budget.categories.find(id.to_i)
         MonthAssignment.set!(budget: @budget, category: category, month: month, amount: figures["assigned"], user: @user)
         raise Refused, STALE unless UndoSnapshot.reset_image(category, month)["cat"][id] == figures
+      end
+    end
+
+    # A target step (#58 TARGET-03) guards the category's target fields
+    # against the image it starts from: a later edit through another tab or
+    # the API refuses the step. Only the target fields are written back.
+    def check_target!(from)
+      section = from["target"]
+      return if section.nil?
+
+      ids = section["cat"].keys.map(&:to_i)
+      live = @budget.categories.where(id: ids).lock.index_by(&:id)
+      section["cat"].each do |id, fields|
+        category = live[id.to_i]
+        raise Refused, TARGET_STALE if category.nil? || category.deleted || UndoSnapshot.target_image(category)["cat"][id] != fields
+      end
+    end
+
+    def restore_target!(to)
+      section = to["target"]
+      return if section.nil?
+
+      section["cat"].each do |id, fields|
+        @budget.categories.find(id.to_i).update!(fields.slice(*UndoSnapshot::TARGET_FIELDS))
       end
     end
 

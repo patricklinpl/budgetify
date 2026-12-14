@@ -14,6 +14,9 @@ module UndoSnapshot
   # but only "assigned" is ever written back. Available carries forward from
   # earlier months, so it is guarded as well as assigned and activity.
   RESET_FIELDS = %w[assigned activity available hidden internal payment_account_id deleted].freeze
+  # Target configuration (#58 TARGET-03): the goal fields a target change
+  # writes. Undo and Redo write exactly these back, nothing else.
+  TARGET_FIELDS = %w[goal_type goal_target goal_target_date goal_cadence goal_cadence_frequency goal_day goal_creation_month goal_needs_whole_amount].freeze
   SUB_FIELDS = %w[public_id transaction_id amount memo payee_id category_id transfer_account_id transfer_transaction_id deleted].freeze
 
   Ids = Struct.new(:tx, :sub) do
@@ -51,6 +54,11 @@ module UndoSnapshot
                 "hidden" => category.hidden, "internal" => category.internal, "payment_account_id" => category.payment_account_id,
                 "deleted" => category.deleted }
     { "month" => month.iso8601, "cat" => { category.id.to_s => figures.slice(*RESET_FIELDS) } }
+  end
+
+  def target_image(category)
+    category.reload
+    { "cat" => { category.id.to_s => category.attributes.slice(*TARGET_FIELDS).as_json.merge("deleted" => category.deleted) } }
   end
 
   # Rows that did not exist when `before` was taken. A transaction is never

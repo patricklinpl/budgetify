@@ -94,9 +94,28 @@ module Users
           elsif payoff_month && !debt_amount_matches_payoff?(@category, parsed.milliunits, payoff_month)
             return render_target_error("The amount and the payoff month don't agree; pick one of them again.", field: true)
           end
-          MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
+          MonthlyTarget.change_with_undo!(@category, history: undo_history) do
+            MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
+          end
         else
-          MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+          # #58 TARGET-03: "weekly" with a day of the week (0 = Sunday ..
+          # 6 = Saturday); anything but "weekly" or "monthly" is refused.
+          @cadence = params.dig(:target, :cadence).presence || "monthly"
+          @weekday_text = params.dig(:target, :weekday).to_s
+          return render_target_error("Choose how often the target repeats.") unless %w[monthly weekly].include?(@cadence)
+
+          if @cadence == "weekly"
+            weekday = @weekday_text.match?(/\A[0-6]\z/) ? @weekday_text.to_i : nil
+            return render_target_error("Choose a day of the week.") if weekday.nil?
+
+            MonthlyTarget.change_with_undo!(@category, history: undo_history) do
+              MonthlyTarget.set_weekly!(@category, parsed.milliunits, weekday: weekday, month: cover_month)
+            end
+          else
+            MonthlyTarget.change_with_undo!(@category, history: undo_history) do
+              MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+            end
+          end
         end
       rescue MonthlyTarget::Refused => e
         return render_target_error(e.message, field: true)
@@ -113,7 +132,7 @@ module Users
     end
 
     def target_destroy
-      MonthlyTarget.clear!(@category)
+      MonthlyTarget.change_with_undo!(@category, history: undo_history) { MonthlyTarget.clear!(@category) }
       redirect_to target_users_budget_category_path(@budget.public_id, @category.public_id), notice: "Target removed."
     end
 
@@ -174,6 +193,10 @@ module Users
         @month = cover_month
         @assigned = MonthlyTarget.assigned(@category, @month)
         @remaining = MonthlyTarget.remaining(@category, @month)
+        if MonthlyTarget.weekly_on_day?(@category)
+          @weekly_dates = MonthlyTarget.weekday_dates(@month, @category.goal_day)
+          @weekly_need = MonthlyTarget.weekly_month_need(@category, @month)
+        end
       end
 
       # #66 LOAN-08 Slice D: the editor's amount and payoff month agree when
