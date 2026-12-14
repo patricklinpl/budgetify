@@ -25,6 +25,7 @@ module Users
       @hidden_reconciled = @show_reconciled ? 0 : scope.where(cleared: "reconciled").count
       scope = scope.where.not(cleared: "reconciled") unless @show_reconciled
       scope = apply_register_filters(scope)
+      @move_destinations = move_destinations if movable_register_account?(@account)
       @transactions = scope.order(date: :desc, created_at: :desc).includes(:payee, :category)
       # #61 UI slice 1: this account's scheduled rows list above the posted
       # register rows. They change no balance and no activity (SCHED-01), and
@@ -85,11 +86,12 @@ module Users
     # is allowed on a reconciled row like Memo; transfer, loan and adjustment rows
     # stay refused for now [unverified: the reference flagged a transfer row].
     FLAG_OPERATIONS = (Transaction::FLAG_COLORS + [ "none" ]).map { |c| "flag:#{c}" }.freeze
-    BULK_OPERATIONS = (%w[memo clear duplicate delete] + FLAG_OPERATIONS).freeze
+    MOVE_ACCOUNT_TYPES = %w[checking savings cash].freeze
+    BULK_OPERATIONS = (%w[memo clear duplicate delete move] + FLAG_OPERATIONS).freeze
 
     def bulk
       operation = params[:operation].to_s
-      return bulk_refuse("Choose Memo, Clear, Flag, Duplicate or Delete.") unless BULK_OPERATIONS.include?(operation)
+      return bulk_refuse("Choose Memo, Clear, Flag, Duplicate, Delete or Move.") unless BULK_OPERATIONS.include?(operation)
 
       ids = Array(params[:transaction_ids]).map(&:to_s).reject(&:blank?)
       return bulk_refuse("Select at least one transaction.") if ids.empty?
@@ -106,13 +108,20 @@ module Users
       memo = params[:memo].to_s.strip
       return bulk_refuse("A memo can be at most 200 characters. Nothing was changed.") if operation == "memo" && memo.size > 200
 
+      if operation == "move"
+        return bulk_refuse("Select one ordinary transaction to move.") unless rows.one? && movable_register_account?(@account)
+
+        destination = move_destinations.find_by(public_id: params[:destination_account_id].presence)
+        return bulk_refuse("Choose another open cash, checking or savings account in this plan.") unless destination
+      end
+
       begin
-        Transaction.transaction { rows.each { |row| bulk_apply(row, operation, memo) } }
+        Transaction.transaction { rows.each { |row| bulk_apply(row, operation, memo, destination: destination) } }
       rescue TransactionWriter::Invalid => e
         return bulk_refuse("#{e.message} Nothing was changed.")
       end
       announce_undo_notice
-      verb = { "memo" => "updated", "clear" => "cleared", "duplicate" => "duplicated", "delete" => "deleted" }.fetch(operation) { operation == "flag:none" ? "unflagged" : "flagged" }
+      verb = { "memo" => "updated", "clear" => "cleared", "duplicate" => "duplicated", "delete" => "deleted", "move" => "moved" }.fetch(operation) { operation == "flag:none" ? "unflagged" : "flagged" }
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "#{rows.size} #{"transaction".pluralize(rows.size)} #{verb}."
     end
 
@@ -248,14 +257,26 @@ module Users
         special = rows.select { |r| r.transfer_account_id.present? || r.loan_kind.present? || r.balance_adjustment? || payment_loan(r) }
         return "#{count.(special)} #{special.size == 1 ? "is" : "are"} a transfer, payment or loan row, which these actions don't cover yet." if special.any?
 
-        if %w[clear delete].include?(operation)
+        if operation == "move" && rows.any? { |row| row.opening_balance? || row.import_id.present? || row.matched_transaction_id.present? || row.sub_transactions.any? { |sub| !sub.deleted? } }
+          return "Move supports ordinary posted transactions only, not starting balances, imported, matched or split rows."
+        end
+
+        if %w[clear delete move].include?(operation)
           reconciled = rows.select { |r| r.cleared == "reconciled" }
           return "#{count.(reconciled)} #{reconciled.size == 1 ? "is" : "are"} reconciled." if reconciled.any?
         end
         nil
       end
 
-      def bulk_apply(row, operation, memo)
+      def movable_register_account?(account)
+        account.on_budget? && !account.closed? && MOVE_ACCOUNT_TYPES.include?(account.type)
+      end
+
+      def move_destinations
+        @budget.accounts.not_deleted.where(closed: false, on_budget: true, type: MOVE_ACCOUNT_TYPES).where.not(id: @account.id).order(:name, :id)
+      end
+
+      def bulk_apply(row, operation, memo, destination:)
         case operation
         when "memo"
           writer.update!(row, bulk_attributes(row).merge("memo" => memo), rebuild_subs: false)
@@ -267,6 +288,8 @@ module Users
           writer.persist_new!(writer.build(attrs))
         when "delete"
           writer.destroy!(row)
+        when "move"
+          writer.update!(row, bulk_attributes(row), rebuild_subs: false, move_to_account: destination)
         when /\Aflag:(\w+)\z/
           color = $1 == "none" ? nil : $1
           writer.update!(row, bulk_attributes(row).except("flag_color", "flag_name").merge("flag_color" => color), rebuild_subs: false)
