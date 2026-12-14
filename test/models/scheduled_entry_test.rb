@@ -126,8 +126,7 @@ class ScheduledEntryTest < ActiveSupport::TestCase
   end
 
   test "eligibility is judged on the locked row, not on a copy loaded before a concurrent change [engineering]" do
-    { deleted: true, frequency: "never", transfer_account_id: @plan.accounts.create!(name: "Savings", type: "savings").id,
-      date_next: @today }.each do |field, value|
+    { deleted: true, date_next: @today }.each do |field, value|
       sched = schedule
       stale_copy = ScheduledTransaction.find(sched.id)
       ScheduledTransaction.where(id: sched.id).update_all(field => value)
@@ -171,12 +170,13 @@ class ScheduledEntryTest < ActiveSupport::TestCase
   test "unsupported schedules raise before any write [engineering]" do
     other_plan = PlanLifecycle.create_plan(users(:two), name: "Other plan")
     other_account = other_plan.accounts.create!(name: "Other", type: "checking")
-    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    gone = @plan.accounts.create!(name: "Old savings", type: "savings")
+    to_deleted_account = schedule(transfer_account: gone, payee: gone.transfer_payee, category: nil)
+    gone.update!(deleted: true)
     cases = {
-      "never" => schedule(frequency: "never"),
       "due today" => schedule(date_next: @today),
       "past due" => schedule(date_next: @today - 3),
-      "transfer" => schedule(transfer_account: savings),
+      "transfer to a deleted account" => to_deleted_account,
       "deleted" => schedule(deleted: true),
       "other plan" => other_plan.scheduled_transactions.create!(account: other_account, date_first: @today + 9, date_next: @today + 9, frequency: "twiceAMonth", amount: -1_000)
     }
@@ -189,6 +189,86 @@ class ScheduledEntryTest < ActiveSupport::TestCase
       assert_raises(ScheduledEntry::Unsupported, label) { @entry.enter_now!(sched) }
       assert_equal before, [ counts, balances, sched.reload.date_next ], label
     end
+  end
+
+  # Frequency smoke matrix, 2026-11-23: "Never | No retained scheduled row,
+  # one-time occurrence only". A future Never record sat in the list before
+  # Enter Now, disappeared when entered, and Undo restored it.
+  test "a never schedule posts its one occurrence and leaves the list; Undo restores it [reference T]" do
+    sched = schedule(date_next: Date.new(@today.year + 1, 12, 20), frequency: "never")
+    base = balances
+    transaction = @entry.enter_now!(sched)
+
+    assert_equal [ @today, -10_000, "uncleared" ], [ transaction.date, transaction.amount, transaction.cleared ]
+    assert_equal 1, @plan.transactions.where(deleted: false).count
+    assert sched.reload.deleted, "no retained scheduled row"
+    assert_equal Date.new(@today.year + 1, 12, 20), sched.date_next
+    assert_equal [ base[0], base[1] - 10_000, base[2] - 10_000 ], balances
+    assert_empty @plan.scheduled_transactions.not_deleted
+
+    @history.undo!
+    assert_not sched.reload.deleted
+    assert_equal Date.new(@today.year + 1, 12, 20), sched.date_next
+    assert_equal 0, @plan.transactions.where(deleted: false).count
+    assert_equal base, balances
+
+    @history.redo!
+    assert sched.reload.deleted
+    assert_equal 1, @plan.transactions.where(deleted: false).count
+  end
+
+  test "a replayed Enter Now on an entered never schedule is refused and changes nothing [engineering]" do
+    sched = schedule(frequency: "never")
+    shown = sched.date_next.iso8601
+    @entry.enter_now!(sched, expected: shown)
+    state = [ counts, balances ]
+    error = assert_raises(ScheduledEntry::Unsupported) { @entry.enter_now!(sched, expected: shown) }
+    assert_equal ScheduledEntry::ALREADY_GONE, error.message
+    assert_equal state, [ counts, balances ]
+  end
+
+  # Scheduled internal transfer, 2026-11-23: Enter Now creates one Cash
+  # outflow 10 and the Savings inflow 10, both uncleared, and the retained
+  # schedule advances Dec 20 -> Jan 5. Undo removes the pair and restores it.
+  test "a transfer schedule posts the transfer and its counterpart and advances [reference T]" do
+    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    dec20 = Date.new(@today.year + 1, 12, 20)
+    sched = schedule(date_next: dec20, transfer_account: savings, payee: savings.transfer_payee, category: nil)
+    savings_base = savings.reload.then { |a| [ a.cleared_balance, a.uncleared_balance, a.balance ] }
+
+    transaction = @entry.enter_now!(sched)
+    pair = transaction.reload.transfer_transaction
+    assert_equal [ @today, -10_000, "uncleared", savings.id, nil ],
+      [ transaction.date, transaction.amount, transaction.cleared, transaction.transfer_account_id, transaction.category_id ]
+    assert_equal [ savings.id, @today, 10_000, "uncleared", @account.id, transaction.id ],
+      [ pair.account_id, pair.date, pair.amount, pair.cleared, pair.transfer_account_id, pair.transfer_transaction_id ]
+    assert_equal 2, @plan.transactions.where(deleted: false).count
+    assert_equal Date.new(@today.year + 2, 1, 5), sched.reload.date_next
+    assert_equal [ 0, -10_000, -10_000 ], balances
+    assert_equal [ savings_base[0], savings_base[1] + 10_000, savings_base[2] + 10_000 ],
+      savings.reload.then { |a| [ a.cleared_balance, a.uncleared_balance, a.balance ] }
+
+    @history.undo!
+    assert transaction.reload.deleted
+    assert pair.reload.deleted
+    assert_equal dec20, sched.reload.date_next
+    assert_equal [ 0, 0, 0 ], balances
+    assert_equal savings_base, savings.reload.then { |a| [ a.cleared_balance, a.uncleared_balance, a.balance ] }
+
+    @history.redo!
+    assert_not transaction.reload.deleted
+    assert_not pair.reload.deleted
+    assert_equal Date.new(@today.year + 2, 1, 5), sched.reload.date_next
+    assert_equal [ 0, -10_000, -10_000 ], balances
+  end
+
+  test "a never transfer schedule posts the pair once and leaves the list [engineering: both T shapes together]" do
+    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    sched = schedule(frequency: "never", transfer_account: savings, payee: savings.transfer_payee, category: nil)
+    transaction = @entry.enter_now!(sched)
+    assert transaction.reload.transfer_transaction
+    assert sched.reload.deleted
+    assert_equal 2, @plan.transactions.where(deleted: false).count
   end
 
   test "history steps without a schedule section still undo as before [engineering]" do

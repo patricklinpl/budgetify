@@ -183,14 +183,14 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
   end
 
   test "unsupported schedules are refused with an alert and nothing changes" do
-    never = create_schedule!(frequency: "never")
-    transfer_account = @budget.accounts.create!(name: "Savings", type: "savings")
-    transfer = create_schedule!(transfer_account: transfer_account, category: nil)
+    gone = @budget.accounts.create!(name: "Old savings", type: "savings")
+    to_deleted_account = create_schedule!(transfer_account: gone, payee: gone.transfer_payee, category: nil)
+    gone.update!(deleted: true)
     split = create_schedule!
     split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
     past = create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
 
-    [ never, transfer, split, past ].each do |scheduled|
+    [ to_deleted_account, split, past ].each do |scheduled|
       date_next = scheduled.date_next
       assert_no_difference -> { Transaction.count } do
         post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
@@ -205,17 +205,20 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
 
   test "the Enter Now button shows only for rows the engine can enter" do
     enterable = create_schedule!
-    create_schedule!(frequency: "never")
+    never = create_schedule!(frequency: "never")
     create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
     transfer_account = @budget.accounts.create!(name: "Savings", type: "savings")
-    create_schedule!(transfer_account: transfer_account, category: nil)
+    transfer = create_schedule!(transfer_account: transfer_account, payee: transfer_account.transfer_payee, category: nil)
+    gone = @budget.accounts.create!(name: "Old savings", type: "savings")
+    create_schedule!(transfer_account: gone, payee: gone.transfer_payee, category: nil)
+    gone.update!(deleted: true)
     split = create_schedule!
     split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
 
     get register_path
-    assert_select "tr.data-table__row--scheduled", count: 5
-    assert_select "form[action=?]", enter_path(enterable), count: 1
-    assert_select "tr.data-table__row--scheduled form", count: 1
+    assert_select "tr.data-table__row--scheduled", count: 6
+    [ enterable, never, transfer ].each { |scheduled| assert_select "form[action=?]", enter_path(scheduled), count: 1 }
+    assert_select "tr.data-table__row--scheduled form", count: 3
   end
 
   test "Enter Now on another plan's or account's schedule is a 404" do
@@ -274,5 +277,119 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     assert_redirected_to register_path
     assert_equal @date.advance(months: 1), scheduled.reload.date_next
     assert_equal [ 0, -10_000, -10_000 ], balances
+  end
+
+  # The audit's reference fixture (2026-11-23) in Budgetify terms: Checking
+  # is the reference's "Cash" account (cleared -303.21, uncleared 25, working
+  # -278.21); Savings is cleared 100, uncleared -55, working 45.
+  def reference_fixture!
+    @account.destroy!
+    @account = Account.open!(budget: @budget, attributes: { "name" => "Checking", "type" => "checking", "balance" => -303_210 })
+    @savings = Account.open!(budget: @budget, attributes: { "name" => "Savings", "type" => "savings", "balance" => 100_000 })
+    writer = TransactionWriter.new(@budget)
+    Transaction.transaction do
+      writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601, "amount" => 25_000, "payee_name" => "Refund", "cleared" => "uncleared"))
+      writer.persist_new!(writer.build("account_id" => @savings.public_id, "date" => Date.current.iso8601, "amount" => -55_000, "payee_name" => "Bike shop", "cleared" => "uncleared"))
+    end
+    assert_equal [ -303_210, 25_000, -278_210 ], balances
+    assert_equal [ 100_000, -55_000, 45_000 ], savings_balances
+  end
+
+  def savings_balances
+    @savings.reload
+    [ @savings.cleared_balance, @savings.uncleared_balance, @savings.balance ]
+  end
+
+  def savings_register_path = users_budget_account_transactions_path(@budget.public_id, @savings.public_id)
+
+  test "SCHED-04 Never [reference T]: Enter Now posts one occurrence and the row leaves the list; Undo restores it; a replay is refused" do
+    reference_fixture!
+    dec20 = Date.current.advance(days: 6)
+    scheduled = create_schedule!(frequency: "never", date_first: dec20, date_next: dec20, payee: @budget.payees.create!(name: "TEST Recurrence"))
+    get register_path, headers: TURBO
+    assert_select "tr.data-table__row--scheduled", count: 1
+    assert_select "form[action=?]", enter_path(scheduled), count: 1
+
+    assert_difference -> { @budget.transactions.not_deleted.count }, 1 do
+      post enter_path(scheduled), params: { expected_date: dec20.iso8601 }, headers: TURBO
+    end
+    assert_redirected_to register_path
+    follow_redirect!(headers: TURBO.dup)
+    assert_select "[role=status]", text: /Entered the scheduled transaction/
+    assert_select "tr.data-table__row--scheduled", count: 0
+    assert_select "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Payee]", text: "TEST Recurrence"
+    assert scheduled.reload.deleted
+    assert_equal dec20, scheduled.date_next
+    transaction = @budget.transactions.not_deleted.order(:id).last
+    assert_equal [ Date.current, -10_000, "uncleared" ], [ transaction.date, transaction.amount, transaction.cleared ]
+    assert_equal [ -303_210, 15_000, -288_210 ], balances
+
+    # A replay (double click, second tab) finds the entered row and gets an
+    # alert, not a 404 and not a second posting.
+    assert_no_difference -> { Transaction.count } do
+      post enter_path(scheduled), params: { expected_date: dec20.iso8601 }, headers: TURBO
+    end
+    assert_redirected_to register_path
+    follow_redirect!(headers: TURBO.dup)
+    assert_select "[role=alert]", text: /already entered or deleted/
+    assert_equal [ -303_210, 15_000, -288_210 ], balances
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_not scheduled.reload.deleted
+    assert_equal dec20, scheduled.date_next
+    assert transaction.reload.deleted
+    assert_equal [ -303_210, 25_000, -278_210 ], balances
+    get register_path, headers: TURBO
+    assert_select "tr.data-table__row--scheduled", count: 1
+  end
+
+  test "scheduled internal transfer [reference T]: Enter Now posts the pair, conserves the total and advances Dec 20 to Jan 5; Undo removes the pair" do
+    reference_fixture!
+    travel_to Date.new(2026, 11, 23) do
+      dec20 = Date.new(2026, 12, 20)
+      scheduled = create_schedule!(date_first: dec20, date_next: dec20, transfer_account: @savings, payee: @savings.transfer_payee, category: nil)
+      get register_path, headers: TURBO
+      assert_select "form[action=?]", enter_path(scheduled), count: 1
+
+      assert_difference -> { @budget.transactions.not_deleted.count }, 2 do
+        post enter_path(scheduled), params: { expected_date: "2026-12-20" }, headers: TURBO
+      end
+      assert_redirected_to register_path
+      assert_equal Date.new(2027, 1, 5), scheduled.reload.date_next
+      assert_equal [ -303_210, 15_000, -288_210 ], balances
+      assert_equal [ 100_000, -45_000, 55_000 ], savings_balances
+      assert_equal(-233_210, balances[2] + savings_balances[2], "the combined cash total is conserved")
+
+      outflow = @account.transactions.not_deleted.order(:id).last
+      inflow = outflow.transfer_transaction
+      assert_equal [ Date.new(2026, 11, 23), -10_000, @savings.id, nil ], [ outflow.date, outflow.amount, outflow.transfer_account_id, outflow.category_id ]
+      assert_equal [ @savings.id, Date.new(2026, 11, 23), 10_000, @account.id ], [ inflow.account_id, inflow.date, inflow.amount, inflow.transfer_account_id ]
+
+      get register_path, headers: TURBO
+      assert_select "tr.data-table__row--scheduled td[data-label=Date]", text: /2027-01-05 \(scheduled, Twice a month\)/
+      get savings_register_path, headers: TURBO
+      assert_select "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Inflow]", text: "$10.00"
+
+      # Undo from the Savings register, as the reference did.
+      post users_budget_undo_path(@budget.public_id), headers: TURBO
+      assert outflow.reload.deleted
+      assert inflow.reload.deleted
+      assert_equal dec20, scheduled.reload.date_next
+      assert_equal [ -303_210, 25_000, -278_210 ], balances
+      assert_equal [ 100_000, -55_000, 45_000 ], savings_balances
+    end
+  end
+
+  test "Enter Now on a deleted schedule of this account is an alert, not a 404; another account's is still a 404" do
+    scheduled = create_schedule!(deleted: true)
+    post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
+    assert_redirected_to register_path
+    follow_redirect!(headers: TURBO.dup)
+    assert_select "[role=alert]", text: /already entered or deleted/
+    other = @budget.accounts.create!(name: "Other", type: "checking")
+    post enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, other.public_id, scheduled.public_id),
+      params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
+    assert_response :not_found
+    assert_equal 0, Transaction.count
   end
 end
