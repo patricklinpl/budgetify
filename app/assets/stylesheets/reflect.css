@@ -95,3 +95,11 @@
 .reflect-aom__line { stroke: #fff; stroke-width: 1.5; }
 .reflect-aom__dot { fill: #fff; stroke: var(--color-border-strong); stroke-width: 1; }
 .reflect-aom__guide { stroke: var(--color-border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
+
+/* Income v Expense cell drilldown (#64 REPORT-07). */
+.reflect-ive__drill { color: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+.reflect-ive__drill:hover, .reflect-ive__drill:focus-visible { color: var(--color-accent); text-decoration-style: solid; }
+.reflect-ive__cell--current { background: var(--color-accent-subtle); }
+.reflect-drilldown { margin-top: 16px; scroll-margin-top: 16px; }
+.reflect-drilldown:focus { outline: none; }
+.reflect-drilldown__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
