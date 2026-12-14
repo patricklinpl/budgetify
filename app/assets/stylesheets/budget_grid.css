@@ -62,10 +62,25 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
 .budget-grid .status-pill--zero { background: var(--color-pill-zero-bg); color: var(--color-text-muted); }
 .budget-grid .data-table td form .field__input:not(:hover):not(:focus) { border-color: transparent; background: transparent; }
 .field--invalid .field__input, .budget-grid .data-table td form .field--invalid .field__input:not(:hover):not(:focus) { border-color: var(--color-status-negative); background: var(--color-status-negative-subtle); }
-/* Interim engineering deviation: Set stays visible as a quiet ghost button so the
-   action is reachable by keyboard and touch; the reference commits on blur/Enter. */
-.budget-grid .data-table td form .btn { background: transparent; border-color: transparent; color: var(--color-accent-hover); font-size: var(--font-size-sm); }
-.budget-grid .data-table td form .btn:hover { background: var(--color-accent-faint); }
+/* Assigned reads like the neighboring amounts until the user opens its editor. */
+.budget-grid__assigned [hidden] { display: none !important; }
+.budget-grid__assigned-amount {
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.budget-grid__assigned-amount:hover { background: var(--color-accent-faint); }
+.budget-grid__assigned-amount:focus-visible { outline: 2px solid var(--color-accent-hover); outline-offset: -2px; }
 @media (max-width: 1200px) {
   .budget-grid__actions { margin-left: 0; }
   .budget-grid__actions .budget-back-link { color: var(--color-accent-hover); }
@@ -91,7 +106,7 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
   .budget-grid .data-table td form .field { flex: 1 1 auto; min-width: 0; margin: 0; text-align: right; }
   .budget-grid .data-table td .field__error:not([hidden]) { max-width: none; align-self: stretch; }
   .budget-grid .data-table .field__input { width: 100%; max-width: 9rem; min-height: 44px; font-size: 1rem; }
-  .budget-grid .data-table .btn { min-height: 44px; min-width: 44px; }
+  .budget-grid .data-table .btn, .budget-grid__assigned-amount { min-height: 44px; min-width: 44px; }
   .budget-grid .data-table a.budget-grid__cover { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
   .budget-grid .data-table tr.data-table__group { background: var(--color-surface-sunken); }
 }
