@@ -76,6 +76,7 @@ Rails.application.routes.draw do
       end
       resources :accounts, only: %i[new create edit update destroy], param: :public_id do
         member do
+          patch :star
           post :close
           post :reopen
           post :dismiss_banner
