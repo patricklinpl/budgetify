@@ -137,7 +137,13 @@
         <% if @move_destinations.present? %>
           <button type="button" class="shell-button" data-dialog-id="dlg-move-selected" data-action="dialog#open">Move to Account</button>
         <% end %>
-        <button type="button" class="shell-button" data-dialog-id="dlg-export-selected" data-action="dialog#open">Export <span data-selection-target="exportLabel">0 Transactions</span></button>
+        <%# #309 [reference] selected register export is in More. Other bulk actions are unchanged. %>
+        <div class="menu" data-controller="menu">
+          <button type="button" class="shell-button" aria-haspopup="menu" aria-expanded="false" aria-controls="register-selection-more" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">More</button>
+          <ul id="register-selection-more" class="menu__list" role="menu" aria-label="More selected transaction actions" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
+            <li role="none"><button type="button" role="menuitem" class="menu__item" data-dialog-id="dlg-export-selected" data-action="menu#choose dialog#open"><span>Export <span data-selection-target="exportLabel">0 Transactions</span></span></button></li>
+          </ul>
+        </div>
       </div>
       <% if @move_destinations.present? %>
         <dialog id="dlg-move-selected" class="dialog" aria-labelledby="dlg-move-selected-t" data-dialog-name="Move to Account" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">

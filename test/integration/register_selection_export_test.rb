@@ -51,6 +51,8 @@ class RegisterSelectionExportTest < ActionDispatch::IntegrationTest
   test "the register has a checkbox per row and the Export Transactions dialog" do
     get users_budget_account_transactions_path(@plan.public_id, @checking.public_id)
     assert_select "input[type=checkbox][name='transaction_ids[]']", 3
+    assert_select ".register-selection-bar button[aria-controls=register-selection-more][aria-haspopup=menu]", text: "More"
+    assert_select "#register-selection-more[role=menu][hidden] button[role=menuitem][data-dialog-id=dlg-export-selected]", text: "Export 0 Transactions"
     assert_select "dialog#dlg-export-selected h2", "Export Transactions"
   end
 end

@@ -26,10 +26,24 @@ class RegisterSelectionSystemTest < ApplicationSystemTestCase
     assert_selector ".register-selection-bar", text: "1 Transaction"
     find("input[aria-label='Select transaction #{Date.current.iso8601} Beta']").click
     assert_selector ".register-selection-bar", text: "2 Transactions"
-    click_button "Export 2 Transactions"
+    assert_no_button "Export 2 Transactions"
+    trigger = find("button[aria-controls=register-selection-more]", text: "More")
+    trigger.send_keys(:arrow_down)
+    assert_selector "#register-selection-more [role=menuitem]:focus", exact_text: "Export 2 Transactions"
+    find("#register-selection-more [role=menuitem]").send_keys(:escape)
+    assert_no_selector "#register-selection-more"
+    assert_selector "button[aria-controls=register-selection-more]:focus"
+
+    click_button "More", exact: true
+    find("h1", text: "Savings").click
+    assert_no_selector "#register-selection-more"
+    trigger.send_keys(:arrow_down)
+    find("#register-selection-more [role=menuitem]").send_keys(:enter)
+    assert_no_selector "#register-selection-more"
     assert_selector "dialog#dlg-export-selected[open] h2", text: "Export Transactions"
     within("dialog#dlg-export-selected") { click_button "Cancel" }
     assert_no_selector "dialog#dlg-export-selected[open]"
+    assert_selector "button[aria-controls=register-selection-more]:focus"
     assert_selector ".register-selection-bar", text: "2 Transactions"
   end
 
@@ -42,14 +56,14 @@ class RegisterSelectionSystemTest < ApplicationSystemTestCase
         begin
           before = Transaction.count
           find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
-          click_button "Export 1 Transaction"
+          select_export("Export 1 Transaction")
           within("dialog#dlg-export-selected[open]") { click_button "Cancel", exact: true }
           assert_no_selector "dialog#dlg-export-selected[open]"
           assert_empty Dir.children(dir)
           assert_equal before, Transaction.count
           assert_selector ".register-selection-bar", text: "1 Transaction"
 
-          click_button "Export 1 Transaction"
+          select_export("Export 1 Transaction")
           within("dialog#dlg-export-selected[open]") { click_button "Export", exact: true }
           file = File.join(dir, "Selected Transactions for Selection plan as of #{now.strftime('%Y-%m-%d %H-%M')}.csv")
           page.document.synchronize(8) do
@@ -114,4 +128,9 @@ class RegisterSelectionSystemTest < ApplicationSystemTestCase
     assert_text "1 transaction unflagged."
     assert_no_selector "svg.register-flag--orange"
   end
+  private
+    def select_export(label)
+      within(".register-selection-bar") { click_button "More", exact: true }
+      within("#register-selection-more") { click_button label, exact: true }
+    end
 end
