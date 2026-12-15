@@ -173,6 +173,7 @@ module Users
 
     def create
       @form = form_from_params
+      restore_category_choice
       @errors = validate(@form)
       return render_form(:new) if @errors.any? || @field_errors.any?
 
@@ -374,6 +375,22 @@ module Users
         raw = params[:transaction]
         raw = raw.is_a?(ActionController::Parameters) ? raw.permit(:date, :payee, :category_id, :memo, :outflow, :inflow) : ActionController::Parameters.new.permit
         { date: raw[:date].to_s, payee: raw[:payee].to_s.strip, category_id: raw[:category_id].to_s, memo: raw[:memo].to_s, outflow: raw[:outflow].to_s.strip, inflow: raw[:inflow].to_s.strip }
+      end
+
+      # The marker is UI provenance, not permission to write a category. For an
+      # automatic selection, re-check the current payee/category pair before Save.
+      # Ordinary category validation still applies to every submitted category.
+      def restore_category_choice
+        raw = params[:transaction]
+        choice = raw[:category_choice] if raw.is_a?(ActionController::Parameters)
+        @category_choice = choice if %w[manual suggested].include?(choice)
+        return unless @category_choice == "suggested"
+
+        default = payee_last_categories[@form[:payee].downcase] unless @form[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
+        return if default.present? && @form[:category_id] == default
+
+        @form[:category_id] = ""
+        @category_choice = nil
       end
 
       # False only for a memo-only edit. Every other field keeps the warning.
