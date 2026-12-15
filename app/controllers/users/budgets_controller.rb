@@ -132,7 +132,9 @@ module Users
           view_category_ids: @active_view&.saved_view_categories&.pluck(:category_id))
         # Count before the preset filters run so switching chips doesn't change the count.
         # A saved view or Show Hidden keeps its former chip until its scope is verified.
-        @overspent_chip_count = PlanGrid.overspent_count(@grid) unless @active_view || @show_hidden
+        unless @active_view || @show_hidden
+          @overspent_chip_count, @overspent_chip_kind = PlanGrid.overspent_chip(@grid, budget: @budget, month: @month)
+        end
         @filter = PlanGrid::FILTER_LABELS.key?(params[:filter]) ? params[:filter] : "all"
         @view_hidden = 0
         @grid, @view_hidden = PlanGrid.restrict_to(@grid, @active_view.saved_view_categories.pluck(:category_id)) if @active_view
