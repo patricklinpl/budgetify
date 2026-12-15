@@ -2,9 +2,16 @@ import { Controller } from "@hotwired/stimulus"
 
 // Register row selection (#309). Shows a bottom bar with the selected count.
 export default class extends Controller {
-  static targets = [ "row", "all", "bar", "count", "exportLabel", "clearFlag", "flagItem" ]
+  static targets = [ "row", "all", "bar", "count", "exportLabel", "clearFlag", "flagItem", "total", "totalAmount" ]
+  static values = { currencyFormat: Object }
 
-  connect() { this.update() }
+  connect() {
+    this.privacyObserver = new MutationObserver(() => this.renderTotal())
+    this.privacyObserver.observe(document.documentElement, { attributes: true, attributeFilter: [ "data-hide-amounts" ] })
+    this.update()
+  }
+
+  disconnect() { this.privacyObserver?.disconnect() }
 
   toggleAll() {
     this.rowTargets.forEach((box) => { box.checked = this.allTarget.checked })
@@ -14,17 +21,50 @@ export default class extends Controller {
   change() { this.update() }
 
   update() {
-    const n = this.rowTargets.filter((box) => box.checked).length
+    const selected = this.rowTargets.filter((box) => box.checked)
+    const n = selected.length
     const label = `${n} ${n === 1 ? "Transaction" : "Transactions"}`
-    this.countTarget.textContent = label
+    const outflows = selected.map((box) => box.dataset.selectionOutflow)
+    // Use every row or no rows. Never show an outflow-only subtotal as the
+    // total for a selection that contains an unverified row type.
+    const totalSupported = n > 0 && outflows.every((amount) => /^-\d+$/.test(amount))
+    this.selectedTotal = totalSupported ? outflows.reduce((sum, amount) => sum + BigInt(amount), 0n) : null
+    this.countTarget.textContent = totalSupported ? `Selected Total (${n})` : label
+    this.renderTotal()
     this.exportLabelTarget.textContent = label
     this.barTarget.hidden = n === 0
     // The Flag menu offers Clear only when a selected row already has a flag.
     // The current flag shows a check mark when every selected row has the same flag.
-    const colors = new Set(this.rowTargets.filter((box) => box.checked).map((box) => box.dataset.flagColor || ""))
+    const colors = new Set(selected.map((box) => box.dataset.flagColor || ""))
     this.flagItemTargets.forEach((item) => item.setAttribute("aria-checked", String(colors.size === 1 && colors.has(item.dataset.flagColor))))
-    if (this.hasClearFlagTarget) this.clearFlagTarget.hidden = !this.rowTargets.some((box) => box.checked && box.dataset.flagged === "true")
+    if (this.hasClearFlagTarget) this.clearFlagTarget.hidden = !selected.some((box) => box.dataset.flagged === "true")
     this.allTarget.checked = n > 0 && n === this.rowTargets.length
     this.allTarget.indeterminate = n > 0 && n < this.rowTargets.length
+  }
+
+  renderTotal() {
+    const hasTotal = this.selectedTotal !== null && this.selectedTotal !== undefined
+    const hidden = document.documentElement.getAttribute("data-hide-amounts") === "on"
+    // CSS hides the amount immediately on privacy changes; never insert a
+    // formatted amount while hidden, even when the user changes selection.
+    this.totalAmountTarget.textContent = hasTotal && !hidden ? this.formatOutflow(this.selectedTotal) : ""
+    this.totalTarget.hidden = !hasTotal
+  }
+
+  formatOutflow(milliunits) {
+    // Mirror CurrencyFormat's display rounding after summing exact milliunits.
+    const fmt = this.currencyFormatValue
+    const digits = Math.min(3, Math.max(0, fmt.decimal_digits))
+    const scale = 10n ** BigInt(3 - digits)
+    const rounded = (-milliunits + scale / 2n) / scale
+    const divisor = 10n ** BigInt(digits)
+    const whole = String(rounded / divisor)
+    const sep = fmt.group_separator
+    const grouped = fmt.group_style === "indian" && whole.length > 3
+      ? whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, () => sep) + sep + whole.slice(-3)
+      : whole.replace(/\B(?=(\d{3})+(?!\d))/g, () => sep)
+    const number = digits === 0 ? grouped : grouped + fmt.decimal_separator + String(rounded % divisor).padStart(digits, "0")
+    const symbol = fmt.display_symbol ? fmt.currency_symbol : ""
+    return "-" + (fmt.symbol_first ? symbol + number : number + symbol)
   }
 }
