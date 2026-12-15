@@ -10,7 +10,7 @@ require "test_helper"
 # rows (scoped group and global sidebar totals are not re-scoped), empty groups
 # dropped, an unknown filter meaning All, hidden counts reported, the filter and
 # the hidden-categories toggle composing, nothing written, other plans not
-# reachable. Underfunded and Overfunded stay disabled. Snoozed lists current-month snoozed
+# reachable. Underfunded uses supported plan needs; Overfunded stays disabled. Snoozed lists current-month snoozed
 # categories [reference]. Synthetic data.
 class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
   setup do
@@ -40,8 +40,8 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
     get users_budget_path(@budget.public_id)
     assert_equal %w[Dining Groceries Loan], names.sort
     assert_select ".shell-chip--active", text: "All"
-    assert_select "a.shell-chip", count: 4
-    %w[Underfunded Overfunded].each { |label| assert_select "button.shell-chip[disabled]", text: label }
+    assert_select "a.shell-chip", count: 5
+    assert_select "button.shell-chip[disabled]", text: "Overfunded"
     assert_select "p[role=status]", text: /hidden by the/, count: 0
   end
 
@@ -64,6 +64,42 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
     get users_budget_path(@budget.public_id, filter: "snoozed")
     assert_empty names
     assert_select "p", text: "No categories match this filter."
+  end
+
+  test "Underfunded matches an unmet target and targetless overspending independently of Ready to Assign" do
+    month = Date.current.beginning_of_month
+    MonthlyTarget.set!(@groceries, 200_000, month: month)
+    hidden = @groceries.category_group.categories.create!(budget: @budget, name: "Hidden target", hidden: true)
+    MonthlyTarget.set!(hidden, 100_000, month: month)
+    MonthAssignment.set!(budget: @budget, category: @dining, month: month, amount: 100_000, user: @user)
+    before = [ @budget.reload.knowledge, @budget.categories.count, MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
+    get users_budget_path(@budget.public_id, filter: "underfunded", hidden: 1)
+    assert_equal %w[Groceries Loan], names.sort
+    assert_select "a.shell-chip[aria-current=true]", text: "Underfunded"
+    assert_select ".shell-pill-label", text: "All Money Assigned"
+    assert_select "p[role=status] a[href=?]", users_budget_path(@budget.public_id, hidden: 1), text: "View All"
+    assert_equal before, [ @budget.reload.knowledge, @budget.categories.count, MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
+
+    view = SavedView.create_for(@budget, name: "Needs only", category_public_ids: [ @groceries.public_id, @dining.public_id ])
+    get users_budget_path(@budget.public_id, filter: "underfunded", view: view.public_id)
+    assert_equal %w[Groceries], names
+    assert_select "p[role=status] a[href=?]", users_budget_path(@budget.public_id, view: view.public_id), text: "View All"
+
+    MonthlyTarget.snooze!(@groceries, month: month, snoozed: true)
+    get users_budget_path(@budget.public_id, filter: "underfunded")
+    assert_equal %w[Loan], names
+  end
+
+  test "Underfunded includes an open card payment shortfall and excludes the fully covered card" do
+    month = Date.current.beginning_of_month
+    short_card = Account.open!(budget: @budget, attributes: { "name" => "Short Visa", "type" => "creditCard", "balance" => -30_000 })
+    covered_card = Account.open!(budget: @budget, attributes: { "name" => "Covered Mastercard", "type" => "creditCard", "balance" => -20_000 })
+    MonthAssignment.set!(budget: @budget, category: short_card.payment_category, month: month, amount: 10_000, user: @user)
+    MonthAssignment.set!(budget: @budget, category: covered_card.payment_category, month: month, amount: 20_000, user: @user)
+    get users_budget_path(@budget.public_id, filter: "underfunded")
+    assert_includes names, short_card.payment_category.name
+    assert_not_includes names, covered_card.payment_category.name
+    assert_includes names, @loan.name
   end
 
   test "Money Available lists only categories with a positive available amount" do
