@@ -4,6 +4,8 @@ require "application_system_test_case"
 # box, disabled-state semantics, chip contrast and keyboard focus. Real Chrome,
 # real layout, no stubs. Sizes are the bounding boxes the page reports.
 class PlanHeaderControlsTest < ApplicationSystemTestCase
+  ENABLED_CHIPS = [ "All", "Overspent", "Underfunded", "Money Available", "Snoozed" ].freeze
+
   setup do
     @user = users(:one)
     @plan = PlanLifecycle.create_plan(@user, name: "Header controls plan")
@@ -35,9 +37,9 @@ class PlanHeaderControlsTest < ApplicationSystemTestCase
   test "disabled controls stay disabled and the enabled filter chips stay real links" do
     visit users_budget_path(@plan.public_id)
     disabled = page.evaluate_script("[...document.querySelectorAll('.shell-header--plan .shell-chip')].filter(function(e){return e.disabled}).map(function(e){return e.textContent.trim()})")
-    assert_equal %w[Underfunded Overfunded], disabled
+    assert_equal %w[Overfunded], disabled
     links = page.evaluate_script("[...document.querySelectorAll('.shell-header--plan a.shell-chip')].map(function(e){return e.textContent.trim()})")
-    assert_equal [ "All", "Overspent", "Money Available", "Snoozed" ], links
+    assert_equal ENABLED_CHIPS, links
     assert_equal "true", page.evaluate_script("document.querySelector('a.shell-chip--active').getAttribute('aria-current')")
     assert_selector ".shell-header--plan .shell-chip--active", text: "All"
     assert_selector ".shell-header--plan .shell-button[disabled]", text: "Add Category Group"
@@ -59,7 +61,7 @@ class PlanHeaderControlsTest < ApplicationSystemTestCase
         })()
       JS
       rows = page.evaluate_script(js)
-      assert_equal 4, rows.size
+      assert_equal ENABLED_CHIPS, rows.map { |r| r.fetch("t") }
       rows.each do |r|
         assert_equal 1, r["alpha"], "#{r['t']} background is not opaque, ratio would be unreliable"
         assert_operator r["ratio"], :>=, 4.5, "#{r['t']} contrast #{r['ratio']}:1 in #{theme}"
