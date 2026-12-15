@@ -93,8 +93,8 @@ class RegisterTransfersTest < ActionDispatch::IntegrationTest
 
   test "a transfer replaces the category as in the reference: a card payment shows the card's payment category, others show none needed" do
     get new_users_budget_account_transaction_path(@budget.public_id, @cash.public_id)
-    assert_select "div[data-controller=transfer-payee][data-transfer-payee-labels-value*=?]", "Credit Card Payments: CardA"
-    assert_select "div[data-controller=transfer-payee][data-transfer-payee-labels-value*=?]", "Category not needed"
+    assert_select "div[data-controller~=transfer-payee][data-transfer-payee-labels-value*=?]", "Credit Card Payments: CardA"
+    assert_select "div[data-controller~=transfer-payee][data-transfer-payee-labels-value*=?]", "Category not needed"
 
     post list_path(@cash), params: params_for("To/From Savings", category_id: @groceries.public_id)
     saved = @cash.transactions.last
