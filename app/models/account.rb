@@ -45,6 +45,9 @@ class Account < ApplicationRecord
   validates :minimum_payment, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :escrow, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
+  # The #65 NAV-01 reference capture only establishes the Savings case.
+  def star_shortcut_available? = type == "savings" && on_budget? && !closed? && !deleted?
+
   # Account POST records starting funds in the ledger atomically. Model
   # fixtures/imports can still create raw accounts without inventing
   # historical transactions. Existing records are not backfilled here.
