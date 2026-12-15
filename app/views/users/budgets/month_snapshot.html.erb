@@ -12,7 +12,9 @@
 
 <section class="budget-grid" aria-labelledby="snapshot-title">
   <h2 id="snapshot-title"><%= month_title %> snapshot</h2>
-  <p>Read-only. Return to Today to edit the plan. Amounts use this month's records and carryover, grouped by the plan's current visible categories. A dash means no stored activity or assignment for that category this month, not a recorded zero.</p>
+  <p>Budget amounts and actions are read-only here. Only this month’s note can be edited. Return to Today for budget edits. Amounts use this month's records and carryover, grouped by the plan's current visible categories. A dash means no stored activity or assignment for that category this month, not a recorded zero.</p>
+  <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <%= render "users/budgets/month_note", month: @snapshot_month %>
   <dl class="shell-panel-list">
     <% [["Ready to Assign", @snapshot_rta], ["Assigned", @snapshot_summary[:assigned]], ["Activity", @snapshot_summary[:activity]], ["Available", @snapshot_summary[:available]]].each do |label, amount| %>
       <div class="shell-panel-row">
