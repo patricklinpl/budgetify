@@ -20,7 +20,15 @@
     <% active = (@filter || "all") %>
     <%# #59 VIEW-05: the built-in views follow the order saved in Manage Views. %>
     <% built_ins = @budget ? SavedView.ordered_rows(@budget, []).map { |slug, label, _| [ label, (slug if PlanGrid::FILTER_LABELS.key?(slug)) ] } : SavedView::BUILT_INS.map { |slug, label| [ label, (slug if PlanGrid::FILTER_LABELS.key?(slug)) ] } %>
-    <% [["All", "all"], ["Overspent", "overspent"], *built_ins].each do |chip, key| %>
+    <%# VIEW-FILTER-01 [reference]: on the standard grid Overspent is counted and only shown above zero. %>
+    <% overspent = if @overspent_chip_count.nil?
+         [["Overspent", "overspent"]]
+       elsif @overspent_chip_count.positive?
+         [["#{@overspent_chip_count} Overspent", "overspent"]]
+       else
+         []
+       end %>
+    <% [["All", "all"], *overspent, *built_ins].each do |chip, key| %>
       <li>
         <% if key && @budget %>
           <%= link_to chip, users_budget_path(@budget.public_id, { filter: (key unless key == "all"), hidden: (1 if @show_hidden), view: @active_view&.public_id }.compact), class: "shell-chip#{' shell-chip--active' if active == key}", "aria-current": (active == key ? "true" : nil) %>
