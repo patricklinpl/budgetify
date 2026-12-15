@@ -29,8 +29,8 @@ class PlanMonthPickerSystemTest < ApplicationSystemTestCase
         assert_button "Previous Year"
         assert_button "Next Year", disabled: true
         assert_selector "a[aria-current='true'][aria-label='January 2027']"
-        assert_selector "button[disabled][aria-label='February 2027']"
-        assert_no_selector "a[aria-label='February 2027']"
+        assert_selector "button[disabled][aria-label='March 2027']"
+        assert_no_selector "a[aria-label='March 2027']"
       end
 
       # Year boundary backwards: 2026 shows only November on, everything
