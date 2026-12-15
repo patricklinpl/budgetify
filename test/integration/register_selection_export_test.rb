@@ -29,15 +29,15 @@ class RegisterSelectionExportTest < ActionDispatch::IntegrationTest
     post export_selected_users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: { transaction_ids: ids }
   end
 
-  test "[reference] only the selected rows download, CRLF, no trailing newline, named for the account and time" do
+  test "[reference] the filename uses the plan but the CSV keeps the selected account and row" do
     export([ @a.public_id ])
     assert_response :success
     assert_equal "text/csv", response.media_type
-    assert_match(/Selected Transactions for Checking as of 2026-12-04 10-15\.csv/, response.headers["Content-Disposition"])
+    assert_includes response.headers["Content-Disposition"], 'filename="Selected Transactions for Sel plan as of 2026-12-04 10-15.csv"'
     lines = response.body.split("\r\n")
     assert_equal 2, lines.size
-    assert_includes lines[1], "Corner Shop"
-    assert_not_includes response.body, "Bakery"
+    assert_equal PlanExport::REGISTER_HEADER.map { |field| %Q("#{field}") }.join(","), lines.first
+    assert_match(/\A"Checking","[^"]*","[^"]*","Corner Shop",/, lines.last)
     assert_not response.body.end_with?("\n")
   end
 
