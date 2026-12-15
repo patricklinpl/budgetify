@@ -281,4 +281,30 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_equal 1_000, account.reload.balance
   end
+
+  test "star shortcut writes only for an eligible account scoped to the plan" do
+    savings = @plan.accounts.create!(name: "Eligible", type: "savings", balance: 45_000)
+    checking = @plan.accounts.create!(name: "Checking", type: "checking")
+    closed = @plan.accounts.create!(name: "Closed Savings", type: "savings", closed: true)
+    other_plan = @user.budgets.create!(name: "Other plan")
+    other = other_plan.accounts.create!(name: "Other Savings", type: "savings")
+    path = star_users_budget_account_path(@plan.public_id, savings.public_id)
+    assert_not savings.starred?
+    [ checking, closed, other ].each do |account|
+      patch star_users_budget_account_path(@plan.public_id, account.public_id), params: { mode: "on" }
+      assert_response :not_found
+      assert_not account.reload.starred?
+    end
+    patch path, params: { mode: "toggle" }
+    assert_response :unprocessable_entity
+    assert_not savings.reload.starred?
+    patch path, params: { mode: "on" }
+    assert_redirected_to users_budget_path(@plan.public_id, account: savings.public_id)
+    assert savings.reload.starred?
+    assert_equal 45_000, savings.balance
+    assert_no_changes -> { @plan.reload.server_knowledge } do
+      patch path, params: { mode: "on" }
+      assert_response :redirect
+    end
+  end
 end
