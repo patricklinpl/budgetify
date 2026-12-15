@@ -50,7 +50,65 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "bulk classification matches the single category ledger for ordered splits, refunds and month isolation" do
+    positive_card = open_account("Positive Visa", "creditCard", 20_000)
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => positive_card.public_id, "date" => Date.current.iso8601,
+      "amount" => -30_000, "payee_name" => "Split store", "cleared" => "uncleared", "subtransactions" => [
+        { "amount" => -20_000, "category_id" => @dining.public_id },
+        { "amount" => -10_000, "category_id" => @groceries.public_id }
+      ]))
+    spend positive_card, @groceries, -2_500
+    spend positive_card, @groceries, 4_000
+    spend @card, @groceries, 3_000, date: @month.prev_month
+
+    ledger = CreditCardLedger.new(@plan)
+    ids = [ @groceries.id, @dining.id ]
+    current = ledger.category_credit_activity_for_month(ids, @month)
+    assert_equal({ @groceries.id => -1_500, @dining.id => -10_000 }, current)
+    assert_equal ids.index_with { |id| ledger.category_credit_activity(id, @month) }, current
+    # The earlier, unrequested child still gets its original part of the debt.
+    assert_equal({ @groceries.id => -1_500 }, ledger.category_credit_activity_for_month([ @groceries.id ], @month))
+    assert_equal({ @groceries.id => -3_000 }, ledger.category_credit_activity_for_month(ids, @month.prev_month))
+  end
+
+  test "a credit-only grid does not add per-card-transaction or per-category SQL reads" do
+    8.times do |i|
+      category = new_category("Credit batch #{i + 1}")
+      5.times { spend @card, category, 1_000 }
+    end
+    path = users_budget_path(@plan.public_id)
+    original = PlanGrid.method(:overspent_chip)
+    PlanGrid.define_singleton_method(:overspent_chip) { |*, **| [ 8, nil ] }
+    begin
+      without_chip = count_selects { get path }
+    ensure
+      PlanGrid.define_singleton_method(:overspent_chip, original)
+    end
+    with_chip = count_selects { get path }
+    assert_select "a.shell-chip--overspent-credit", text: "8 Overspent"
+    delta = with_chip.keys.to_h { |key| [ key, with_chip.fetch(key) - without_chip.fetch(key) ] }
+    assert_operator delta.fetch(:uncached), :<=, 4, delta.inspect
+    assert_operator delta.fetch(:cached), :<=, 3, delta.inspect
+    assert_operator delta.fetch(:individual_split_reads), :<=, 0, delta.inspect
+  end
+
   private
+    def count_selects
+      counts = { uncached: 0, cached: 0, individual_split_reads: 0 }
+      counter = ->(*, payload) do
+        sql = payload.fetch(:sql)
+        next if payload[:name] == "SCHEMA" || !sql.match?(/\ASELECT\b/i)
+
+        counts[payload[:cached] ? :cached : :uncached] += 1
+        if sql.match?(/FROM "sub_transactions".*"transaction_id" =/i)
+          counts[:individual_split_reads] += 1
+        end
+      end
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+      counts
+    end
+
     def new_category(name)
       @group.categories.create!(budget: @plan, name: name)
     end
@@ -59,9 +117,9 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
       Account.open!(budget: @plan, attributes: { "name" => name, "type" => type, "balance" => balance })
     end
 
-    def spend(account, category, amount)
+    def spend(account, category, amount, date: Date.current)
       writer = TransactionWriter.new(@plan)
-      writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601,
+      writer.persist_new!(writer.build("account_id" => account.public_id, "date" => date.iso8601,
         "amount" => -amount, "payee_name" => "Proof store", "category_id" => category.public_id, "cleared" => "uncleared"))
     end
 
