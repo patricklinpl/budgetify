@@ -6,7 +6,24 @@
   <% else %>
     <button type="button" class="shell-icon-button" disabled aria-label="Previous month"><span aria-hidden="true">&lsaquo;</span></button>
   <% end %>
-  <span class="shell-month-label"><%= month.strftime("%B %Y") %></span>
+  <%# #59 VIEW-06 month picker [reference: fixtures/undocumented/views/month_navigation,
+      captured 2026-12-14]: clicking the month title opens a year panel with
+      Previous Year / Next Year steppers and one choice per month; months the
+      plan cannot show are disabled and choosing one is a no-op. The reference
+      also enables the month after the current one [engineering: that flips on
+      with the future-month preview slice, which extends the same enabled-range
+      rule here]. Uses the #71 menu primitive for open/close and keys. %>
+  <div class="menu shell-month-picker" data-controller="menu month-picker"
+       data-month-picker-first-value="<%= first.strftime("%Y-%m") %>"
+       data-month-picker-current-value="<%= current.strftime("%Y-%m") %>"
+       data-month-picker-selected-value="<%= month.strftime("%Y-%m") %>"
+       data-month-picker-url-value="<%= users_budget_path(@budget.public_id) %>">
+    <button type="button" class="shell-month-label shell-month-picker__trigger" id="month-picker-trigger"
+            aria-haspopup="menu" aria-expanded="false" aria-controls="month-picker-panel"
+            data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey"><%= month.strftime("%B %Y") %><span class="shell-month-picker__caret" aria-hidden="true">&#9662;</span></button>
+    <div class="menu__list shell-month-picker__panel" id="month-picker-panel" role="menu" aria-labelledby="month-picker-trigger"
+         data-menu-target="list" data-month-picker-target="panel" data-action="keydown->menu#keydown turbo:before-cache@document->menu#close" hidden></div>
+  </div>
   <% if month < current %>
     <%= link_to users_budget_path(@budget.public_id, month: (month.next_month.strftime("%Y-%m") if month.next_month < current)), class: "shell-icon-button", style: "text-decoration: none", aria: { label: "Next month" } do %><span aria-hidden="true">&rsaquo;</span><% end %>
     <%= link_to "Today", users_budget_path(@budget.public_id), class: "shell-button" %>
