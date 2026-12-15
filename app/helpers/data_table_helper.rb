@@ -33,8 +33,11 @@ module DataTableHelper
   # "Funded" with no amount or by-phrase. The due day is the target's due
   # day ("by the 15th") or the viewed month's last day. A monthly target's
   # row keeps the assigned-of text; its funded-state wording is not captured.
-  def target_need(category, assigned, format)
+  def target_need(category, assigned, format, month)
     return unless MonthlyTarget.monthly?(category) || MonthlyTarget.debt?(category)
+    # #58 TARGET-02 [reference]: a snoozed category is treated as if it had no
+    # target, so the row shows no pill for that month.
+    return if MonthlyTarget.snoozed?(category, month)
 
     target = category.goal_target.to_i
     remaining = [ target - assigned.to_i, 0 ].max

@@ -63,6 +63,13 @@ module UndoSnapshot
     { "acct" => { account.id.to_s => { "last_reconciled_at" => account.reconciled_stamp.presence } } }
   end
 
+  # Image of one category's snooze flag for a month (#58 TARGET-02): guarded
+  # like every other step, only the flag is written back.
+  def snooze_image(category, month)
+    entry = category.month_categories.find_by(month: month.beginning_of_month)
+    { "snooze" => { "month" => month.beginning_of_month.iso8601, "cat" => { category.id.to_s => { "snoozed" => entry&.snoozed? || false } } } }
+  end
+
   def target_image(category)
     category.reload
     { "cat" => { category.id.to_s => category.attributes.slice(*TARGET_FIELDS).as_json.merge("deleted" => category.deleted) } }

@@ -68,6 +68,7 @@ Rails.application.routes.draw do
           patch "target", action: :target_update, as: :target_update
           delete "target", action: :target_destroy, as: :target_destroy
           post "target/assign", action: :target_assign, as: :target_assign
+          post "target/snooze", action: :target_snooze, as: :target_snooze
           post "cover", action: :cover_create, as: :cover_confirm
         end
       end
