@@ -1,0 +1,16 @@
+<% current = @current_plan_month || Date.current.beginning_of_month %>
+<% first = @first_plan_month || @budget.first_month %>
+<div class="shell-month" role="group" aria-label="Month">
+  <% if month > first %>
+    <%= link_to users_budget_path(@budget.public_id, month: month.prev_month.strftime("%Y-%m")), class: "shell-icon-button", style: "text-decoration: none", aria: { label: "Previous month" } do %><span aria-hidden="true">&lsaquo;</span><% end %>
+  <% else %>
+    <button type="button" class="shell-icon-button" disabled aria-label="Previous month"><span aria-hidden="true">&lsaquo;</span></button>
+  <% end %>
+  <span class="shell-month-label"><%= month.strftime("%B %Y") %></span>
+  <% if month < current %>
+    <%= link_to users_budget_path(@budget.public_id, month: (month.next_month.strftime("%Y-%m") if month.next_month < current)), class: "shell-icon-button", style: "text-decoration: none", aria: { label: "Next month" } do %><span aria-hidden="true">&rsaquo;</span><% end %>
+    <%= link_to "Today", users_budget_path(@budget.public_id), class: "shell-button" %>
+  <% else %>
+    <button type="button" class="shell-icon-button" disabled aria-label="Next month"><span aria-hidden="true">&rsaquo;</span></button>
+  <% end %>
+</div>
