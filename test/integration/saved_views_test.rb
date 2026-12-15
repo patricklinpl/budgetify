@@ -526,7 +526,7 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     move(food.public_id, "up")
     get users_budget_path(@budget.public_id)
     assert_equal [ food.public_id, "underfunded", "overfunded", "snoozed", "money_available" ], manage_keys
-    assert_equal %w[Underfunded Overfunded Snoozed Money\ Available], css_select("ul[aria-label=Filters] .shell-chip").map { |n| n.text.strip }.drop(2)
+    assert_equal %w[Underfunded Overfunded Snoozed Money\ Available], css_select("ul[aria-label=Filters] .shell-chip").map { |n| n.text.strip }.reject { |label| label == "All" || label.end_with?("Overspent") }
   end
 
   test "an unknown key or direction, and a move past either end, change nothing; another user's plan is not reachable" do

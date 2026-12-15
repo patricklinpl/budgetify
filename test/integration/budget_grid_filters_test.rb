@@ -36,13 +36,36 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
   def names = css_select("tr.data-table__row .budget-grid__label").map { |cell| cell.text.strip }
   def groups = css_select("tr.data-table__group .budget-grid__name").map { |cell| cell.text.strip }
 
-  test "All lists every category and all six filter chips are links" do
+  test "All lists every category and six filter links when one category is overspent" do
     get users_budget_path(@budget.public_id)
     assert_equal %w[Dining Groceries Loan], names.sort
     assert_select ".shell-chip--active", text: "All"
     assert_select "a.shell-chip", count: 6
+    assert_select "a.shell-chip", text: "1 Overspent", count: 1
     assert_select "button.shell-chip[disabled]", count: 0
     assert_select "p[role=status]", text: /hidden by the/, count: 0
+  end
+
+  test "a direct Overspent filter remains empty and All reachable when none is overspent" do
+    MonthAssignment.set!(budget: @budget, category: @loan, month: Date.current.beginning_of_month, amount: 30_000, user: @user)
+    get users_budget_path(@budget.public_id, filter: "overspent")
+    assert_empty names
+    assert_select "a.shell-chip", text: /Overspent/, count: 0
+    assert_select "a.shell-chip[href=?]", users_budget_path(@budget.public_id), text: "All"
+    assert_select "p", text: "No categories match this filter."
+    get users_budget_path(@budget.public_id)
+    assert_equal %w[Dining Groceries Loan], names.sort
+    assert_select "a.shell-chip--active", text: "All"
+    assert_select "a.shell-chip", text: /Overspent/, count: 0
+  end
+
+  test "custom view and Show Hidden retain the previous Overspent link" do
+    view = @budget.saved_views.create!(name: "Only Groceries")
+    view.saved_view_categories.create!(category: @groceries)
+    [ { view: view.public_id }, { hidden: 1 } ].each do |params|
+      get users_budget_path(@budget.public_id, params)
+      assert_select "a.shell-chip[href=?]", users_budget_path(@budget.public_id, params.merge(filter: "overspent")), text: "Overspent"
+    end
   end
 
   test "Snoozed lists only current-month snoozed targets and unsnoozing removes the row" do

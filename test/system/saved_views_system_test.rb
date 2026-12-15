@@ -144,7 +144,8 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     wait_for_keys.call(%w[overfunded underfunded money_available snoozed])
     page.save_screenshot("/tmp/views_reorder.png") if ENV["SAVE_PROOF"]
     visit users_budget_path(@plan.public_id)
-    assert_equal %w[Overfunded Underfunded], all("ul[aria-label=Filters] .shell-chip", minimum: 6).map(&:text).values_at(2, 3)
+    preset_chips = all("ul[aria-label=Filters] .shell-chip", minimum: 5).map(&:text).reject { |label| label == "All" || label.end_with?("Overspent") }
+    assert_equal %w[Overfunded Underfunded Money\ Available Snoozed], preset_chips
     wait_for_dialog_controller
     click_button "Manage Views"
     wait_for_keys.call(%w[overfunded underfunded money_available snoozed])

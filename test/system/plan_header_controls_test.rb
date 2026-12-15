@@ -4,11 +4,17 @@ require "application_system_test_case"
 # box, disabled-state semantics, chip contrast and keyboard focus. Real Chrome,
 # real layout, no stubs. Sizes are the bounding boxes the page reports.
 class PlanHeaderControlsTest < ApplicationSystemTestCase
-  ENABLED_CHIPS = [ "All", "Overspent", "Underfunded", "Overfunded", "Money Available", "Snoozed" ].freeze
+  ENABLED_CHIPS = [ "All", "1 Overspent", "Underfunded", "Overfunded", "Money Available", "Snoozed" ].freeze
 
   setup do
     @user = users(:one)
     @plan = PlanLifecycle.create_plan(@user, name: "Header controls plan")
+    account = Account.open!(budget: @plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 100_000 })
+    group = @plan.category_groups.create!(name: "Everyday")
+    category = group.categories.create!(budget: @plan, name: "Overspent fund")
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601, "amount" => -5_000,
+      "payee_name" => "Grocer", "category_id" => category.public_id, "cleared" => "uncleared"))
     visit users_sign_in_path
     fill_in "Email", with: @user.email_address
     fill_in "Password", with: "password"
