@@ -92,11 +92,11 @@ module Users
         @active_view = @budget.saved_views.find_by!(public_id: params[:view]) if params[:view].present?
         @plan_summary = PlanFigures.build(@budget, PlanGrid.build(@budget, show_hidden: true).first,
           view_category_ids: @active_view&.saved_view_categories&.pluck(:category_id))
-        @filter = PlanGrid::FILTERS.key?(params[:filter]) ? params[:filter] : "all"
+        @filter = PlanGrid::FILTER_LABELS.key?(params[:filter]) ? params[:filter] : "all"
         @view_hidden = 0
         @grid, @view_hidden = PlanGrid.restrict_to(@grid, @active_view.saved_view_categories.pluck(:category_id)) if @active_view
         @filtered_out = 0
-        @grid, @filtered_out = PlanGrid.filter(@grid, @filter) unless @filter == "all"
+        @grid, @filtered_out = PlanGrid.filter(@grid, @filter, month: @month) unless @filter == "all"
       end
 
       def set_budget
