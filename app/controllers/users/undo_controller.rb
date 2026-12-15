@@ -40,4 +40,4 @@ module Users
         false
       end
   end
-    end
+end
