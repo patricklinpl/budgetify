@@ -11,13 +11,13 @@ export default class extends Controller {
   static targets = [ "trigger", "list" ]
 
   connect() {
-    this.outside = (e) => { if (!this.element.contains(e.target)) this.close(false) }
+    this.outside = (e) => { if (!e.composedPath().includes(this.element)) this.close(false) }
     document.addEventListener("click", this.outside)
   }
 
   disconnect() { document.removeEventListener("click", this.outside) }
 
-  get items() { return [ ...this.listTarget.querySelectorAll("[role^=menuitem]") ] }
+  get items() { return [ ...this.listTarget.querySelectorAll("[role^=menuitem]:not(:disabled)") ] }
 
   toggle() { this.listTarget.hidden ? this.open() : this.close(true) }
 

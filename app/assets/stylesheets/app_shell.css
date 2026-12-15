@@ -300,6 +300,108 @@ body.app-shell-body {
   font-weight: var(--font-weight-semibold);
 }
 
+/* #59 VIEW-06 month picker: the month title is a menu trigger that opens a
+   year panel built by the month-picker Stimulus controller. */
+.shell-month-picker__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  font-weight: inherit;
+  color: var(--color-text-primary);
+  background: transparent;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.shell-month-picker__trigger:hover,
+.shell-month-picker__trigger[aria-expanded="true"] {
+  border-color: var(--color-border);
+  background: var(--color-surface-sunken);
+}
+
+.shell-month-picker__caret {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.shell-month-picker__panel {
+  min-width: 15rem;
+  padding: var(--space-2);
+}
+
+.shell-month-picker__year-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-2);
+}
+
+.shell-month-picker__year {
+  font-weight: var(--font-weight-semibold);
+}
+
+.shell-month-picker__year-step {
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.shell-month-picker__year-step:hover:not(:disabled),
+.shell-month-picker__year-step:focus-visible {
+  outline: none;
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
+.shell-month-picker__year-step:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.shell-month-picker__months {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+}
+
+.shell-month-picker__month {
+  padding: var(--space-2) var(--space-1);
+  font: inherit;
+  text-align: center;
+  text-decoration: none;
+  color: var(--color-text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.shell-month-picker__month:hover:not(:disabled),
+.shell-month-picker__month:focus-visible {
+  outline: none;
+  background: var(--color-accent-subtle);
+}
+
+.shell-month-picker__month[aria-current="true"] {
+  background: var(--color-surface-sunken);
+  font-weight: var(--font-weight-semibold);
+}
+
+.shell-month-picker__month:disabled {
+  color: var(--color-text-secondary);
+  opacity: 0.5;
+  cursor: default;
+}
+
 .shell-icon-button {
   padding: var(--space-1) var(--space-2);
   border: var(--border-width) solid var(--color-border);
