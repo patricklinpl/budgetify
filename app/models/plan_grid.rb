@@ -51,7 +51,8 @@ class PlanGrid
     overspent = rows.flat_map { |entry| entry[:rows].select { |line| overspent?(line) } }
     return [ 0, nil ] if overspent.empty?
 
-    ledger = CreditCardLedger.new(budget)
+    category_ids = overspent.filter_map { |line| line[:category].id unless line[:category].payment? }
+    credit_by_category = CreditCardLedger.new(budget).category_credit_activity_for_month(category_ids, month)
     credit_only = true
     overspent.each do |line|
       category = line.fetch(:category)
@@ -62,7 +63,7 @@ class PlanGrid
         next
       end
 
-      credit_activity = ledger.category_credit_activity(category.id, month)
+      credit_activity = credit_by_category[category.id]
       cash, credit = MonthCategory.overspend_split(line.fetch(:available), line.fetch(:activity), credit_activity)
       return [ overspent.size, :cash ] if cash.positive?
 
