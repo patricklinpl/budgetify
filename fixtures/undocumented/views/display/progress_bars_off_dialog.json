@@ -5226,7 +5226,7 @@
   ],
   "observed_result": "Progress Bars changed to Off; the plan toolbar tab 'Progress Bars Off' became selected.",
   "survived_reload": "Still Off after reload.",
-  "notes": "VIEW-04. The plan toolbar tabs and the dialog share one setting. A first marked attempt clicked a stale index and changed nothing; the slug was recaptured. Preview fixture's primary request is getInitialUserData (my reload); the syncCatalogData in other_exchanges is the save.",
+  "notes": "VIEW-04. The plan toolbar tabs and the dialog share one setting. No save request was observed: nothing was sent between the start of the window and the reload, and every recorded request comes from that reload. The setting survived the reload; where it is stored is unverified.",
   "public_api_related": null,
   "no_request_observed": false,
   "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (1). Counts: {\"account_level_data_omitted\": 4, \"dropped_key\": 4, \"free_text\": 31, \"json_string_walked\": 3, \"list_truncated\": 3, \"numeric_id\": 1, \"uuid\": 598}"

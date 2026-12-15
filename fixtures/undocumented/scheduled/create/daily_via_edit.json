@@ -46,7 +46,7 @@
                 "memo": "AUD Sched daily",
                 "flag": null,
                 "transfer_account_id": null,
-                "upcoming_instances": "<redacted-text len=12>",
+                "upcoming_instances": "{2026-12-20}",
                 "debt_transaction_type": null
               },
               "be_scheduled_subtransactions": null
@@ -185,5 +185,5 @@
   "notes": "SCHED-01 style. Setup was via edit not create: a one-step creation did not apply because Enter in the payee field saved with Never. Repeat options (from the select's markup): Never, Daily, Weekly, EveryOtherWeek, TwiceAMonth, Every 4 weeks, Monthly and further options (list truncated in my read).",
   "public_api_related": null,
   "no_request_observed": false,
-  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 1, \"uuid\": 10}"
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"uuid\": 10}"
 }

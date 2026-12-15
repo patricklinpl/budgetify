@@ -301,7 +301,7 @@
   "other_exchanges": [],
   "observed_result": "The row disappeared from the register immediately with no confirmation dialog (Aud Qfx Store 9.99 gone; 4 imported rows plus Starting Balance remain). A tip toast appeared: Keyboard Tip: Press A to approve selected transactions. Balances afterwards: Cleared -6.75, Uncleared 1,000.00, Working 993.25 (the 9.99 outflow removed).",
   "survived_reload": "checked at end of batch",
-  "notes": "Requirement MATCH-01. The rejected row was removed from the register (deleted rather than hidden is unverified from the UI alone). Re-importing aud_g1.qfx would show whether the FITID is remembered; not tried.",
+  "notes": "Requirement MATCH-01. The rejected row was removed from the register ; the request marks it deleted (is_tombstone: true). Re-importing aud_g1.qfx would show whether the FITID is remembered; not tried.",
   "public_api_related": null,
   "no_request_observed": false,
   "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 1, \"uuid\": 19}"

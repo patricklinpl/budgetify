@@ -484,7 +484,7 @@ checked at end of batch
 
 **Notes**
 
-Requirement MATCH-01. The rejected row was removed from the register (deleted rather than hidden is unverified from the UI alone). Re-importing aud_g1.qfx would show whether the FITID is remembered; not tried.
+Requirement MATCH-01. The rejected row was removed from the register ; the request marks it deleted (is_tombstone: true). Re-importing aud_g1.qfx would show whether the FITID is remembered; not tried.
 
 | # | Request | Status | Changed entities |
 |---|---|---|---|

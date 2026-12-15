@@ -1234,5 +1234,5 @@ Incidental cleanup; POST /api/v1/catalog.
 ## Not captured or blocked
 
 - **change_balance / starting_balance_only_account** (uncaptured): observed during cleanup, not marked
-- **change_balance / starting_balance_row** (uncaptured): driver cannot click register cells
+- **change_balance / starting_balance_row** (uncaptured): Not captured in the Dec 14 session, because the driver could not click register cells then. Not attempted again.
 - **delete_account / opening_balance_only** (uncaptured): Superseded: batch C was blocked by an over-broad driver rule; batch D captured account deletion as no_transactions, with_transactions and delete_without_confirmation.

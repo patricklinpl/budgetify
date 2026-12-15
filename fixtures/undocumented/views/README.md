@@ -158,7 +158,7 @@ Dialog after reload: Theme Match System, Progress Bars On, Balance Style Differe
 
 **Notes**
 
-VIEW-04. Local shot taken. Preview fixture's primary request is getInitialUserData (from my reload inside the window); the settings save is the syncCatalogData in other_exchanges.
+VIEW-04. No save request was observed: nothing was sent between the start of the window and the reload, and every recorded request comes from that reload. The setting survived the reload; where it is stored is unverified.
 
 | # | Request | Status | Changed entities |
 |---|---|---|---|
@@ -196,7 +196,7 @@ Still hidden after reload (banner and masking present).
 
 **Notes**
 
-VIEW-05. Unverified whether the hidden flag is saved server-side or client-side. Preview fixture: the click is followed by a syncCatalogData request (plus syncFamilyData/syncBudgetData, and a getInitialUserData from my reload inside the window). Unverified that the hidden flag is the thing synced.
+VIEW-05. No save request was observed: nothing was sent between the start of the window and the reload, and every recorded request comes from that reload. The setting survived the reload; where it is stored is unverified.
 
 | # | Request | Status | Changed entities |
 |---|---|---|---|
@@ -293,7 +293,7 @@ Still Off after reload.
 
 **Notes**
 
-VIEW-04. The plan toolbar tabs and the dialog share one setting. A first marked attempt clicked a stale index and changed nothing; the slug was recaptured. Preview fixture's primary request is getInitialUserData (my reload); the syncCatalogData in other_exchanges is the save.
+VIEW-04. The plan toolbar tabs and the dialog share one setting. No save request was observed: nothing was sent between the start of the window and the reload, and every recorded request comes from that reload. The setting survived the reload; where it is stored is unverified.
 
 | # | Request | Status | Changed entities |
 |---|---|---|---|

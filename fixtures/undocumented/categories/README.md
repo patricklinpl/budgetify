@@ -1173,5 +1173,5 @@ CAT-05.
 
 ## Not captured or blocked
 
-- **reorder / category_reorder** (uncaptured): No menu-based move in the category or group edit popups or multi-select panel; drag only, which the driver cannot do.
+- **reorder / category_reorder** (uncaptured): Superseded: captured as categories/reorder/category_within_group and category_restore.
 - **reorder / group_restore** (uncaptured): The marked restore drag was ignored by the app; the restoring drags that worked were made outside the marks.

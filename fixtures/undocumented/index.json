@@ -1580,7 +1580,7 @@
       "operation": "change_balance",
       "scenario": "starting_balance_row",
       "status": "uncaptured",
-      "reason": "driver cannot click register cells"
+      "reason": "Not captured in the Dec 14 session, because the driver could not click register cells then. Not attempted again."
     },
     {
       "feature": "accounts",
@@ -1594,7 +1594,7 @@
       "operation": "reorder",
       "scenario": "category_reorder",
       "status": "uncaptured",
-      "reason": "No menu-based move in the category or group edit popups or multi-select panel; drag only, which the driver cannot do."
+      "reason": "Superseded: captured as categories/reorder/category_within_group and category_restore."
     },
     {
       "feature": "categories",
