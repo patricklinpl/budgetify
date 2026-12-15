@@ -541,6 +541,12 @@ module Users
       end
       helper_method :transfer_category_label
 
+      def last_category_by_payee(scope)
+        ranked = scope.select(:payee_id, :category_id,
+          Arel.sql("ROW_NUMBER() OVER (PARTITION BY payee_id ORDER BY date DESC, created_at DESC, id DESC) AS usage_rank"))
+        Transaction.from(ranked, :transactions).where(usage_rank: 1).pluck(:payee_id, :category_id).to_h
+      end
+
       def transfer_accounts
         # Only open accounts can receive a transfer; closed ones are not offered.
         @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
@@ -551,5 +557,31 @@ module Users
         @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
       end
       helper_method :category_options
+
+      # #60 TX-01 [reference, captured 2026-12-15]: picking an existing payee in
+      # Add Transaction fills Category with that payee's last-used category.
+      # Only the unambiguous case is offered: when this account's last category
+      # for the payee and the plan-wide last category disagree, the payee is
+      # left out (the reference's rule there is unverified, fixture
+      # transactions/payee/autofill_existing_payee.json). Hidden/deleted
+      # categories are never filled.
+      def payee_last_categories
+        @payee_last_categories ||= begin
+          base = @budget.transactions.not_deleted.where(transfer_account_id: nil, loan_kind: nil, opening_balance: false)
+                        .where.not(payee_id: nil)
+          plan_last = last_category_by_payee(base)
+          account_last = last_category_by_payee(base.where(account_id: @account.id))
+          options_by_id = category_options.index_by(&:id)
+          @budget.payees.not_deleted.where(transfer_account_id: nil, hidden: false).filter_map do |payee|
+            plan_category_id = plan_last[payee.id]
+            next unless plan_category_id
+            account_category_id = account_last[payee.id]
+            next unless account_category_id == plan_category_id
+            category = options_by_id[plan_category_id]
+            [ payee.name.downcase, category.public_id ] if category && !category.hidden?
+          end.to_h
+        end
+      end
+      helper_method :payee_last_categories
   end
 end
