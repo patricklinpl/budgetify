@@ -1,0 +1,202 @@
+{
+  "feature": "register",
+  "operation": "file_import",
+  "scenario": "Re-import the same CSV file: rows are matched, not added",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking 990.25 with the 3 imported rows (AUD Import Store/Cafe/Refund).",
+  "ui_steps": [
+    "File Import",
+    "drive.py upload aud_g1.csv (saved mapping applied)",
+    "Import",
+    "OK"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/file_based_import/parsings",
+    "query": null,
+    "operation_name": null,
+    "content_type": "multipart/form-data; boundary=<boundary>",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "headers": [
+        "date",
+        "payee",
+        "memo",
+        "amount"
+      ],
+      "first_row": [
+        "Date",
+        "Payee",
+        "Memo",
+        "Amount"
+      ],
+      "rows": [
+        [
+          "<redacted-text len=10>",
+          "AUD Import Store",
+          "AUD import 1",
+          "-12.50"
+        ],
+        [
+          "<redacted-text len=10>",
+          "AUD Import Cafe",
+          "AUD import 2",
+          "-4.25"
+        ],
+        [
+          "<redacted-text len=10>",
+          "AUD Import Refund",
+          "AUD import 3",
+          "7.00"
+        ]
+      ],
+      "default_headers": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    }
+  },
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/setting",
+        "query": null,
+        "operation_name": null,
+        "content_type": null,
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "entities_account_id": "account_1",
+          "csv_field_mapping": {
+            "date": "date",
+            "memo": "<redacted-text len=4>",
+            "inflow": "amount",
+            "payeeName": "payee"
+          },
+          "swap_inflow_and_outflow": false,
+          "no_header_row": false,
+          "import_memos": true,
+          "swap_memo_with_payee": false,
+          "date_format": "DD/MM/YYYY",
+          "remember": true
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/enrichments",
+        "query": null,
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": {
+          "enrichment": {
+            "transactions": [
+              {
+                "date": "2026-12-14",
+                "amount": -12500,
+                "payee": "AUD Import Store",
+                "memo": "AUD import 1"
+              },
+              {
+                "date": "2026-12-15",
+                "amount": -4250,
+                "payee": "AUD Import Cafe",
+                "memo": "AUD import 2"
+              },
+              {
+                "date": "2026-12-15",
+                "amount": 7000,
+                "payee": "AUD Import Refund",
+                "memo": "AUD import 3"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "new_count": 0,
+          "existing_count": 3,
+          "transfer_count": 0,
+          "transactions": [],
+          "payees": []
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/setting",
+        "query": null,
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": {
+          "setting": {
+            "csv_field_mapping": {
+              "date": "date",
+              "payeeName": "payee",
+              "memo": "<redacted-text len=4>",
+              "inflow": "amount"
+            },
+            "swap_inflow_and_outflow": false,
+            "no_header_row": false,
+            "import_memos": true,
+            "swap_memo_with_payee": false,
+            "date_format": "DD/MM/YYYY",
+            "remember": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "entities_account_id": "account_1",
+          "csv_field_mapping": {
+            "date": "date",
+            "payeeName": "payee",
+            "memo": "<redacted-text len=4>",
+            "inflow": "amount"
+          },
+          "swap_inflow_and_outflow": false,
+          "no_header_row": false,
+          "import_memos": true,
+          "swap_memo_with_payee": false,
+          "date_format": "DD/MM/YYYY",
+          "remember": true
+        }
+      },
+      "failed": null
+    }
+  ],
+  "observed_result": "Dialog titled Import Matched: 3 transactions have been successfully imported. All transactions were matched to already entered or imported transactions, so there is nothing else to do. Register still showed exactly 3 imported rows plus Starting Balance (no duplicates added). Cleared -9.75, Working 990.25 unchanged.",
+  "survived_reload": "not reloaded here",
+  "notes": "Requirement IMPORT-01. Outcome: 3 matched, 0 added, 0 skipped. Dialog wording says imported though they were matched.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 6, \"non_json_body_omitted\": 1, \"uuid\": 2}"
+}

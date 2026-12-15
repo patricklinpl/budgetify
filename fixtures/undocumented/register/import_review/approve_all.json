@@ -1,0 +1,234 @@
+{
+  "feature": "register",
+  "operation": "import_review",
+  "scenario": "Approve several imported rows at once (bulk Approve)",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking Working 993.25; 3 rows still needing approval (Aud Qfx Refund 3.00, Aud Import Refund 7.00, Aud Import Store 12.50); Cafe already approved.",
+  "ui_steps": [
+    "tick the 3 unapproved rows individually (Check all not used, to avoid ticking Starting Balance); drive.py selected listed exactly these 3",
+    "click Approve in the bottom bar"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 2,
+        "ending_device_knowledge": 5,
+        "device_knowledge_of_server": 612,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_transaction_groups": [
+            {
+              "id": "transaction_group_56",
+              "be_transaction": {
+                "id": "transaction_group_56",
+                "is_tombstone": false,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_36",
+                "entities_subcategory_id": null,
+                "entities_scheduled_transaction_id": null,
+                "date": "2026-12-14",
+                "date_entered_from_schedule": null,
+                "amount": -12500,
+                "cash_amount": -12500,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": "AUD import 1",
+                "cleared": "Cleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "ynab_id": "YNAB:-12500:2026-12-14:1",
+                "imported_payee": "<redacted-text len=16>",
+                "imported_date": "2026-12-14",
+                "original_imported_payee": "AUD Import Store",
+                "provider_cleansed_payee": null,
+                "source": "Imported",
+                "debt_transaction_type": null
+              },
+              "be_subtransactions": null
+            },
+            {
+              "id": "transaction_group_60",
+              "be_transaction": {
+                "id": "transaction_group_60",
+                "is_tombstone": false,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_40",
+                "entities_subcategory_id": "category_1",
+                "entities_scheduled_transaction_id": null,
+                "date": "2026-12-15",
+                "date_entered_from_schedule": null,
+                "amount": 3000,
+                "cash_amount": 3000,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": "AUD qfx 12",
+                "cleared": "Cleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "ynab_id": "YNAB:3000:2026-12-15:1",
+                "imported_payee": "<redacted-text len=14>",
+                "imported_date": "2026-12-15",
+                "original_imported_payee": "AUD QFX Refund",
+                "provider_cleansed_payee": null,
+                "source": "Imported",
+                "debt_transaction_type": null
+              },
+              "be_subtransactions": null
+            },
+            {
+              "id": "transaction_group_58",
+              "be_transaction": {
+                "id": "transaction_group_58",
+                "is_tombstone": false,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_38",
+                "entities_subcategory_id": "category_1",
+                "entities_scheduled_transaction_id": null,
+                "date": "2026-12-15",
+                "date_entered_from_schedule": null,
+                "amount": 7000,
+                "cash_amount": 7000,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": "AUD import 3",
+                "cleared": "Cleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "ynab_id": "YNAB:7000:2026-12-15:1",
+                "imported_payee": "<redacted-text len=17>",
+                "imported_date": "2026-12-15",
+                "original_imported_payee": "AUD Import Refund",
+                "provider_cleansed_payee": null,
+                "source": "Imported",
+                "debt_transaction_type": null
+              },
+              "be_subtransactions": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 614,
+      "server_knowledge_of_device": 5,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-11-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [
+          {
+            "id": "ac/account_1",
+            "entities_account_id": "account_1",
+            "is_tombstone": false,
+            "cleared_balance": -6750,
+            "uncleared_balance": 1000000,
+            "info_count": 0,
+            "warning_count": 2,
+            "error_count": 0,
+            "transaction_count": 5,
+            "debt_last_payment_date": null,
+            "debt_payments": null
+          }
+        ],
+        "be_monthly_account_calculations": [
+          {
+            "id": "mac/2026-12/account_1",
+            "entities_account_id": "account_1",
+            "is_tombstone": false,
+            "month": "2026-12-01",
+            "cleared_balance": -6750,
+            "uncleared_balance": 1000000,
+            "rolling_balance": 993250,
+            "info_count": 0,
+            "warning_count": 2,
+            "error_count": 0,
+            "transaction_count": 5,
+            "debt_interest_due": null,
+            "debt_interest_paid": null,
+            "debt_escrow_paid": null,
+            "debt_last_payment_date": null,
+            "debt_payments": null,
+            "debt_estimated_interest_paid": null,
+            "debt_estimated_escrow_paid": null
+          }
+        ],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_transaction_groups"
+    ],
+    "response": [
+      "be_account_calculations",
+      "be_monthly_account_calculations"
+    ]
+  },
+  "other_exchanges": [],
+  "observed_result": "All needs-approval icons were gone (count 0) after the single bulk Approve; amounts and categories unchanged (outflow still This needs a category). Rows stayed ticked.",
+  "survived_reload": "checked at end of batch",
+  "notes": "Requirement MATCH-01. No separate approve-all control was seen; bulk Approve on the ticked rows is the equivalent. Check all was deliberately not used.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 3, \"uuid\": 19}"
+}

@@ -11,20 +11,21 @@ Redacted observations of what the YNAB web app (app.ynab.com) does when ordinary
 
 | Feature | Scenarios | Not captured / blocked |
 |---|---|---|
-| [accounts](accounts/README.md) | 30 | 3 |
+| [accounts](accounts/README.md) | 32 | 3 |
 | [assignments](assignments/README.md) | 38 | 0 |
-| [categories](categories/README.md) | 27 | 2 |
+| [attachments](attachments/README.md) | 3 | 0 |
+| [categories](categories/README.md) | 35 | 2 |
 | [expected_income](expected_income/README.md) | 9 | 1 |
-| [loans](loans/README.md) | 5 | 2 |
-| [month_rollover](month_rollover/README.md) | 11 | 8 |
-| [payees](payees/README.md) | 5 | 3 |
-| [plan_settings](plan_settings/README.md) | 20 | 0 |
+| [loans](loans/README.md) | 12 | 1 |
+| [month_rollover](month_rollover/README.md) | 21 | 8 |
+| [payees](payees/README.md) | 12 | 1 |
+| [plan_settings](plan_settings/README.md) | 22 | 0 |
 | [reconciliation](reconciliation/README.md) | 8 | 1 |
 | [reflect](reflect/README.md) | 1 | 0 |
-| [register](register/README.md) | 13 | 6 |
-| [scheduled](scheduled/README.md) | 14 | 8 |
+| [register](register/README.md) | 24 | 4 |
+| [scheduled](scheduled/README.md) | 32 | 5 |
 | [share_your_win](share_your_win/README.md) | 2 | 1 |
 | [targets](targets/README.md) | 24 | 3 |
-| [transactions](transactions/README.md) | 21 | 3 |
-| [transfers](transfers/README.md) | 7 | 2 |
-| [views](views/README.md) | 28 | 7 |
+| [transactions](transactions/README.md) | 25 | 3 |
+| [transfers](transfers/README.md) | 10 | 1 |
+| [views](views/README.md) | 36 | 7 |

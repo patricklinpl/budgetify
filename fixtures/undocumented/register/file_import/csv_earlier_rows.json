@@ -1,0 +1,155 @@
+{
+  "feature": "register",
+  "operation": "file_import",
+  "scenario": "CSV with rows dated before the account Starting Balance: skipped, Include Earlier option, Cancel",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking 983.26, Starting Balance dated 14/12/2026.",
+  "ui_steps": [
+    "File Import",
+    "drive.py upload aud_import.csv (dates 10-12/12/2026)",
+    "dialog asked date format unclear (first row reads 10/12/2026); select December 10, 2026 (DD/MM/YYYY), Save",
+    "read dialog",
+    "tick Include 3 transactions dated before account start date or last reconciliation",
+    "read preview and Import state",
+    "Cancel"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/file_based_import/parsings",
+    "query": null,
+    "operation_name": null,
+    "content_type": "multipart/form-data; boundary=<boundary>",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "headers": [
+        "date",
+        "payee",
+        "memo",
+        "amount"
+      ],
+      "first_row": [
+        "Date",
+        "Payee",
+        "Memo",
+        "Amount"
+      ],
+      "rows": [
+        [
+          "<redacted-text len=10>",
+          "AUD Import Store",
+          "AUD import 1",
+          "-12.50"
+        ],
+        [
+          "<redacted-text len=10>",
+          "AUD Import Cafe",
+          "AUD import 2",
+          "-4.25"
+        ],
+        [
+          "<redacted-text len=10>",
+          "AUD Import Refund",
+          "AUD import 3",
+          "7.00"
+        ]
+      ],
+      "default_headers": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    }
+  },
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/setting",
+        "query": null,
+        "operation_name": null,
+        "content_type": null,
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "entities_account_id": "account_1",
+          "csv_field_mapping": {
+            "date": "date",
+            "memo": "<redacted-text len=4>",
+            "inflow": "amount",
+            "payeeName": "payee"
+          },
+          "swap_inflow_and_outflow": false,
+          "no_header_row": false,
+          "import_memos": true,
+          "swap_memo_with_payee": false,
+          "date_format": null,
+          "remember": true
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncCatalogData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncCatalogData",
+          "request_data": "<omitted: account-level family/sharing data>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": "<omitted: account-level user/family data from syncCatalogData, out of scope for this audit>"
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncFamilyData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncFamilyData",
+          "request_data": "<omitted: account-level family/sharing data>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": "<omitted: account-level user/family data from syncFamilyData, out of scope for this audit>"
+      },
+      "failed": null
+    }
+  ],
+  "observed_result": "Before ticking: 0 Transactions will be imported, No Transactions to import, 3 transactions will be skipped, with the text: This file has transactions dated before the account start date or last reconciliation. Importing them will modify the start date for this account. Import button disabled. After ticking Include: 3 Transactions will be imported, preview rows 10/12, 11/12, 12/12/2026 (-12.50, -4.25, +7.00), 0 transactions will be skipped, Import enabled. Cancel closed it; nothing imported, Cleared -16.74 / Working 983.26 unchanged.",
+  "survived_reload": "n/a, nothing imported",
+  "notes": "Requirement IMPORT-01. The date-format question with Save appeared only for this ambiguous-dated file. Include Earlier was NOT imported (it would move the account start date).",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (1). Counts: {\"account_level_data_omitted\": 2, \"free_text\": 4, \"non_json_body_omitted\": 1, \"uuid\": 4}"
+}

@@ -1,0 +1,112 @@
+{
+  "feature": "register",
+  "operation": "file_import",
+  "scenario": "CSV import: Swap Inflow/Outflow changes the preview, then Cancel",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking 990.25 after the csv_import step (3 imported rows). Mapping was remembered from the earlier import (date/payee/memo auto-mapped, Inflow=amount).",
+  "ui_steps": [
+    "File Import",
+    "drive.py upload aud_g1.csv",
+    "preview read: -12.50, -4.25, +7.00",
+    "tick Swap Inflow and Outflow",
+    "read preview",
+    "Cancel"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/file_based_import/parsings",
+    "query": null,
+    "operation_name": null,
+    "content_type": "multipart/form-data; boundary=<boundary>",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "headers": [
+        "date",
+        "payee",
+        "memo",
+        "amount"
+      ],
+      "first_row": [
+        "Date",
+        "Payee",
+        "Memo",
+        "Amount"
+      ],
+      "rows": [
+        [
+          "<redacted-text len=10>",
+          "AUD Import Store",
+          "AUD import 1",
+          "-12.50"
+        ],
+        [
+          "<redacted-text len=10>",
+          "AUD Import Cafe",
+          "AUD import 2",
+          "-4.25"
+        ],
+        [
+          "<redacted-text len=10>",
+          "AUD Import Refund",
+          "AUD import 3",
+          "7.00"
+        ]
+      ],
+      "default_headers": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    }
+  },
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/setting",
+        "query": null,
+        "operation_name": null,
+        "content_type": null,
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "entities_account_id": "account_1",
+          "csv_field_mapping": {
+            "date": "date",
+            "memo": "<redacted-text len=4>",
+            "inflow": "amount",
+            "payeeName": "payee"
+          },
+          "swap_inflow_and_outflow": false,
+          "no_header_row": false,
+          "import_memos": true,
+          "swap_memo_with_payee": false,
+          "date_format": "DD/MM/YYYY",
+          "remember": true
+        }
+      },
+      "failed": null
+    }
+  ],
+  "observed_result": "Before swap preview amounts -$12.50, -$4.25, +$7.00; after swap +$12.50, +$4.25, -$7.00 (signs flipped). Cancel closed the dialog; Cleared -9.75, Working 990.25 unchanged, nothing imported. The preview did not flag rows already in the register.",
+  "survived_reload": "n/a, nothing changed",
+  "notes": "Requirement IMPORT-02. Cancel produced no import request; the upload itself parsed server side (see inv: parsings).",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 4, \"non_json_body_omitted\": 1, \"uuid\": 1}"
+}

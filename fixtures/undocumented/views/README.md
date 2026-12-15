@@ -94,6 +94,147 @@ GRID-COLLAPSE-01. No first-party request recorded in the window (observation onl
 
 **Requests:** no first-party request was observed during this scenario (an observation, not a claim that the feature is client-only).
 
+## Theme Dark
+
+Fixture: [`display/dark_theme.json`](display/dark_theme.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Display Options dialog (Settings > Display Options): Theme (Default / Dark / Match System), Progress Bars (On / Off), Balance Style (Default / Differentiate Without Color), buttons Cancel and Apply. Original setting: Theme Dark, Progress Bars On, Balance Style Default. It is a dialog (no /settings path). Theme Match System; Progress Bars and Balance Style restored to On/Default beforehand (unmarked).
+
+**UI steps**
+
+1. Settings
+2. Display Options
+3. Dark
+4. Apply
+
+**Observed result**
+
+Theme set to Dark (the original value).
+
+**After reload**
+
+Dialog after reload: Dark, On, Default.
+
+**Notes**
+
+VIEW-04. Original setting was already Dark, so this restores it. Local shot taken. Preview fixture: syncCatalogData first.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 2 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 6 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 7 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
+| 8 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
+| 9 | `GET /api/v2/user` | 200 | - |
+
+## Balance Style: Differentiate Without Color
+
+Fixture: [`display/differentiate_without_color.json`](display/differentiate_without_color.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Display Options dialog (Settings > Display Options): Theme (Default / Dark / Match System), Progress Bars (On / Off), Balance Style (Default / Differentiate Without Color), buttons Cancel and Apply. Original setting: Theme Dark, Progress Bars On, Balance Style Default. It is a dialog (no /settings path). Theme Match System at start.
+
+**UI steps**
+
+1. Settings
+2. Display Options
+3. Differentiate Without Color
+4. Apply
+
+**Observed result**
+
+Balance Style radio changed to Differentiate Without Color and was applied.
+
+**After reload**
+
+Dialog after reload: Theme Match System, Progress Bars On, Balance Style Differentiate Without Color.
+
+**Notes**
+
+VIEW-04. Local shot taken. Preview fixture's primary request is getInitialUserData (from my reload inside the window); the settings save is the syncCatalogData in other_exchanges.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 2 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
+| 5 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
+| 6 | `GET /api/v2/user` | 200 | - |
+
+## Hide Amounts from the Settings menu
+
+Fixture: [`display/hide_amounts.json`](display/hide_amounts.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for).
+
+**UI steps**
+
+1. Clicked Settings
+2. Clicked Hide Amounts
+3. Opened the AUD Checking register
+4. Opened Reflect
+5. Back to Plan
+6. Reloaded
+
+**Observed result**
+
+No dialog. Every amount became a masked placeholder (dollar sign followed by bullet characters): sidebar balances and CLOSED accounts, plan grid (Assigned, Activity, Available, RTA and the inspector), the AUD Checking register (inflow cell), Reflect (totals, percentages, sign kept for negatives). 0 unmasked amounts counted by text on Plan, register and Reflect. Banner: 'Changes to amounts will not be saved.' with an Unhide button and a referral link (not clicked).
+
+**After reload**
+
+Still hidden after reload (banner and masking present).
+
+**Notes**
+
+VIEW-05. Unverified whether the hidden flag is saved server-side or client-side. Preview fixture: the click is followed by a syncCatalogData request (plus syncFamilyData/syncBudgetData, and a getInitialUserData from my reload inside the window). Unverified that the hidden flag is the thing synced.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 2 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
+| 5 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
+| 6 | `GET /api/v2/user` | 200 | - |
+
+## Edit an assigned amount while amounts are hidden
+
+Fixture: [`display/hide_amounts_edit_assigned.json`](display/hide_amounts_edit_assigned.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for). Amounts hidden.
+
+**UI steps**
+
+1. Clicked Vacation's masked Assigned cell
+2. Typed 5
+3. Pressed Enter
+
+**Observed result**
+
+Cell stayed masked. After Unhide Vacation Assigned was 0.00 and RTA 1,000.00, so the edit was not saved.
+
+**After reload**
+
+Baseline after reload.
+
+**Notes**
+
+VIEW-05. Matches the banner text. Whether the first-party request was suppressed: see preview fixture. No first-party request was captured in this window (observation, not a claim the feature is client-only). Preview fixture has no request.
+
+**Requests:** no first-party request was observed during this scenario (an observation, not a claim that the feature is client-only).
+
 ## Progress Bars Off
 
 Fixture: [`display/progress_bars_off.json`](display/progress_bars_off.json) · operation `display` · captured 2026-12-14
@@ -117,6 +258,42 @@ Off retained after reload.
 **Notes**
 
 DISPLAY-BARS-01. The two segmented icons at the grid's top right are these tabs (no separate density control). No first-party request recorded in the window (observation only).
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 2 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
+| 5 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
+| 6 | `GET /api/v2/user` | 200 | - |
+
+## Progress Bars Off from the dialog
+
+Fixture: [`display/progress_bars_off_dialog.json`](display/progress_bars_off_dialog.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Display Options dialog (Settings > Display Options): Theme (Default / Dark / Match System), Progress Bars (On / Off), Balance Style (Default / Differentiate Without Color), buttons Cancel and Apply. Original setting: Theme Dark, Progress Bars On, Balance Style Default. It is a dialog (no /settings path). Theme Match System, Differentiate on.
+
+**UI steps**
+
+1. Settings
+2. Display Options
+3. Progress Bars Off
+4. Apply
+
+**Observed result**
+
+Progress Bars changed to Off; the plan toolbar tab 'Progress Bars Off' became selected.
+
+**After reload**
+
+Still Off after reload.
+
+**Notes**
+
+VIEW-04. The plan toolbar tabs and the dialog share one setting. A first marked attempt clicked a stale index and changed nothing; the slug was recaptured. Preview fixture's primary request is getInitialUserData (my reload); the syncCatalogData in other_exchanges is the save.
 
 | # | Request | Status | Changed entities |
 |---|---|---|---|
@@ -159,6 +336,104 @@ DISPLAY-BARS-01. No first-party request recorded in the window (observation only
 | 4 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
 | 5 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
 | 6 | `GET /api/v2/user` | 200 | - |
+
+## Theme Default
+
+Fixture: [`display/theme_default.json`](display/theme_default.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Display Options dialog (Settings > Display Options): Theme (Default / Dark / Match System), Progress Bars (On / Off), Balance Style (Default / Differentiate Without Color), buttons Cancel and Apply. Original setting: Theme Dark, Progress Bars On, Balance Style Default. It is a dialog (no /settings path). 
+
+**UI steps**
+
+1. Settings
+2. Display Options
+3. Theme Default
+4. Apply
+
+**Observed result**
+
+Theme changed from Dark to Default (light); progress bars and balance style unchanged.
+
+**After reload**
+
+Reopened dialog after reload: Theme Default.
+
+**Notes**
+
+VIEW-04. Local shot taken. Request recorded: see preview fixture. Preview fixture: syncCatalogData.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 2 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+
+## Theme Match System
+
+Fixture: [`display/theme_match_system.json`](display/theme_match_system.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Display Options dialog (Settings > Display Options): Theme (Default / Dark / Match System), Progress Bars (On / Off), Balance Style (Default / Differentiate Without Color), buttons Cancel and Apply. Original setting: Theme Dark, Progress Bars On, Balance Style Default. It is a dialog (no /settings path). Theme Default at start.
+
+**UI steps**
+
+1. Settings
+2. Display Options
+3. Match System
+4. Apply
+
+**Observed result**
+
+Theme radio Match System selected and applied.
+
+**After reload**
+
+Not reloaded right after; the reload done after the next scenario showed Match System still selected.
+
+**Notes**
+
+VIEW-04. Reload check was not run for this one separately; the next scenario's reload (after differentiate) showed Match System still selected. Preview fixture: syncCatalogData.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 2 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+
+## Unhide amounts
+
+Fixture: [`display/unhide_amounts.json`](display/unhide_amounts.json) · operation `display` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for). Amounts hidden.
+
+**UI steps**
+
+1. Clicked Unhide in the banner
+
+**Observed result**
+
+Banner gone; all values exactly the baseline (Checking 1,000.00, Car Loan -500.00, Visa 0.00, Mastercard 0.00, RTA 1,000.00, Vacation 0.00).
+
+**After reload**
+
+Values same after reload.
+
+**Notes**
+
+VIEW-05. Preview fixture: syncBudgetData primary, syncCatalogData and syncFamilyData in the same window.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
 
 ## Filter chip: All
 
@@ -829,8 +1104,8 @@ VIEW-02. No first-party request recorded in the window (observation only).
 
 ## Not captured or blocked
 
-- **display / dark_theme_differentiate_without_color** (blocked): Theme and Differentiate Without Color live under Settings (off limits).
-- **display / hide_amounts** (blocked): Hide Amounts / privacy toggle is reached from the profile/Settings menu; drive.py blocks the Settings control and /settings is off limits.
+- **display / dark_theme_differentiate_without_color** (uncaptured): Superseded: captured as views/display/dark_theme and views/display/differentiate_without_color.
+- **display / hide_amounts_cancel** (uncaptured): The app has no Hide Amounts warning or Cancel; the click hides amounts at once.
 - **month_navigation / picker_previous_month_nov** (uncaptured): selector miss; see picker_jump_to_nov_2026
 - **month_navigation / today_from_picker_month** (uncaptured): no control present
 - **month_note / save_two_lines** (uncaptured): no commit without OK

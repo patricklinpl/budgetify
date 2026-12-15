@@ -617,6 +617,91 @@ POST /plans/{plan_id}/accounts
 | 12 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
 | 13 | `GET /api/v2/user` | 200 | - |
 
+## Create an unlinked Auto Loan with a new paired category
+
+Fixture: [`create_account/loan_with_paired_category.json`](create_account/loan_with_paired_category.json) · operation `create_account` · captured 2026-12-15
+
+**Starting state**
+
+Baseline: AUD Checking 1,000.00, AUD Car Loan -500.00, RTA 1,000.00, no AUD Loan G2
+
+**UI steps**
+
+1. Add Account
+2. Add an Unlinked Account
+3. nickname AUD Loan G2
+4. Select account type... > Auto Loan
+5. balance 1000.00, interest rate 6, monthly payment 100.00
+6. Next
+7. 'Optional: Pair a Category' step: 'Create a new category'
+8. new category name AUD Loan G2 Pay, group select = Bills (read back)
+9. Next
+10. Done
+
+**Observed result**
+
+Sidebar LOANS shows AUD Loan G2 -1,000.00. The pairing step offered 'Select an existing category' or 'Create a new category' (with a name box and a group select: New Category Group, Bills, Needs, Wants) and Skip. Plan now has category 'AUD Loan G2 Pay' whose inspector says 'Paired with AUD Loan G2 Account', with 'Available for Payment', 'Record Payment' and 'Debt Payment Target' sections.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+LOAN-06 setup. Disposable; deleted at the end of the run (see report for residue).
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/direct_import/validate_unlinked_account` | 200 | - |
+| 2 | `POST /api/v1/direct_import/categories_for_pairing` | 200 | - |
+| 3 | `POST /api/direct_import/budgets/{id}/accounts` | 201 | - |
+| 4 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 6 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_monthly_account_calculations, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_payees, be_subcategories, be_transactions |
+
+## Create an unlinked Mortgage with escrow
+
+Fixture: [`create_account/mortgage_with_escrow.json`](create_account/mortgage_with_escrow.json) · operation `create_account` · captured 2026-12-15
+
+**Starting state**
+
+AUD Loan G2 and baseline accounts; RTA 1,000.00
+
+**UI steps**
+
+1. Add Account
+2. Add an Unlinked Account
+3. nickname AUD Mortgage G2
+4. Select account type... > Mortgage
+5. balance 1000.00, interest rate 5, monthly payment 100.00
+6. Next
+7. 'Are there escrow installments or other fees included in your mortgage payments?' > Yes
+8. escrow field 20.00
+9. Next
+10. pair-category step: Skip
+11. Done
+
+**Observed result**
+
+Sidebar LOANS shows AUD Mortgage G2 -1,000.00. Loan page shows 5% interest rate, 100.00 minimum payment, 20.00 escrow, payoff date Jan 2028.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+The escrow question appeared as its own step after the first Next (only for Mortgage); the escrow amount went in a single field. Pairing skipped, no category created. Disposable; deleted at the end of the run.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/direct_import/validate_unlinked_account` | 200 | - |
+| 2 | `POST /api/v1/direct_import/categories_for_pairing` | 200 | - |
+| 3 | `POST /api/direct_import/budgets/{id}/accounts` | 201 | - |
+| 4 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 6 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_monthly_account_calculations, be_payees, be_transactions |
+
 ## Create unlinked Savings with 250.00
 
 Fixture: [`create_account/savings_250.json`](create_account/savings_250.json) · operation `create_account` · captured 2026-12-14
