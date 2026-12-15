@@ -78,7 +78,7 @@
         </summary>
         <ul class="app-shell-accounts">
           <% group[:accounts].each do |account| %>
-            <% selected = @selected_account&.id == account.id %>
+            <% selected = !group[:shortcut] && @selected_account&.id == account.id %>
             <li>
               <%= link_to users_budget_path(@budget.public_id, account: account.public_id),
                           class: "app-shell-account#{' app-shell-account--selected' if selected}",
