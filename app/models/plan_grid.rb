@@ -20,11 +20,12 @@ class PlanGrid
   # #59 VIEW-FILTER-01: Overspent and Money Available use the sign of Available.
   # #58 TARGET-02 [reference]: Snoozed shows the categories snoozed in this month.
   # Underfunded uses the app’s supported target, overspend and card needs.
-  # Scheduled-only needs and the Overfunded view remain unbuilt.
+  # Scheduled-only Underfunded needs are not modeled. Overfunded is limited
+  # to the directly verified monthly Set aside another case.
   # [engineering] Groups with no matching row are dropped, and a shown group's
   # totals are summed over the rows that are shown. Nothing is written.
   FILTER_LABELS = {
-    "overspent" => "Overspent", "money_available" => "Money Available", "underfunded" => "Underfunded", "snoozed" => "Snoozed"
+    "overspent" => "Overspent", "money_available" => "Money Available", "underfunded" => "Underfunded", "overfunded" => "Overfunded", "snoozed" => "Snoozed"
   }.freeze
 
   # #59 VIEW-01: keep only the categories a saved view holds. Same shape and the
@@ -45,6 +46,7 @@ class PlanGrid
 
   def self.filter(rows, key, month:)
     return restrict_to(rows, AutoAssign.underfunded_category_ids(rows, month: month)) if key == "underfunded"
+    return restrict_to(rows, overfunded_category_ids(rows, month)) if key == "overfunded"
 
     snoozed_ids = if key == "snoozed"
       ids = rows.flat_map { |entry| entry[:rows].filter_map { |line| line[:category].id if MonthlyTarget.any?(line[:category]) } }
@@ -62,4 +64,29 @@ class PlanGrid
     end
     restrict_to(rows, kept)
   end
+
+  # #59 VIEW-FILTER-01 [reference]: a $100 monthly Set aside another target
+  # appeared only at $100.01 assigned (not $99.99 or $100); a targetless row
+  # with $150 Available stayed out. The probe had no carry or activity.
+  # [engineering] Do not generalize to unverified modes or combinations.
+  def self.overfunded_category_ids(rows, month)
+    candidates = rows.reject { |entry| entry[:group].hidden }.flat_map do |entry|
+      entry[:rows].filter_map do |row|
+        category = row.fetch(:category)
+        next if category.hidden || category.payment? || !MonthlyTarget.monthly?(category) || MonthlyTarget.refill?(category)
+        next unless category.goal_cadence_frequency.to_i <= 1 && category.goal_day.nil?
+        next unless row[:activity].zero? && row[:available] == row[:assigned] && row[:assigned] > category.goal_target
+
+        category.id
+      end
+    end
+    return candidates if candidates.empty?
+
+    snoozed = MonthCategory.where(category_id: candidates, month: month, snoozed: true).pluck(:category_id)
+    scheduled = ScheduledTransaction.not_deleted.where(category_id: candidates).pluck(:category_id)
+    split_scheduled = ScheduledSubTransaction.not_deleted.joins(:scheduled_transaction).merge(ScheduledTransaction.not_deleted)
+      .where(category_id: candidates).pluck(:category_id)
+    candidates - (snoozed + scheduled + split_scheduled)
+  end
+  private_class_method :overfunded_category_ids
 end

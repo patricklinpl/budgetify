@@ -67,6 +67,33 @@ class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
     assert_equal before, [ @plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
   end
 
+  test "Overfunded keeps only the just-over target and View All restores the other rows" do
+    month = Date.current.beginning_of_month
+    Account.open!(budget: @plan, attributes: { "name" => "Additional synthetic cash", "type" => "checking", "balance" => 500_000 })
+    group = @groceries.category_group
+    exact = group.categories.create!(budget: @plan, name: "Exactly funded")
+    above = group.categories.create!(budget: @plan, name: "Above target")
+    [ [ @groceries, 99_990 ], [ exact, 100_000 ], [ above, 100_010 ] ].each do |category, amount|
+      MonthlyTarget.set!(category, 100_000, month: month)
+      category.month_categories.create!(month: month, budgeted: amount)
+    end
+    group.categories.find_by!(name: "Dining").month_categories.find_by!(month: month).update!(budgeted: 150_000)
+    visit users_budget_path(@plan.public_id)
+    assert_rows [ "Above target", "Dining", "Exactly funded", "Groceries", "Loan" ]
+    before = [ @plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), Transaction.count, MoneyMovement.count, UndoStep.count ]
+    within(".shell-chips") { click_link "Overfunded" }
+    assert_current_path(/filter=overfunded/)
+    assert_rows [ "Above target" ]
+    assert_text "4 categories hidden by the Overfunded filter"
+    assert_selector "[data-overfunded-scope]"
+    refresh
+    assert_rows [ "Above target" ]
+    click_link "View All"
+    assert_no_current_path(/filter=/)
+    assert_rows [ "Above target", "Dining", "Exactly funded", "Groceries", "Loan" ]
+    assert_equal before, [ @plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), Transaction.count, MoneyMovement.count, UndoStep.count ]
+  end
+
   test "Snoozed filters to the snoozed target and All restores the grid" do
     month = Date.current.beginning_of_month
     @groceries.update!(goal_type: "NEED", goal_target: 200_000)

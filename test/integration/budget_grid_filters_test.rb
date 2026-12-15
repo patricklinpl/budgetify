@@ -10,7 +10,7 @@ require "test_helper"
 # rows (scoped group and global sidebar totals are not re-scoped), empty groups
 # dropped, an unknown filter meaning All, hidden counts reported, the filter and
 # the hidden-categories toggle composing, nothing written, other plans not
-# reachable. Underfunded uses supported plan needs; Overfunded stays disabled. Snoozed lists current-month snoozed
+# reachable. Underfunded uses supported plan needs; Overfunded uses the bounded monthly target case. Snoozed lists current-month snoozed
 # categories [reference]. Synthetic data.
 class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
   setup do
@@ -36,12 +36,12 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
   def names = css_select("tr.data-table__row .budget-grid__label").map { |cell| cell.text.strip }
   def groups = css_select("tr.data-table__group .budget-grid__name").map { |cell| cell.text.strip }
 
-  test "All lists every category and the filter chips are links except the unbuilt ones" do
+  test "All lists every category and all six filter chips are links" do
     get users_budget_path(@budget.public_id)
     assert_equal %w[Dining Groceries Loan], names.sort
     assert_select ".shell-chip--active", text: "All"
-    assert_select "a.shell-chip", count: 5
-    assert_select "button.shell-chip[disabled]", text: "Overfunded"
+    assert_select "a.shell-chip", count: 6
+    assert_select "button.shell-chip[disabled]", count: 0
     assert_select "p[role=status]", text: /hidden by the/, count: 0
   end
 
@@ -100,6 +100,48 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
     assert_includes names, short_card.payment_category.name
     assert_not_includes names, covered_card.payment_category.name
     assert_includes names, @loan.name
+  end
+
+  test "Overfunded includes only the observed above-target amount, not at, below, or targetless cash" do
+    month = Date.current.beginning_of_month
+    below, exact, above, no_target = [ "Below", "Exact", "Above", "No target" ].map { |name| @groceries.category_group.categories.create!(budget: @budget, name: name) }
+    [ [ below, 99_990 ], [ exact, 100_000 ], [ above, 100_010 ], [ no_target, 150_000 ] ].each do |category, amount|
+      MonthlyTarget.set!(category, 100_000, month: month) unless category == no_target
+      category.month_categories.create!(month: month, budgeted: amount)
+    end
+    before = [ @budget.reload.knowledge, MonthCategory.order(:id).map(&:attributes), Transaction.count, MoneyMovement.count, UndoStep.count ]
+    get users_budget_path(@budget.public_id, filter: "overfunded")
+    assert_response :success
+    assert_equal %w[Above], names
+    assert_select "a.shell-chip[aria-current=true]", text: "Overfunded"
+    assert_select "p[data-overfunded-scope]", text: /without carryover, activity, or scheduled transactions/
+    assert_select "p[role=status] a[href=?]", users_budget_path(@budget.public_id), text: "View All"
+    assert_equal before, [ @budget.reload.knowledge, MonthCategory.order(:id).map(&:attributes), Transaction.count, MoneyMovement.count, UndoStep.count ]
+
+    above.month_categories.find_by!(month: month).update!(budgeted: 100_000)
+    get users_budget_path(@budget.public_id, filter: "overfunded")
+    assert_empty names
+    assert_select "p", text: "This view has no categories."
+  end
+
+  test "Overfunded does not interpret unverified target modes, history or schedule combinations" do
+    month = Date.current.beginning_of_month
+    vacation, snoozed, carried, active, scheduled, split, hidden = %w[Refill Snoozed Carried Active Scheduled Split Hidden].map do |name|
+      @groceries.category_group.categories.create!(budget: @budget, name: name, hidden: name == "Hidden")
+    end
+    [ vacation, snoozed, carried, active, scheduled, split, hidden ].each do |category|
+      MonthlyTarget.set!(category, 100_000, month: month, refill: category == vacation)
+      category.month_categories.create!(month: month, budgeted: 100_010, activity: category == active ? -50_000 : 0)
+    end
+    MonthlyTarget.snooze!(snoozed, month: month, snoozed: true)
+    carried.month_categories.create!(month: month.prev_month, budgeted: 10_000)
+    due = month.next_month.beginning_of_month
+    @budget.scheduled_transactions.create!(account: @account, category: scheduled, date_first: due, date_next: due, frequency: "never", amount: -150_000)
+    split_schedule = @budget.scheduled_transactions.create!(account: @account, date_first: due, date_next: due, frequency: "never", amount: -150_000)
+    split_schedule.scheduled_sub_transactions.create!(category: split, amount: -150_000)
+    get users_budget_path(@budget.public_id, filter: "overfunded", hidden: 1)
+    assert_response :success
+    assert_empty names
   end
 
   test "Money Available lists only categories with a positive available amount" do
