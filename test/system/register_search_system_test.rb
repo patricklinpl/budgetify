@@ -54,7 +54,7 @@ class RegisterSearchSystemTest < ApplicationSystemTestCase
   test "typing alone does not filter, then Enter submits the search" do
     travel_to MID_MONTH do
       seed_register_scenario
-      field = find_field("Search payee")
+      field = find_field("Search transactions")
       field.send_keys("Recurrence")
       assert_equal "Recurrence", field.value
       assert_equal 4, all("tbody tr").size
@@ -63,7 +63,7 @@ class RegisterSearchSystemTest < ApplicationSystemTestCase
       assert_current_path(/q=Recurrence/)
       assert_selector ".register-page__hidden", text: "2 transactions hidden by filters"
       assert_equal [ "Recurrence A", "Recurrence B" ], payees
-      assert_equal "Recurrence", find_field("Search payee").value
+      assert_equal "Recurrence", find_field("Search transactions").value
     end
   end
 
@@ -85,7 +85,7 @@ class RegisterSearchSystemTest < ApplicationSystemTestCase
   # both recurrences are inside the current month and must stay listed, on any
   # date the suite runs.
   def search_chip_and_clear_flow
-    field = find_field("Search payee")
+    field = find_field("Search transactions")
     field.send_keys("Recurrence")
     assert_equal "Recurrence", field.value
     settled_click_button_until "Search"
@@ -101,4 +101,80 @@ class RegisterSearchSystemTest < ApplicationSystemTestCase
     assert_selector "nav[aria-label=Dates] a[aria-current=true]", text: "This month"
     assert_equal 3, all("tbody tr").size
   end
+
+  test "memo and category searches match the captured posted rows after Enter" do
+    travel_to MID_MONTH do
+      seed_memo_category_fixture
+      initial_state = search_snapshot
+      field = find_field("Search transactions")
+      field.send_keys("memo 3")
+      assert_equal 6, all("tbody tr").size
+      assert_no_current_path(/q=/)
+      field.send_keys(:enter)
+      assert_selector 'td[data-label="Memo"]', count: 1
+      assert_selector 'td[data-label="Memo"]', exact_text: "memo 3"
+      assert_equal [ "memo 3" ], displayed_memos
+      assert_selector 'td[data-label="Running Balance"] .money', exact_text: "$940.00"
+      assert_equal initial_state, search_snapshot
+      click_link "Clear search"
+      assert_selector 'td[data-label="Memo"]', count: 6
+
+      commit_search "Dining"
+      assert_selector 'td[data-label="Category"]', exact_text: "Dining out", count: 3
+      assert_equal [ "memo 6", "memo 4", "memo 2" ], displayed_memos
+      assert_equal initial_state, search_snapshot
+    end
+  end
+
+  test "literal memo input, date presets, scheduled and reconciled visibility remain separate" do
+    travel_to MID_MONTH do
+      seed_memo_category_fixture
+      cafe = @plan.payees.find_by!(name: "Cafe")
+      @account.transactions.find_by!(memo: "memo 5").update!(memo: "coupon 50xxoff")
+      @plan.scheduled_transactions.create!(account: @account, payee: cafe, amount: -15_000, memo: "Not a matching memo", frequency: "never",
+        date_first: Date.current + 1, date_next: Date.current + 1)
+      initial_state = search_snapshot
+      commit_search "50%_OFF"
+      assert_selector 'td[data-label="Memo"]', count: 2
+      assert_selector 'td[data-label="Memo"]', exact_text: "coupon 50%_off"
+      assert_equal [ "Not a matching memo", "coupon 50%_off" ], displayed_memos
+      commit_search "Dining"
+      assert_selector 'td[data-label="Category"]', exact_text: "Dining out", count: 3
+      click_link "Last month", exact: true
+      assert_current_path(/period=last_month/)
+      assert_equal [ "Not a matching memo" ], displayed_memos
+      click_link "This month", exact: true
+      assert_selector 'td[data-label="Category"]', exact_text: "Dining out", count: 3
+      assert_equal initial_state, search_snapshot
+      assert_selector ".register-page__hidden", text: "1 reconciled transaction hidden"
+    end
+  end
+
+  private
+    def seed_memo_category_fixture
+      @plan = PlanLifecycle.create_plan(@user, name: "Search by fields plan")
+      @account = Account.open!(budget: @plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 1_000_000 })
+      @account.transactions.find_by!(opening_balance: true).update!(cleared: "reconciled")
+      groceries = @plan.categories.find_by!(name: "Groceries")
+      dining = @plan.categories.find_by!(name: "Dining out")
+      writer = TransactionWriter.new(@plan)
+      %w[Grocer Grocer Cafe Cafe Grocer Cafe].each_with_index do |payee, index|
+        memo = index.zero? ? "coupon 50%_off" : "memo #{index + 1}"
+        writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601,
+          "payee_name" => payee, "category_id" => (index.even? ? groceries : dining).public_id,
+          "memo" => memo, "amount" => -(index + 1) * 10_000, "cleared" => "uncleared", "approved" => true))
+              .update_column(:created_at, Time.current - (10 - index).minutes)
+      end
+      @account.transactions.find_by!(opening_balance: true).update_column(:created_at, Time.current - 11.minutes)
+      visit users_budget_account_transactions_path(@plan.public_id, @account.public_id, running_balance: "1")
+    end
+
+    def search_snapshot = [ @account.transactions.count, @account.reload.balance, @plan.reload.knowledge ]
+    def displayed_memos = all('td[data-label="Memo"]').map(&:text)
+
+    def commit_search(query)
+      fill_in "Search transactions", with: query
+      find_field("Search transactions").send_keys(:enter)
+      assert_current_path(/q=/)
+    end
 end
