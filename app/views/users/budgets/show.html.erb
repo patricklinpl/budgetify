@@ -17,7 +17,7 @@
 <% if @grid %>
 <% fmt = @budget.currency_format %>
 <section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>">
-  <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if notice %><p class="plan-settings__notice" role="status"><%= money_notice %></p><% end %>
   <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
   <%# #59 VIEW-01: saved views narrow the grid to a set of categories. Presentation only. [engineering] The control placement is this app's own. %>
   <section class="budget-views" data-controller="dialog" aria-label="Views"<%= raw ' data-dialog-open-on-load="dlg-manage-views"' if params[:manage_views] == "1" %>>
@@ -221,7 +221,7 @@
 <% end %>
 
 <section class="shell-card">
-  <% if notice && !@grid %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if notice && !@grid %><p class="plan-settings__notice" role="status"><%= money_notice %></p><% end %>
   <p class="shell-eyebrow">Budget owner</p>
   <p>This budget belongs to <strong><%= Current.user.email_address %></strong>.</p>
   <p>

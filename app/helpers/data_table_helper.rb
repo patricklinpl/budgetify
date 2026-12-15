@@ -18,6 +18,19 @@ module DataTableHelper
     tag.span(text, class: "money")
   end
 
+  # A flash or error sentence given as parts, each amount as { "money" => text }:
+  # the amounts become their own money elements and everything else stays
+  # escaped text.
+  def money_message(parts)
+    safe_join(parts.map { |part| part.is_a?(Hash) ? money_span(part["money"]) : part })
+  end
+
+  # The notice flash, with its amounts marked when the controller gave parts
+  # (MoneyNotice).
+  def money_notice
+    flash[:notice_parts] ? money_message(flash[:notice_parts]) : notice
+  end
+
   # Amounts are milliunits. Display format is a placeholder until plan currency
   # settings land (#54 PLAN-03).
   def data_table_money(milliunits)
@@ -87,7 +100,7 @@ module DataTableHelper
   # value when it is finer than the display digits, so the amount a confirm
   # button commits is never only shown rounded. A money element by default, so
   # Hide Amounts masks it; pass element: false where the caller builds a plain
-  # string (flash text, an <option>).
+  # string (a message part, an <option>).
   def money_with_exact(format, milliunits, element: true)
     text = format.format_milliunits(milliunits)
     scale = 10**(3 - format.decimal_digits.to_i.clamp(0, 3))

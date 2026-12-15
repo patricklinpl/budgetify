@@ -644,4 +644,74 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
       assert_operator contrast(".filter-picker__link"), :>=, 4.5, "Select All, #{theme}"
     end
   end
+
+  # innerText of the sentence: exact wording and spacing with amounts shown,
+  # then only the amount masked once Hide Amounts is on.
+  def assert_amount_sentence(selector, shown, amount, masked = MASK)
+    sentence = find(selector, text: shown)
+    assert_equal shown, sentence.evaluate_script("this.innerText").squish
+    assert_selector "#{selector} span.money", exact_text: amount
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    hidden = shown.sub(amount, masked)
+    assert_selector selector, exact_text: hidden
+    assert_equal hidden, find(selector, text: hidden).evaluate_script("this.innerText").squish
+  end
+
+  # Sentences that state an amount (#348): zero digits and no symbol, so only
+  # the money element around the amount can mask it.
+  test "VIEW-05 masks the amount in the assigned flash" do
+    zero_digit_hidden_symbol!
+    visit_plan
+    assigned_button.click
+    find_field("Assigned for Groceries").set("77")
+    find_field("Assigned for Groceries").send_keys(:enter)
+    assert_amount_sentence "p.plan-settings__notice", "Groceries assigned 77.", "77"
+  end
+
+  test "VIEW-05 masks the amount in the covered-overspending flash" do
+    overspent = overspend_category("Plan 9", 100_000)
+    zero_digit_hidden_symbol!
+    visit cover_users_budget_category_path(@plan.public_id, overspent.public_id)
+    wait_for_shell
+    click_button "Cover 100"
+    assert_amount_sentence "p.plan-settings__notice", "Plan 9 overspending of 100 covered from Groceries.", "100"
+  end
+
+  test "VIEW-05 masks the amount in the target flash" do
+    zero_digit_hidden_symbol!
+    visit target_users_budget_category_path(@plan.public_id, @groceries.public_id)
+    wait_for_shell
+    click_button "Assign remaining"
+    assert_amount_sentence "p.plan-settings__notice", "Groceries assigned 257 (exact 256.790) more to meet its target.", "257 (exact 256.790)", "#{MASK} (#{MASK})"
+  end
+
+  test "VIEW-05 masks the amount in the auto-assign flash" do
+    zero_digit_hidden_symbol!
+    visit users_budget_auto_assign_path(@plan.public_id, kind: "underfunded")
+    wait_for_shell
+    click_button "Assign Money"
+    assert_amount_sentence "p.plan-settings__notice", "Assigned 269 across 2 categories. Undo reverses it.", "269"
+  end
+
+  test "VIEW-05 masks the amount in the category delete impact sentence" do
+    zero_digit_hidden_symbol!
+    visit edit_users_budget_category_path(@plan.public_id, @groceries.public_id)
+    wait_for_shell
+    assert_amount_sentence ".plan-settings__fresh p:first-of-type",
+      "This category has 0 transaction lines, 0 scheduled items, 1 money movement and 143 assigned in total.", "143"
+  end
+
+  test "VIEW-05 masks the amount in the Cover refusal" do
+    overspent = overspend_category("Plan 9", 100_000)
+    zero_digit_hidden_symbol!
+    visit cover_users_budget_category_path(@plan.public_id, overspent.public_id)
+    wait_for_shell
+    MonthAssignment.set!(budget: @plan, category: @groceries, month: Date.current.beginning_of_month, amount: 5_000, user: @user)
+    click_button "Cover 100"
+    assert_amount_sentence ".plan-settings__errors p",
+      "Groceries has only 5 available, less than the whole overspending. Nothing was changed.", "5"
+  end
 end

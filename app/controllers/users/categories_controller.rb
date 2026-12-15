@@ -3,6 +3,7 @@ module Users
   # expression, rename, hide or unhide, and delete with a replacement. The
   # current plan month is the only month shown; month navigation is not built.
   class CategoriesController < ApplicationController
+    include MoneyNotice
     layout "app_shell"
 
     before_action :set_budget
@@ -19,7 +20,8 @@ module Users
       saved = MonthAssignment.set!(budget: @budget, category: @category, month: Date.current.beginning_of_month, amount: parsed.milliunits, user: Current.user)
       return render_assign_error(text, "#{saved.errors.full_messages.to_sentence}.") if saved.errors.any?
 
-      redirect_to users_budget_path(@budget.public_id), notice: "#{@category.name} assigned #{@budget.currency_format.format_milliunits(parsed.milliunits)}."
+      redirect_with_money_notice users_budget_path(@budget.public_id),
+        "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(parsed.milliunits) }, "."
     end
 
     # Cover Overspending (#57 MONEY-04): full deficit coverage only. The page
@@ -36,12 +38,12 @@ module Users
         amount = CoverOverspending.cover!(budget: @budget, target: @category, source: source, month: cover_month, user: Current.user, expected_deficit: expected)
       rescue CoverOverspending::Refused => e
         load_cover
-        @cover_error = "#{e.message} Nothing was changed."
+        @cover_error = helpers.money_message(e.parts + [ " Nothing was changed." ])
         return render(:cover, status: :unprocessable_entity)
       end
       fmt = @budget.currency_format
-      redirect_to users_budget_path(@budget.public_id),
-        notice: "#{@category.name} overspending of #{fmt.format_milliunits(amount)} covered from #{source.name}."
+      redirect_with_money_notice users_budget_path(@budget.public_id),
+        "#{@category.name} overspending of ", { "money" => fmt.format_milliunits(amount) }, " covered from #{source.name}."
     end
 
     # Monthly target (#58 TARGET-01, partial): set the amount, assign the
@@ -133,7 +135,8 @@ module Users
     def target_assign
       expected = params[:expected_remaining].to_s.match?(/\A\d{1,15}\z/) ? params[:expected_remaining].to_i : nil
       amount = MonthlyTarget.assign_remaining!(budget: @budget, category: @category, month: cover_month, user: Current.user, expected_remaining: expected)
-      redirect_to users_budget_path(@budget.public_id), notice: "#{@category.name} assigned #{helpers.money_with_exact(@budget.currency_format, amount, element: false)} more to meet its target."
+      redirect_with_money_notice users_budget_path(@budget.public_id),
+        "#{@category.name} assigned ", { "money" => helpers.money_with_exact(@budget.currency_format, amount, element: false) }, " more to meet its target."
     rescue MonthlyTarget::Refused => e
       render_target_error(e.message)
     end
