@@ -138,7 +138,9 @@
   <% if @filtered_out.to_i.positive? %>
     <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= PlanGrid::FILTER_LABELS.fetch(@filter) %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
-  <% if @filter == "overfunded" %>
+  <% if @filter == "underfunded" %>
+    <p data-underfunded-scope>This view also checks one-time payments due later this month from checking, when the category has no target, carryover, activity, or other schedules. The sidebar's Underfunded total and Auto-Assign still exclude scheduled-only shortfalls.</p>
+  <% elsif @filter == "overfunded" %>
     <p data-overfunded-scope>This view checks unsnoozed monthly "Set aside another" targets due at month end, without carryover, activity, or scheduled transactions.</p>
   <% end %>
   <% if @grid.empty? && @filter == "overfunded" %>
