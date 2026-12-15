@@ -17,4 +17,4 @@ class UndoStep < ApplicationRecord
 
   def before = JSON.parse(before_json)
   def after = JSON.parse(after_json)
-  end
+end
