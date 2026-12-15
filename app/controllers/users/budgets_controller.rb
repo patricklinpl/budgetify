@@ -130,6 +130,9 @@ module Users
         @active_view = @budget.saved_views.find_by!(public_id: params[:view]) if params[:view].present?
         @plan_summary = PlanFigures.build(@budget, PlanGrid.build(@budget, show_hidden: true).first,
           view_category_ids: @active_view&.saved_view_categories&.pluck(:category_id))
+        # Count before the preset filters run so switching chips doesn't change the count.
+        # A saved view or Show Hidden keeps its former chip until its scope is verified.
+        @overspent_chip_count = PlanGrid.overspent_count(@grid) unless @active_view || @show_hidden
         @filter = PlanGrid::FILTER_LABELS.key?(params[:filter]) ? params[:filter] : "all"
         @view_hidden = 0
         @grid, @view_hidden = PlanGrid.restrict_to(@grid, @active_view.saved_view_categories.pluck(:category_id)) if @active_view
