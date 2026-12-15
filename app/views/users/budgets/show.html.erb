@@ -135,7 +135,7 @@
     <p class="plan-settings__notice" role="status" data-view-notice>Some categories are hidden by your current view. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @filtered_out.to_i.positive? %>
-    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
+    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= PlanGrid::FILTER_LABELS.fetch(@filter) %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @grid.empty? && @filter != "all" %>
     <p>No categories match this filter.</p>

@@ -17,15 +17,13 @@ class PlanGrid
     [ rows, budget.categories.not_deleted.where(internal: false, hidden: true).count ]
   end
 
-  # #59 VIEW-FILTER-01. Only the two chips whose reference vectors are known are
-  # built: Overspent is Available below zero, Money Available is Available above
-  # zero (zero and negative rows are excluded). Underfunded, Overfunded and
-  # Snoozed predicates were not pinned by the audit and stay unbuilt.
+  # #59 VIEW-FILTER-01: Overspent and Money Available use the sign of Available.
+  # #58 TARGET-02 [reference]: Snoozed shows the categories snoozed in this month.
+  # Underfunded and Overfunded remain unbuilt.
   # [engineering] Groups with no matching row are dropped, and a shown group's
   # totals are summed over the rows that are shown. Nothing is written.
-  FILTERS = {
-    "overspent" => ->(line) { line[:available].negative? },
-    "money_available" => ->(line) { line[:available].positive? }
+  FILTER_LABELS = {
+    "overspent" => "Overspent", "money_available" => "Money Available", "snoozed" => "Snoozed"
   }.freeze
 
   # #59 VIEW-01: keep only the categories a saved view holds. Same shape and the
@@ -44,16 +42,21 @@ class PlanGrid
     [ kept, hidden ]
   end
 
-  def self.filter(rows, key)
-    test = FILTERS.fetch(key)
-    hidden = 0
-    kept = rows.filter_map do |entry|
-      lines = entry[:rows].select(&test)
-      hidden += entry[:rows].size - lines.size
-      next if lines.empty?
-      entry.merge(rows: lines, assigned: lines.sum { |r| r[:assigned] },
-        activity: lines.sum { |r| r[:activity] }, available: lines.sum { |r| r[:available] })
+  def self.filter(rows, key, month:)
+    snoozed_ids = if key == "snoozed"
+      ids = rows.flat_map { |entry| entry[:rows].filter_map { |line| line[:category].id if MonthlyTarget.any?(line[:category]) } }
+      MonthCategory.where(category_id: ids, month: month.beginning_of_month, snoozed: true).pluck(:category_id).to_set
     end
-    [ kept, hidden ]
+    kept = rows.flat_map do |entry|
+      entry[:rows].filter_map do |line|
+        matches = case key
+        when "overspent" then line[:available].negative?
+        when "money_available" then line[:available].positive?
+        when "snoozed" then snoozed_ids.include?(line[:category].id)
+        end
+        line[:category].id if matches
+      end
+    end
+    restrict_to(rows, kept)
   end
 end

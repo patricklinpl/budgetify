@@ -2,8 +2,7 @@ require "application_system_test_case"
 
 # #59 grid filter chips in a real browser, normal clicks only: click a chip, assert
 # the URL and the listed rows, click All to restore. [engineering] The chips are
-# links to GET ?filter=; this app's own choice, only the Overspent and Money
-# Available vectors came from the reference. Synthetic data.
+# links to GET ?filter=; this app's own choice. Synthetic data.
 class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
   setup do
     @user = users(:one)
@@ -45,6 +44,20 @@ class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
     click_link "Overspent"
     assert_current_path(/filter=overspent/)
     assert_rows %w[Loan]
+    click_link "All"
+    assert_no_current_path(/filter=/)
+    assert_rows %w[Dining Groceries Loan]
+  end
+
+  test "Snoozed filters to the snoozed target and All restores the grid" do
+    month = Date.current.beginning_of_month
+    @groceries.update!(goal_type: "NEED", goal_target: 200_000)
+    MonthlyTarget.snooze!(@groceries, month: month, snoozed: true)
+
+    click_link "Snoozed"
+    assert_current_path(/filter=snoozed/)
+    assert_rows %w[Groceries]
+    assert_text "2 categories hidden by the Snoozed filter"
     click_link "All"
     assert_no_current_path(/filter=/)
     assert_rows %w[Dining Groceries Loan]
