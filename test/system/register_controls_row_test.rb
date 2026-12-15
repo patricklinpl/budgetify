@@ -50,9 +50,9 @@ class RegisterControlsRowTest < ApplicationSystemTestCase
   test "the search keeps its accessible name and filters rows" do
     page.driver.browser.manage.window.resize_to(1280, 900)
     visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
-    fill_in "Search payee", with: "Alpha"
+    fill_in "Search transactions", with: "Alpha"
     click_button "Search"
-    assert_field "Search payee", with: "Alpha"
+    assert_field "Search transactions", with: "Alpha"
     assert_no_selector "td[data-label='Payee']", text: "Zzz"
     assert_selector "td[data-label='Payee']", text: "Alpha Cafe"
   end

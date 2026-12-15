@@ -150,13 +150,12 @@ module Users
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "#{rows.size} #{"transaction".pluralize(rows.size)} #{verb}."
     end
 
-    # #62 REG-01 / REG-DATE-01. The search is a plain GET form, so it applies on
-    # Enter or the button, never while typing (typing alone did not filter in the
-    # reference). [engineering] Case-insensitive substring match on the payee name
-    # only: other fields, syntax and combined predicates were not tested. The
-    # opening balance row is an ordinary row here and hides when its payee does not
-    # match. Filters only change what is listed: balances, the database and the
-    # reconciled hiding are untouched, and the number of rows they hide is reported.
+    # #62 REG-01 / REG-DATE-01. The GET form applies on Enter or Search,
+    # never while typing. [reference, register/search/by_memo and by_category]
+    # Memo and category can also match posted rows. [engineering] Treat the
+    # entire query as a literal case-insensitive substring; combined predicates,
+    # amount parsing and split-child searches are outside this slice. The filter
+    # changes what's listed but not balances, data, or reconciled visibility.
     def apply_register_filters(scope)
       @search = params[:q].to_s.strip.first(200)
       @period = PERIODS.key?(params[:period]) ? params[:period] : "all"
@@ -166,11 +165,13 @@ module Users
       if @search.present?
         pattern = "%#{ActiveRecord::Base.sanitize_sql_like(@search.downcase)}%"
         payees = @budget.payees.where("lower(payees.name) LIKE ? ESCAPE '\\'", pattern).select(:id)
+        categories = @budget.categories.not_deleted.where("lower(categories.name) LIKE ? ESCAPE '\\'", pattern).select(:id)
         # #65 FLAG-01 [reference]: the search also matched a flagged row by its flag name
         # and by its color name, and a non-matching color hid it.
         flagged = Transaction::FLAG_COLORS.select { |c| c.include?(@search.downcase) || @budget.flag_label(c).downcase.include?(@search.downcase) }
         table = Transaction.arel_table
-        scope = scope.where(table[:payee_id].in(payees.arel).or(table[:flag_color].in(flagged)).or(table[:flag_name].lower.matches(pattern, "\\")))
+        matching = table[:payee_id].in(payees.arel).or(table[:flag_color].in(flagged)).or(table[:flag_name].lower.matches(pattern, "\\"))
+        scope = scope.where(matching.or(table[:memo].lower.matches(pattern, "\\")).or(table[:category_id].in(categories.arel)))
       end
       @hidden_by_filters = before - scope.count
       @filtered = @search.present? || range.present?
