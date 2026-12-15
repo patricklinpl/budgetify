@@ -10,7 +10,16 @@
 # payment categories as either side, hidden categories or groups as a source
 # (not offered, and refused if posted), and months other than the current one.
 class CoverOverspending
-  class Refused < StandardError; end
+  # A refusal that states an amount is raised as sentence parts, the amount as
+  # { "money" => text }, so the page can mark it for Hide Amounts.
+  class Refused < StandardError
+    attr_reader :parts
+
+    def initialize(message = nil)
+      @parts = Array(message)
+      super(@parts.map { |part| part.is_a?(Hash) ? part["money"] : part }.join)
+    end
+  end
 
   def self.deficit(budget, category, month)
     balance = CategorySerializer.as_json(category, month: month)[:balance].to_i
@@ -44,7 +53,10 @@ class CoverOverspending
       needed = deficit(budget, target, month)
       raise Refused, "#{target.name} is not overspent, so there is nothing to cover." if needed.zero?
       raise Refused, "The overspending changed. Review and try again." if needed != expected_deficit
-      raise Refused, "#{source.name} has only #{budget.currency_format.format_milliunits(available(budget, source, month))} available, less than the whole overspending." if available(budget, source, month) < needed
+      if available(budget, source, month) < needed
+        raise Refused, [ "#{source.name} has only ", { "money" => budget.currency_format.format_milliunits(available(budget, source, month)) },
+          " available, less than the whole overspending." ]
+      end
 
       from = source.month_category_for(month)
       to = target.month_category_for(month)

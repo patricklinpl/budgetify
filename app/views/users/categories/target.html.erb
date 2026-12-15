@@ -50,7 +50,7 @@
         <% if funded >= @category.goal_target.to_i %>You've met your target!<% else %>
           <%= funded.positive? ? "#{[ funded * 100 / @category.goal_target.to_i, 0 ].max}% funded. " : "0% funded. " %>Assign <%= money_with_exact(fmt, @remaining) %><%= funded.positive? ? " more" : "" %> to meet your target.<% end %></p>
     <% else %>
-    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month.<% if debt %> <%= MonthlyTarget.due_phrase(@category, month: @month)[:panel] %>.<% end %> <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %><% if debt %>. <%= @remaining.positive? ? "Assign #{money_with_exact(fmt, @remaining)} more to meet your target." : "You've met your target!" %><% else %>,
+    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every month.<% if debt %> <%= MonthlyTarget.due_phrase(@category, month: @month)[:panel] %>.<% end %> <%= @month.strftime("%B %Y") %>: assigned <%= money_with_exact(fmt, @assigned) %><% if debt %>. <%= @remaining.positive? ? safe_join(["Assign ", money_with_exact(fmt, @remaining), " more to meet your target."]) : "You've met your target!" %><% else %>,
       <% if @remaining.positive? %>remaining <%= money_with_exact(fmt, @remaining) %>.<% else %>nothing remaining.<% end %><% end %></p>
     <% end %>
     <%# #58 TARGET-02 [reference, captured 2026-12-14]: the observed "Snooze
@@ -67,7 +67,7 @@
     <% if @remaining.positive? %>
       <%= form_with url: target_assign_users_budget_category_path(@budget.public_id, @category.public_id), method: :post, class: "plan-settings__form" do %>
         <input type="hidden" name="expected_remaining" value="<%= @remaining %>">
-        <button type="submit" class="btn btn--primary">Assign remaining <%= money_with_exact(fmt, @remaining) %></button>
+        <button type="submit" class="btn btn--primary"><span>Assign remaining <%= money_with_exact(fmt, @remaining) %></span></button>
       <% end %>
     <% end %>
   <% else %>

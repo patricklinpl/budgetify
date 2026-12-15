@@ -4,6 +4,7 @@ module Users
   # POST applies exactly the previewed lines as one Undo step, or changes nothing
   # and says why. Scoped to the current user's plan.
   class AutoAssignsController < ApplicationController
+    include MoneyNotice
     layout "app_shell"
 
     before_action :set_budget
@@ -20,12 +21,13 @@ module Users
       announce_undo_notice
       keep_undo_history_for(users_budget_path(@budget.public_id))
       fmt = @budget.currency_format
-      notice = if kind == "underfunded"
-        "Assigned #{fmt.format_milliunits(plan.lines.sum(&:delta))} across #{plan.lines.size} categories. Undo reverses it."
+      path = users_budget_path(@budget.public_id)
+      if kind == "underfunded"
+        redirect_with_money_notice path, "Assigned ", { "money" => fmt.format_milliunits(plan.lines.sum(&:delta)) },
+          " across #{plan.lines.size} categories. Undo reverses it."
       else
-        "Updated the assigned amount for #{plan.lines.size} categories. Undo reverses it."
+        redirect_to path, notice: "Updated the assigned amount for #{plan.lines.size} categories. Undo reverses it."
       end
-      redirect_to users_budget_path(@budget.public_id), notice: notice
     rescue AutoAssign::Refused => e
       redirect_to users_budget_path(@budget.public_id), alert: e.message
     end

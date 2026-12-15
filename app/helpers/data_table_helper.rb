@@ -6,6 +6,31 @@ module DataTableHelper
     zero: "Zero"
   }.freeze
 
+  # What Hide Amounts shows in place of an amount; matches MASK in
+  # amount_privacy_controller.js. Used for the server-rendered masked variants
+  # (data-private-text, data-private-aria-label) of text that mixes amounts with
+  # names or dates.
+  HIDDEN_AMOUNT = "•••••".freeze
+
+  # An amount that is a whole element, so Hide Amounts masks it in any currency
+  # format. Wrap only the amount, never text around it.
+  def money_span(text)
+    tag.span(text, class: "money")
+  end
+
+  # A flash or error sentence given as parts, each amount as { "money" => text }:
+  # the amounts become their own money elements and everything else stays
+  # escaped text.
+  def money_message(parts)
+    safe_join(parts.map { |part| part.is_a?(Hash) ? money_span(part["money"]) : part })
+  end
+
+  # The notice flash, with its amounts marked when the controller gave parts
+  # (MoneyNotice).
+  def money_notice
+    flash[:notice_parts] ? money_message(flash[:notice_parts]) : notice
+  end
+
   # Amounts are milliunits. Display format is a placeholder until plan currency
   # settings land (#54 PLAN-03).
   def data_table_money(milliunits)
@@ -60,28 +85,35 @@ module DataTableHelper
 
   # Budget grid amount in the plan's currency format. When the stored value is
   # finer than the display digits (possible through the API), the exact value is
-  # printed next to it so rounding never hides money.
+  # printed next to it so rounding never hides money. The amount and the exact
+  # value are separate money elements (#59 VIEW-05), so Hide Amounts masks them
+  # in any currency format without changing the layout around them.
   def grid_money(format, milliunits)
     text = format.format_milliunits(milliunits)
     scale = 10**(3 - format.decimal_digits.to_i.clamp(0, 3))
-    return text if (milliunits % scale).zero?
+    return money_span(text) if (milliunits % scale).zero?
 
     sign = milliunits.negative? ? "-" : ""
     whole, fraction = milliunits.abs.divmod(1000)
     exact = "#{sign}#{whole}.#{fraction.to_s.rjust(3, '0')}"
-    safe_join([ text, tag.span("exact #{exact}", class: "budget-grid__exact") ], " ")
+    safe_join([ money_span(text), tag.span("exact #{exact}", class: "budget-grid__exact") ], " ")
   end
 
-  # Plain-text amount for confirmations: the plan-format text, plus the exact
+  # Amount for confirmations and prose: the plan-format text, plus the exact
   # value when it is finer than the display digits, so the amount a confirm
-  # button commits is never only shown rounded.
-  def money_with_exact(format, milliunits)
+  # button commits is never only shown rounded. A money element by default, so
+  # Hide Amounts masks it; pass element: false where the caller builds a plain
+  # string (a message part, an <option>).
+  def money_with_exact(format, milliunits, element: true)
     text = format.format_milliunits(milliunits)
     scale = 10**(3 - format.decimal_digits.to_i.clamp(0, 3))
-    return text if (milliunits % scale).zero?
-
-    sign = milliunits.negative? ? "-" : ""
-    whole, fraction = milliunits.abs.divmod(1000)
-    "#{text} (exact #{sign}#{whole}.#{fraction.to_s.rjust(3, '0')})"
+    plain = if (milliunits % scale).zero?
+      text
+    else
+      sign = milliunits.negative? ? "-" : ""
+      whole, fraction = milliunits.abs.divmod(1000)
+      "#{text} (exact #{sign}#{whole}.#{fraction.to_s.rjust(3, '0')})"
+    end
+    element ? money_span(plain) : plain
   end
 end

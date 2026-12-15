@@ -15,13 +15,18 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icon.png">
 
-    <%# DISPLAY-BARS-01: apply a remembered Progress Bars Off before first paint, so a reload does not flash the bars. [engineering] %>
-    <script>try { var tb = window.localStorage.getItem("budgetify.tableBars"); if (tb) document.documentElement.setAttribute("data-table-bars", tb); } catch (e) {}</script>
+    <%= render "layouts/display_preferences_head" %>
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>
 
-  <body class="app-shell-body">
+  <%# #59 VIEW-04/05: Display Options and Hide Amounts live on every shell page; the plan menu opens them. %>
+  <% money_format = @budget&.currency_format || CurrencyFormat.default %>
+  <body class="app-shell-body" data-controller="dialog display-options amount-privacy"
+        data-amount-privacy-symbol-value="<%= money_format.currency_symbol %>"
+        data-amount-privacy-decimal-value="<%= money_format.decimal_separator %>"
+        data-amount-privacy-group-value="<%= money_format.group_separator %>"
+        data-amount-privacy-digits-value="<%= money_format.decimal_digits %>">
     <%# Authenticated shell (#68). Regions: sidebar, main (header + content), optional inspector. %>
     <div class="app-shell" data-controller="app-shell" data-app-shell-collapsed-class="app-shell--collapsed">
       <%= render "layouts/app_shell/sidebar" %>
@@ -77,5 +82,6 @@
         <aside class="app-shell-inspector" aria-label="Inspector"><%= yield :shell_inspector %></aside>
       <% end %>
     </div>
+    <%= render "layouts/app_shell/display_dialogs" %>
   </body>
 </html>

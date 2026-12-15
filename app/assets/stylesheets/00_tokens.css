@@ -42,6 +42,13 @@
   --color-pill-zero-bg: #ebebe4;
   --color-pill-underfunded-bg: #fbe48e;
   --color-pill-underfunded-text: #362c05;
+  /* #59 VIEW-04 Balance Style "Differentiate Without Color": a contrasting
+     outline and stronger fills on the balance pills [reference CSSOM, #59 capture]. */
+  --color-pill-alt-border: #000;
+  --color-pill-alt-negative-bg: #912333;
+  --color-pill-alt-negative-text: #fff;
+  --color-pill-alt-underfunded-bg: #fbe48e;
+  --color-pill-alt-underfunded-text: #362c05;
 
   /* Text */
   --color-text-primary: #292b3d;
@@ -96,6 +103,11 @@
   --color-pill-zero-bg: #2a2d63;
   --color-pill-underfunded-bg: #fbe48e;
   --color-pill-underfunded-text: #362c05;
+  --color-pill-alt-border: #fff;
+  --color-pill-alt-negative-bg: #bf2e3b;
+  --color-pill-alt-negative-text: #fff;
+  --color-pill-alt-underfunded-bg: #f6c91d;
+  --color-pill-alt-underfunded-text: #362c05;
 
   --color-text-primary: #f1f1f6;
   --color-text-secondary: #d6d7e2;
@@ -152,6 +164,16 @@
   --glyph-status-positive: "\2713";
   --glyph-status-warning: "!";
   --glyph-status-negative: "\2715";
+
+  /* #59 VIEW-04 Display Options previews: each theme card shows that theme,
+     whatever theme is active, so these do not change with data-theme. */
+  --preview-light-page: #fff;
+  --preview-light-rail: #22235f;
+  --preview-light-row: #ebebe4;
+  --preview-dark-page: #181a33;
+  --preview-dark-rail: #14162b;
+  --preview-dark-row: #35386b;
+  --preview-rail-item: #545bfe;
 
   /* Spacing scale (4px base) */
   --space-0: 0;

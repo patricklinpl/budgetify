@@ -126,7 +126,12 @@ module LoanSimulatorHelper
     return nil unless LoanPayoff.warning_threshold?(principal: principal, rate_percent: account.interest_rate, payment: category.goal_target.to_i)
 
     figure = LoanPayoff.warning_figure(principal, account.interest_rate)
-    "We estimate the interest charges for this loan will be greater than your monthly target. "       "Increase your target to at least #{money_with_exact(fmt, figure)}, "       "or to the account minimum of #{money_with_exact(fmt, account.minimum_payment)}"
+    safe_join([
+      "We estimate the interest charges for this loan will be greater than your monthly target. Increase your target to at least ",
+      money_with_exact(fmt, figure),
+      ", or to the account minimum of ",
+      money_with_exact(fmt, account.minimum_payment)
+    ])
   end
 
   # #66 LOAN-08: "Payoff Date" on the loan page. See LoanPayoff.header_month

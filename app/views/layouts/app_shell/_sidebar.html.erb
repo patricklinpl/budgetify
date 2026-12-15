@@ -37,6 +37,10 @@
           <li role="separator" class="menu__separator"></li>
           <li role="none"><%= link_to "View All Plans", users_budgets_path, class: "menu__item", role: "menuitem" %></li>
           <li role="none"><%= link_to "Create New Plan", users_budgets_path(new: 1, anchor: "new-plan"), class: "menu__item", role: "menuitem" %></li>
+          <%# #59 VIEW-04 Display Options and VIEW-05 Hide Amounts [reference: both are plan-menu choices; their position in the menu was not captured, so they close it as their own group, engineering]. Hide Amounts asks first (layouts/app_shell/_display_dialogs); once amounts are hidden the same item reads Unhide Amounts and acts at once. %>
+          <li role="separator" class="menu__separator"></li>
+          <li role="none"><button type="button" class="menu__item" role="menuitem" data-dialog-id="display-options-dialog" data-action="display-options#open dialog#open menu#choose">Display Options</button></li>
+          <li role="none"><button type="button" class="menu__item" role="menuitem" data-dialog-id="hide-amounts-dialog" data-amount-privacy-target="toggle" data-action="amount-privacy#toggle menu#choose">Hide Amounts</button></li>
         </ul>
       </div>
     </div>

@@ -51,9 +51,9 @@
   <% end %>
 
   <dl class="reflect-summary" aria-label="Summary">
-    <div><dt>Total spending</dt><dd id="reflect-total"><%= money.call(report.spending_total) %></dd></div>
-    <div><dt>Monthly average</dt><dd id="reflect-monthly"><%= avg.call(report.monthly_average) %></dd></div>
-    <div><dt>Daily average</dt><dd id="reflect-daily"><%= avg.call(report.daily_average) %></dd></div>
+    <div><dt>Total spending</dt><dd id="reflect-total"><%= money_span(money.call(report.spending_total)) %></dd></div>
+    <div><dt>Monthly average</dt><dd id="reflect-monthly"><%= money_span(avg.call(report.monthly_average)) %></dd></div>
+    <div><dt>Daily average</dt><dd id="reflect-daily"><%= money_span(avg.call(report.daily_average)) %></dd></div>
   </dl>
   <p>Range: <%= @start_month.strftime("%B %Y") %><%= " to #{@end_month.strftime('%B %Y')}" if @end_month != @start_month %>. Average over <%= report.months %> <%= report.months == 1 ? "month" : "months" %> and <%= report.days %> days.</p>
 
@@ -73,21 +73,25 @@
        end.join(", ") %>
     <div class="reflect-chart">
       <% if chart_slices.any? %>
+        <% chart_label = lambda do |amount|
+             "Spending breakdown chart: #{chart_slices.map { |s| "#{s[:name]} #{amount.call(s[:amount])}" }.join(', ')}. #{chart_total_label} #{amount.call(@chart_total)}#{". Net total after refunds #{amount.call(total_amount)}" if refunds_omitted}."
+           end %>
         <div class="reflect-donut" id="reflect-chart" role="img" style="background: conic-gradient(<%= stops %>);"
-             aria-label="Spending breakdown chart: <%= chart_slices.map { |s| "#{s[:name]} #{money.call(s[:amount])}" }.join(', ') %>. <%= chart_total_label %> <%= money.call(@chart_total) %><%= ". Net total after refunds #{money.call(total_amount)}" if refunds_omitted %>.">
-          <div class="reflect-donut__hole"><span><%= chart_total_label %><strong><%= money.call(@chart_total) %></strong></span></div>
+             aria-label="<%= chart_label.call(money) %>"
+             data-private-aria-label="<%= chart_label.call(->(_) { DataTableHelper::HIDDEN_AMOUNT }) %>">
+          <div class="reflect-donut__hole"><span><%= chart_total_label %><strong><%= money_span(money.call(@chart_total)) %></strong></span></div>
         </div>
       <% else %>
         <p role="status">No category has net spending in this range, so there is no chart.</p>
       <% end %>
       <ul class="reflect-legend" aria-label="Chart legend">
         <% chart_slices.each_with_index do |slice, i| %>
-          <li><span class="reflect-swatch reflect-swatch--<%= i % colors.size %>" aria-hidden="true"></span><%= slice[:name] %>: <%= money.call(slice[:amount]) %> (<%= slice[:percent] %>%)</li>
+          <li><span class="reflect-swatch reflect-swatch--<%= i % colors.size %>" aria-hidden="true"></span><%= slice[:name] %>: <%= money_span(money.call(slice[:amount])) %> (<%= slice[:percent] %>%)</li>
         <% end %>
       </ul>
     </div>
     <% if refunds_omitted %>
-      <p id="reflect-refund-note">Net refunds are listed in the table with no share and are not drawn in the chart. The chart and its percentages cover categories with net spending only (<%= money.call(@chart_total) %>). Total spending above is net of refunds (<%= money.call(total_amount) %>).</p>
+      <p id="reflect-refund-note">Net refunds are listed in the table with no share and are not drawn in the chart. The chart and its percentages cover categories with net spending only (<%= money_span(money.call(@chart_total)) %>). Total spending above is net of refunds (<%= money_span(money.call(total_amount)) %>).</p>
     <% end %>
     <div class="data-table-wrap">
       <table class="data-table" aria-label="Spending by <%= @by == 'groups' ? 'group' : 'category' %>">
@@ -100,7 +104,7 @@
               <td data-label="Name"><%= link_to slice[:name], users_budget_reflect_path(@budget.public_id, request.query_parameters.merge("drill" => slice[:key])) %></td>
               <td class="data-table__money" data-label="Amount"><%= money.call(slice[:amount]) %></td>
               <td class="data-table__money" data-label="Share"><%= slice[:percent] ? "#{slice[:percent]}%" : "Refund" %></td>
-              <td class="data-table__money" data-label="Transactions"><%= slice[:count] %></td>
+              <td class="data-table__money" data-label="Transactions" data-amount-privacy-ignore><%= slice[:count] %></td>
             </tr>
           <% end %>
         </tbody>
