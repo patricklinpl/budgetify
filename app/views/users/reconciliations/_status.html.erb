@@ -1,0 +1,10 @@
+<%# Reconciliation headline under the account title (#63 REC-06): a lock and
+    "Not Yet Reconciled" or "Reconciled ... ago". Expects local `account`. %>
+<p class="reconcile-status" id="reconcile-status">
+  <svg class="reconcile-status__lock" aria-hidden="true" viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7h1Zm2 0h4V5a2 2 0 1 0-4 0v2Z"/></svg>
+  <% if account.last_reconciled_at %>
+    <time datetime="<%= account.last_reconciled_at.utc.iso8601 %>" title="<%= l(account.last_reconciled_at.in_time_zone, format: :long) %>" data-controller="relative-time" data-relative-time-prefix-value="Reconciled "><%= reconciled_status_text(account) %></time>
+  <% else %>
+    <span>Not Yet Reconciled</span>
+  <% end %>
+</p>

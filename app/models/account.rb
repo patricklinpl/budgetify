@@ -246,6 +246,15 @@ class Account < ApplicationRecord
 
   Reconciliation = Struct.new(:marked, :adjustment, :difference)
 
+  # A reconcile form carries the account's last_reconciled_at as it was when
+  # the page was drawn (#63 REC-06, [engineering]). A post whose stamp no longer
+  # matches arrives after another reconciliation finished (a double click, a
+  # retried request or a second tab), so it writes nothing.
+  class AlreadyReconciled < StandardError; end
+
+  # The stamp a reconcile form carries: microseconds, UTC, "" when never reconciled.
+  def reconciled_stamp = last_reconciled_at&.utc&.iso8601(6).to_s
+
   # Reconcile (#63 REC-01 to REC-03). Every cleared row becomes reconciled;
   # uncleared rows stay as they are and balances do not change by this step.
   # With an entered statement balance that differs from the cleared balance, one
@@ -256,7 +265,13 @@ class Account < ApplicationRecord
   # balance is, or would become, positive is untested in the reference (the public
   # help says positive cards move Ready to Assign) and is refused with no write. A split counts once, through its parent. Nothing is
   # written unless the whole step succeeds.
-  def reconcile!(entered: nil, history: nil)
+  #
+  # Every finished reconciliation stamps last_reconciled_at, the "Reconciled
+  # ... ago" headline and the API field (#63 REC-06). [reference, 2026-11-23] a
+  # second reconcile at an unchanged balance marks nothing and adds no
+  # adjustment, yet moves the headline and is its own Undo step; Undo puts the
+  # earlier stamp back. So every reconciliation records a step, even an empty one.
+  def reconcile!(entered: nil, history: nil, expected_stamp: nil)
     raise Blocked, "This account is closed. Reopen it before reconciling." if closed?
 
     # SQLite takes the write lock when this transaction opens, so nothing else
@@ -269,6 +284,7 @@ class Account < ApplicationRecord
     transaction do
       current = self.class.find(id)
       raise Blocked, "This account is closed. Reopen it before reconciling." if current.closed?
+      raise AlreadyReconciled if !expected_stamp.nil? && expected_stamp != current.reconciled_stamp
 
       difference = entered.nil? ? 0 : entered - current.cleared_balance
       if current.credit? && !difference.zero? &&
@@ -278,7 +294,7 @@ class Account < ApplicationRecord
       rows = budget.transactions.not_deleted.where(account_id: id, cleared: "cleared").to_a
       # Image of the rows before they flip, for the one Undo step recorded below.
       row_ids = UndoSnapshot::Ids.new(rows.map(&:id).sort, [])
-      before = UndoSnapshot.take(budget, row_ids) if history
+      before = UndoSnapshot.take(budget, row_ids).merge(UndoSnapshot.reconciled_image(current)) if history
       rows.each { |row| row.update!(cleared: "reconciled") }
 
       adjustment = nil
@@ -290,20 +306,22 @@ class Account < ApplicationRecord
           category: (budget.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME) if current.reconciliation_moves_ready_to_assign?))
         adjustment.apply_amounts!(+1)
       end
-      record_reconciliation_step!(history, before, row_ids, adjustment) if history && (rows.any? || adjustment)
+      current.reload.update!(last_reconciled_at: Time.current)
+      record_reconciliation_step!(history, before, row_ids, adjustment, current) if history
       reload
       Reconciliation.new(rows.size, adjustment, difference)
     end
   end
 
   # [reference] REC-05: Undo steps back out of a reconciliation. One step covers
-  # every row it marked and the adjustment it created, so one Undo restores the
-  # rows to cleared and removes the adjustment. [engineering] A step over the
-  # size cap is not recorded and the whole history is cleared with a notice
-  # (UndoHistory#record!), never cut short.
-  def record_reconciliation_step!(history, before, row_ids, adjustment)
+  # every row it marked, the adjustment it created and the reconciled stamp, so
+  # one Undo restores the rows to cleared, removes the adjustment and puts the
+  # earlier stamp back. [engineering] A step over the size cap is not recorded
+  # and the whole history is cleared with a notice (UndoHistory#record!), never
+  # cut short.
+  def record_reconciliation_step!(history, before, row_ids, adjustment, current)
     ids = row_ids | UndoSnapshot::Ids.new([ adjustment&.id ].compact, [])
-    after = UndoSnapshot.take(budget, ids)
+    after = UndoSnapshot.take(budget, ids).merge(UndoSnapshot.reconciled_image(current))
     history.record!(kind: "reconcile", before: UndoSnapshot.blank_new_rows(before, after), after: after)
   end
   private :record_reconciliation_step!

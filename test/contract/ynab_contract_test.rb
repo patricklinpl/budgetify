@@ -613,6 +613,23 @@ class YnabContractTest < ActionDispatch::IntegrationTest
     assert_json_conforms_to_schema response.parsed_body, "AccountResponse"
   end
 
+  test "a reconciled account (#63 REC-06) conforms to AccountResponse with a date-time last_reconciled_at" do
+    user = User.create!(email_address: "contract-reconciled@example.com", password: "password123")
+    token = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test").generate_api_token!
+    plan = PlanLifecycle.create_plan(user, name: "Everyday")
+    account = plan.accounts.create!(name: "Checking", type: "checking")
+    account.reconcile!
+
+    get "/v1/plans/#{plan.public_id}/accounts/#{account.public_id}", headers: { "Authorization" => "Bearer #{token}" }
+
+    assert_response :ok
+    assert_json_conforms_to_schema response.parsed_body, "AccountResponse"
+    property = resolve_schema(spec.dig("components", "schemas", "Account")).dig("properties", "last_reconciled_at")
+    assert_equal "date-time", property["format"]
+    stamp = response.parsed_body.dig("data", "account", "last_reconciled_at")
+    assert_equal account.reload.last_reconciled_at.to_i, Time.iso8601(stamp).to_i
+  end
+
   test "POST /v1/plans/:plan_id/accounts conforms to the spec's AccountResponse schema" do
     user = User.create!(email_address: "contract-account-create@example.com", password: "password123")
     token = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test").generate_api_token!

@@ -56,6 +56,13 @@ module UndoSnapshot
     { "month" => month.iso8601, "cat" => { category.id.to_s => figures.slice(*RESET_FIELDS) } }
   end
 
+  # The account's reconciled stamp (#63 REC-06): a reconcile step guards it and
+  # Undo or Redo writes it back, so Undo of a re-reconciliation shows the
+  # earlier "Reconciled ... ago" again.
+  def reconciled_image(account)
+    { "acct" => { account.id.to_s => { "last_reconciled_at" => account.reconciled_stamp.presence } } }
+  end
+
   def target_image(category)
     category.reload
     { "cat" => { category.id.to_s => category.attributes.slice(*TARGET_FIELDS).as_json.merge("deleted" => category.deleted) } }

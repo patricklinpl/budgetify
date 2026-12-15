@@ -23,8 +23,9 @@ class ReconciliationSystemTest < ApplicationSystemTestCase
   def balances = @account.reload.then { |a| [ a.cleared_balance, a.uncleared_balance, a.balance ] }
 
   test "invalid balance keeps the text, cancel writes nothing, and the adjustment finishes" do
-    visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
-    settled_click_link "Reconcile"
+    # The register's Reconcile now opens the prompt dialog
+    # (reconcile_prompt_system_test.rb); the full page stays for this path.
+    visit users_budget_account_reconciliation_path(@plan.public_id, @account.public_id)
     assert_text "Is your account balance $950.00?"
     assert_selector "[data-controller~=field][data-field-ready=true]"
 
