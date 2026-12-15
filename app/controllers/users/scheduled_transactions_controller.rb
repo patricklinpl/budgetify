@@ -30,7 +30,7 @@ module Users
     before_action :set_budget
     before_action :set_account
     before_action :refuse_closed_account, only: %i[new create]
-    before_action :set_scheduled, only: %i[edit update destroy enter_now]
+    before_action :set_scheduled, only: %i[edit update destroy]
 
     def new
       @form = blank_form
@@ -111,8 +111,13 @@ module Users
 
     # SCHED-01/BOUNDARY-01/02 enter half: posts one uncleared transaction
     # dated today and advances the schedule, in one commit with its Undo step
-    # (ScheduledEntry). What the audit did not ground is refused, not guessed.
+    # (ScheduledEntry). A "never" schedule posts once and leaves the list; a
+    # transfer schedule posts the pair. What the audit did not ground is
+    # refused, not guessed. The lookup includes deleted rows of this plan and
+    # account so a replayed Enter Now on an entered "never" schedule gets the
+    # engine's "already entered" alert instead of a 404 [engineering].
     def enter_now
+      @scheduled = @budget.scheduled_transactions.find_by!(public_id: params[:public_id], account_id: @account.id)
       ScheduledEntry.new(@budget, history: undo_history).enter_now!(@scheduled, expected: params[:expected_date])
       announce_undo_notice
       redirect_to register_path, notice: "Entered the scheduled transaction."

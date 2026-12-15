@@ -8,13 +8,23 @@
 # the retained schedule to its next date. Both changes, and the Undo step that
 # reverses them together, commit or roll back as one.
 #
+# Two more shapes the audit executed (2026-11-23, [reference T]):
+# - A "never" schedule posts its one occurrence and leaves the schedule list
+#   (soft-deleted, no retained row); Undo restores it.
+# - A transfer schedule posts the transfer and its counterpart in the other
+#   account (Cash outflow 10, Savings inflow 10) and advances; Undo removes
+#   the pair and restores the schedule.
+#
 # Not grounded by the audit, so refused rather than guessed ([engineering]
-# refusals, not reference behavior): "never"
-# schedules, split schedules, a transfer schedule's pair, a schedule that is
-# due today or past due (the T vectors are future-dated only), and automatic
-# entry (SCHED-04, [P/U]).
+# refusals, not reference behavior): split schedules, a transfer whose other
+# account was deleted, a schedule that is due today or past due (the T
+# vectors are future-dated only), and automatic entry (SCHED-04, [P/U]).
 class ScheduledEntry
   class Unsupported < StandardError; end
+
+  # A deleted schedule, including a "never" schedule whose one occurrence
+  # was already entered (a replayed Enter Now lands here).
+  ALREADY_GONE = "That scheduled transaction was already entered or deleted. Nothing was changed.".freeze
 
   def initialize(plan, history: nil)
     @plan = plan
@@ -37,7 +47,7 @@ class ScheduledEntry
       before_sched = sched_image(scheduled)
       writer = TransactionWriter.new(@plan)
       transaction = writer.persist_new!(writer.build(attributes(scheduled, on)))
-      scheduled.update!(date_next: scheduled.next_date_after_entry)
+      retire_or_advance!(scheduled)
       record!(transaction, scheduled, before_sched)
       transaction
     end
@@ -67,11 +77,21 @@ class ScheduledEntry
 
   private
     def check_supported!(scheduled, on)
-      raise Unsupported, "That scheduled transaction is not in this plan." unless scheduled.budget_id == @plan.id && !scheduled.deleted
-      raise Unsupported, "A schedule that never repeats cannot be entered yet." if scheduled.frequency == "never"
+      raise Unsupported, "That scheduled transaction is not in this plan." unless scheduled.budget_id == @plan.id
+      raise Unsupported, ALREADY_GONE if scheduled.deleted
       raise Unsupported, "Split scheduled transactions cannot be entered yet." if scheduled.scheduled_sub_transactions.not_deleted.exists?
-      raise Unsupported, "Transfer schedules cannot be entered yet." if scheduled.transfer_account_id
+      raise Unsupported, "The transfer account of that schedule was deleted, so it cannot be entered." if scheduled.transfer_account&.deleted
       raise Unsupported, "Only schedules dated after today can be entered yet." unless scheduled.date_next > on
+    end
+
+    # A repeating schedule moves to its next date. A "never" schedule has
+    # none: its one occurrence is now posted, so it leaves the list
+    # [reference T, 2026-11-23: a future Never record disappeared from
+    # Scheduled Transactions when entered; Undo restored it]. Soft-deleting
+    # keeps the row for Undo, which restores every guarded field.
+    def retire_or_advance!(scheduled)
+      following = scheduled.next_date_after_entry
+      following ? scheduled.update!(date_next: following) : scheduled.update!(deleted: true)
     end
 
     def check_expected!(scheduled, expected)
@@ -85,7 +105,10 @@ class ScheduledEntry
       {
         "account_id" => scheduled.account.public_id, "date" => on.iso8601, "amount" => scheduled.amount,
         "memo" => scheduled.memo, "cleared" => (scheduled.account.type == "cash" ? "cleared" : "uncleared"), "payee_id" => scheduled.payee&.public_id,
-        "category_id" => scheduled.category&.public_id, "flag_color" => scheduled.flag_color
+        "category_id" => scheduled.category&.public_id, "flag_color" => scheduled.flag_color,
+        # A transfer posts through the writer's transfer path, which creates
+        # and links the counterpart in the other account (sync_transfer!).
+        "transfer_account_id" => scheduled.transfer_account&.public_id
       }.compact
     end
 
