@@ -873,6 +873,8 @@ a.shell-chip { text-decoration: none; }
   .payee-list__row .payee-list__form { grid-column: 2 / -1; }
   .payee-list__count { grid-column: 2; justify-self: start; }
 }
+.payee-list__suggestions { grid-column: 2 / -1; }
+.payee-list__suggestions summary { cursor: pointer; font-size: var(--font-size-sm, 0.875rem); }
 .payee-list__action { margin: 0; }
 .payee-list__heading { margin: var(--space-4, 1rem) 0 var(--space-2, 0.5rem); font-size: var(--font-size-lg, 1.125rem); }
 .payee-hidden > summary { cursor: pointer; list-style-position: inside; }

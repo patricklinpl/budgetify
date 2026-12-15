@@ -5,7 +5,7 @@
 <% input_id = "payee_name_#{payee.public_id}" %>
 <% count = @counts.fetch(payee.id, 0) %>
 <% checked = @combine_error && @combine_error[:ids].include?(payee.public_id) %>
-<li class="payee-list__row">
+<li class="payee-list__row" id="payee-<%= payee.public_id %>">
   <input type="checkbox" class="payee-list__select" name="payee_ids[]" value="<%= payee.public_id %>" form="payee-combine-form" aria-label="Select <%= payee.name %>" data-name="<%= payee.name %>" data-payee-selection-target="box" data-action="payee-selection#change"<%= " checked" if checked %>>
   <%= form_with url: users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, scope: :payee, class: "payee-list__form" do %>
     <div class="field<%= ' field--invalid' if err %>">
@@ -21,4 +21,13 @@
   <% else %>
     <%= button_to "Hide", hide_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, class: "btn btn--secondary", form_class: "payee-list__action", aria: { label: "Hide #{payee.name}" } %>
   <% end %>
+  <details class="payee-list__suggestions">
+    <summary>Category suggestions for manual transactions: <%= payee.manual_category_suggestions? ? "On" : "Off" %></summary>
+    <p class="field__hint">This setting affects new manual transactions only. You can always choose a category yourself.</p>
+    <% if payee.manual_category_suggestions? %>
+      <%= button_to "Do not auto-categorize", manual_category_suggestions_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, params: { mode: "off" }, class: "btn btn--secondary", aria: { label: "Do not auto-categorize manual transactions for #{payee.name}" } %>
+    <% else %>
+      <%= button_to "Turn on category suggestions", manual_category_suggestions_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, params: { mode: "on" }, class: "btn btn--secondary", aria: { label: "Turn on category suggestions for manual transactions for #{payee.name}" } %>
+    <% end %>
+  </details>
 </li>

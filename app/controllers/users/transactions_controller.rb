@@ -427,7 +427,7 @@ module Users
         category = category_options.find { |option| option.public_id == @form[:category_id] && !option.hidden? }
         return false unless category
 
-        payee_id = ordinary_payees.where("LOWER(name) = ?", name).pick(:id)
+        payee_id = payees_with_category_suggestions.where("LOWER(name) = ?", name).pick(:id)
         return false unless payee_id
 
         history = payee_category_history.where(payee_id: payee_id).order(date: :desc, created_at: :desc, id: :desc)
@@ -599,8 +599,8 @@ module Users
       end
       helper_method :transfer_category_label
 
-      def ordinary_payees
-        @budget.payees.not_deleted.where(transfer_account_id: nil, hidden: false)
+      def payees_with_category_suggestions
+        @budget.payees.not_deleted.where(transfer_account_id: nil, hidden: false, manual_category_suggestions: true)
       end
 
       def payee_category_history
@@ -638,7 +638,7 @@ module Users
           plan_last = last_category_by_payee(base)
           account_last = last_category_by_payee(base.where(account_id: @account.id))
           options_by_id = category_options.index_by(&:id)
-          ordinary_payees.filter_map do |payee|
+          payees_with_category_suggestions.filter_map do |payee|
             plan_category_id = plan_last[payee.id]
             next unless plan_category_id
             account_category_id = account_last[payee.id]

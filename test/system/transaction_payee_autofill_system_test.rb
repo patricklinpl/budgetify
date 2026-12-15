@@ -153,6 +153,83 @@ class TransactionPayeeAutofillSystemTest < ApplicationSystemTestCase
     end
   end
 
+  test "manual suggestions can be disabled per payee, persist on reload, and can be restored" do
+    cafe = @plan.payees.find_by!(name: "Cafe")
+    before = [ @plan.transactions.count, @checking.reload.balance ]
+    visit users_budget_payees_path(@plan.public_id)
+    within("#payee-#{cafe.public_id}") do
+      find("summary", text: "Category suggestions for manual transactions: On").click
+      click_button "Do not auto-categorize"
+    end
+    assert_text "Category suggestions for new manual transactions are off for Cafe."
+    visit users_budget_payees_path(@plan.public_id)
+    within("#payee-#{cafe.public_id}") { assert_text "Category suggestions for manual transactions: Off" }
+    assert_equal before, [ @plan.transactions.count, @checking.reload.balance ]
+
+    visit new_form
+    assert_selector "[data-field-ready=true]", minimum: 2
+    assert_selector "#transaction_payee_options option[value=Cafe]", visible: :all
+    fill_in "Payee", with: "Cafe"
+    find_field("Payee").send_keys(:tab)
+    assert_select "Category", selected: "No category"
+    click_link "Cancel"
+    assert_current_path users_budget_account_transactions_path(@plan.public_id, @checking.public_id)
+    assert_equal before, [ @plan.transactions.count, @checking.reload.balance ]
+
+    visit users_budget_payees_path(@plan.public_id)
+    within("#payee-#{cafe.public_id}") do
+      find("summary", text: "Category suggestions for manual transactions: Off").click
+      click_button "Turn on category suggestions"
+    end
+    assert_text "Category suggestions for new manual transactions are on for Cafe."
+    visit new_form
+    assert_selector "[data-field-ready=true]", minimum: 2
+    fill_in "Payee", with: "Cafe"
+    find_field("Payee").send_keys(:tab)
+    assert_select "Category", selected: "Groceries fixture"
+  end
+
+  test "an opted-out payee saves a blank category, but a manually picked category still saves" do
+    cafe = @plan.payees.find_by!(name: "Cafe")
+    cafe.update!(manual_category_suggestions: false)
+    [ nil, @dining ].each do |category|
+      visit new_form
+      assert_selector "[data-field-ready=true]", minimum: 2
+      fill_in "Payee", with: "Cafe"
+      find_field("Payee").send_keys(:tab)
+      assert_select "Category", selected: "No category"
+      select category.name, from: "Category" if category
+      fill_in "Outflow", with: "1"
+      assert_difference -> { @plan.transactions.count }, 1 do
+        click_button "Save", exact: true
+        assert_text "Transaction saved."
+      end
+      saved = @checking.transactions.order(:id).last
+      assert_equal cafe.id, saved.payee_id
+      assert_equal(-1_000, saved.amount)
+      category ? assert_equal(category.id, saved.category_id) : assert_nil(saved.category_id)
+    end
+  end
+
+  test "Save rechecks a suggestion when another tab has since disabled it" do
+    cafe = @plan.payees.find_by!(name: "Cafe")
+    visit new_form
+    assert_selector "[data-field-ready=true]", minimum: 2
+    fill_in "Payee", with: "Cafe"
+    find_field("Payee").send_keys(:tab)
+    assert_select "Category", selected: "Groceries fixture"
+
+    cafe.update!(manual_category_suggestions: false)
+    fill_in "Outflow", with: "1"
+    assert_difference -> { @plan.transactions.count }, 1 do
+      click_button "Save", exact: true
+      assert_text "Transaction saved."
+    end
+    saved = @checking.transactions.order(:id).last
+    assert_equal cafe.id, saved.payee_id
+    assert_nil saved.category_id
+  end
+
   private
     def reject_two_amounts
       fill_in "Outflow", with: "5"
