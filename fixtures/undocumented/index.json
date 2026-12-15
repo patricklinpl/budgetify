@@ -39,6 +39,8 @@
       "fixtures/undocumented/accounts/create_account/line_of_credit_owed.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+      "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+      "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
@@ -104,6 +106,8 @@
       "fixtures/undocumented/accounts/create_account/line_of_credit_owed.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+      "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+      "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/second_credit_card.json",
@@ -133,6 +137,8 @@
       "fixtures/undocumented/accounts/create_account/line_of_credit_owed.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+      "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+      "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/second_credit_card.json",
@@ -171,6 +177,8 @@
       "fixtures/undocumented/accounts/create_account/empty_name_and_bad_balance.json",
       "fixtures/undocumented/accounts/create_account/line_of_credit_owed.json",
       "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+      "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+      "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json",
       "fixtures/undocumented/accounts/create_account/savings_250.json",
       "fixtures/undocumented/accounts/create_account/second_credit_card.json",
       "fixtures/undocumented/accounts/create_account/tracking_asset.json"
@@ -206,10 +214,14 @@
       "fixtures/undocumented/accounts/create_account/tracking_asset.json"
     ],
     "accounts | POST /api/v1/direct_import/validate_unlinked_account | 200": [
-      "fixtures/undocumented/accounts/create_account/loan_with_balance.json"
+      "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+      "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+      "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json"
     ],
     "accounts | POST /api/v1/direct_import/categories_for_pairing | 200": [
-      "fixtures/undocumented/accounts/create_account/loan_with_balance.json"
+      "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+      "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+      "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json"
     ],
     "assignments | POST /api/v1/catalog (syncBudgetData) | 200": [
       "fixtures/undocumented/assignments/assign_amount/assign_enter.json",
@@ -290,6 +302,37 @@
       "fixtures/undocumented/assignments/undo/redo_cover_overspending.json",
       "fixtures/undocumented/assignments/undo/redo_move_money.json"
     ],
+    "attachments | POST /uploads | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json"
+    ],
+    "attachments | POST /api/transactions/{id}/images/ | 201": [
+      "fixtures/undocumented/attachments/image/add_image.json"
+    ],
+    "attachments | POST /api/v1/catalog (syncBudgetData) | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json",
+      "fixtures/undocumented/attachments/image/add_image.json",
+      "fixtures/undocumented/attachments/image/add_image.json",
+      "fixtures/undocumented/attachments/image/remove_image.json"
+    ],
+    "attachments | GET /api/transactions/{id}/images/{id} | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json",
+      "fixtures/undocumented/attachments/image/view_image.json"
+    ],
+    "attachments | POST /api/v1/catalog (getInitialUserData) | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json"
+    ],
+    "attachments | POST /api/v1/catalog (syncCatalogData) | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json"
+    ],
+    "attachments | POST /api/v1/catalog (syncFamilyData) | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json"
+    ],
+    "attachments | GET /api/v2/user | 200": [
+      "fixtures/undocumented/attachments/image/add_image.json"
+    ],
+    "attachments | DELETE /api/transactions/{id}/images/{id} | 204": [
+      "fixtures/undocumented/attachments/image/remove_image.json"
+    ],
     "categories | POST /api/v1/catalog (syncBudgetData) | 200": [
       "fixtures/undocumented/categories/add_category/create_cat_a.json",
       "fixtures/undocumented/categories/add_category/create_cat_a.json",
@@ -329,12 +372,25 @@
       "fixtures/undocumented/categories/hide_group/hide_populated.json",
       "fixtures/undocumented/categories/hide_group/hide_populated.json",
       "fixtures/undocumented/categories/hide_group/hide_populated.json",
+      "fixtures/undocumented/categories/move/category_to_other_group.json",
+      "fixtures/undocumented/categories/move/category_to_other_group.json",
+      "fixtures/undocumented/categories/move/category_to_other_group_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_to_other_group.json",
+      "fixtures/undocumented/categories/move/category_with_history_to_other_group.json",
       "fixtures/undocumented/categories/rename_category/rename.json",
       "fixtures/undocumented/categories/rename_category/rename.json",
       "fixtures/undocumented/categories/rename_category/rename.json",
       "fixtures/undocumented/categories/rename_group/rename.json",
       "fixtures/undocumented/categories/rename_group/rename.json",
       "fixtures/undocumented/categories/rename_group/rename.json",
+      "fixtures/undocumented/categories/reorder/category_restore.json",
+      "fixtures/undocumented/categories/reorder/category_within_group.json",
+      "fixtures/undocumented/categories/reorder/group_reorder.json",
+      "fixtures/undocumented/categories/undo/undo_category_move.json",
+      "fixtures/undocumented/categories/undo/undo_category_move.json",
+      "fixtures/undocumented/categories/undo/undo_category_move.json",
       "fixtures/undocumented/categories/unhide_category/unhide.json",
       "fixtures/undocumented/categories/unhide_category/unhide.json",
       "fixtures/undocumented/categories/unhide_category/unhide.json",
@@ -359,8 +415,15 @@
       "fixtures/undocumented/categories/hide_category/hide.json",
       "fixtures/undocumented/categories/hide_category/hide_with_history.json",
       "fixtures/undocumented/categories/hide_group/hide_populated.json",
+      "fixtures/undocumented/categories/move/category_to_other_group.json",
+      "fixtures/undocumented/categories/move/category_to_other_group_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_to_other_group.json",
       "fixtures/undocumented/categories/rename_category/rename.json",
       "fixtures/undocumented/categories/rename_group/rename.json",
+      "fixtures/undocumented/categories/reorder/category_restore.json",
+      "fixtures/undocumented/categories/reorder/category_within_group.json",
+      "fixtures/undocumented/categories/undo/undo_category_move.json",
       "fixtures/undocumented/categories/unhide_category/unhide.json",
       "fixtures/undocumented/categories/unhide_category/unhide_with_history.json",
       "fixtures/undocumented/categories/unhide_group/unhide_by_group.json"
@@ -379,8 +442,15 @@
       "fixtures/undocumented/categories/hide_category/hide.json",
       "fixtures/undocumented/categories/hide_category/hide_with_history.json",
       "fixtures/undocumented/categories/hide_group/hide_populated.json",
+      "fixtures/undocumented/categories/move/category_to_other_group.json",
+      "fixtures/undocumented/categories/move/category_to_other_group_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_back.json",
+      "fixtures/undocumented/categories/move/category_with_history_to_other_group.json",
       "fixtures/undocumented/categories/rename_category/rename.json",
       "fixtures/undocumented/categories/rename_group/rename.json",
+      "fixtures/undocumented/categories/reorder/category_restore.json",
+      "fixtures/undocumented/categories/reorder/category_within_group.json",
+      "fixtures/undocumented/categories/undo/undo_category_move.json",
       "fixtures/undocumented/categories/unhide_category/unhide.json",
       "fixtures/undocumented/categories/unhide_category/unhide_with_history.json",
       "fixtures/undocumented/categories/unhide_group/unhide_by_group.json"
@@ -399,8 +469,11 @@
       "fixtures/undocumented/categories/hide_category/hide.json",
       "fixtures/undocumented/categories/hide_category/hide_with_history.json",
       "fixtures/undocumented/categories/hide_group/hide_populated.json",
+      "fixtures/undocumented/categories/move/category_with_history_to_other_group.json",
       "fixtures/undocumented/categories/rename_category/rename.json",
       "fixtures/undocumented/categories/rename_group/rename.json",
+      "fixtures/undocumented/categories/reorder/category_restore.json",
+      "fixtures/undocumented/categories/reorder/category_within_group.json",
       "fixtures/undocumented/categories/unhide_category/unhide.json",
       "fixtures/undocumented/categories/unhide_category/unhide_with_history.json",
       "fixtures/undocumented/categories/unhide_group/unhide_by_group.json"
@@ -464,25 +537,35 @@
       "fixtures/undocumented/expected_income/save/survives_reload.json"
     ],
     "loans | POST /api/v1/catalog (syncBudgetData) | 200": [
+      "fixtures/undocumented/loans/activity/add_credit.json",
       "fixtures/undocumented/loans/activity/add_fee.json",
+      "fixtures/undocumented/loans/activity/add_interest.json",
+      "fixtures/undocumented/loans/activity/delete_charge.json",
+      "fixtures/undocumented/loans/activity/edit_charge.json",
       "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
       "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
       "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
+      "fixtures/undocumented/loans/payment/escrow_payment.json",
       "fixtures/undocumented/loans/payment/record_payment_from_checking.json",
       "fixtures/undocumented/loans/payoff/transfer_full_balance.json",
       "fixtures/undocumented/loans/payoff/transfer_full_balance.json",
       "fixtures/undocumented/loans/simulator/open_and_adjust.json",
-      "fixtures/undocumented/loans/simulator/open_and_adjust.json"
-    ],
-    "loans | POST /api/v1/catalog (getInitialUserData) | 200": [
-      "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
-      "fixtures/undocumented/loans/simulator/open_and_adjust.json"
+      "fixtures/undocumented/loans/simulator/open_and_adjust.json",
+      "fixtures/undocumented/loans/target/payment_category_target.json",
+      "fixtures/undocumented/loans/update_balance/no_creates_adjustment.json",
+      "fixtures/undocumented/loans/update_balance/no_creates_adjustment.json"
     ],
     "loans | POST /api/v1/catalog (syncCatalogData) | 200": [
+      "fixtures/undocumented/loans/activity/edit_charge.json",
       "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
       "fixtures/undocumented/loans/simulator/open_and_adjust.json"
     ],
     "loans | POST /api/v1/catalog (syncFamilyData) | 200": [
+      "fixtures/undocumented/loans/activity/edit_charge.json",
+      "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
+      "fixtures/undocumented/loans/simulator/open_and_adjust.json"
+    ],
+    "loans | POST /api/v1/catalog (getInitialUserData) | 200": [
       "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
       "fixtures/undocumented/loans/simulator/open_and_adjust.json"
     ],
@@ -490,7 +573,33 @@
       "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
       "fixtures/undocumented/loans/simulator/open_and_adjust.json"
     ],
+    "month_rollover | POST /api/v1/catalog (getInitialUserData) | 200": [
+      "fixtures/undocumented/month_rollover/before_boundary/december.json",
+      "fixtures/undocumented/month_rollover/before_boundary/january_preview.json"
+    ],
+    "month_rollover | POST /api/v1/catalog (syncCatalogData) | 200": [
+      "fixtures/undocumented/month_rollover/before_boundary/december.json",
+      "fixtures/undocumented/month_rollover/before_boundary/january_preview.json",
+      "fixtures/undocumented/month_rollover/preview/mixed_overspending.json",
+      "fixtures/undocumented/month_rollover/preview/same_date_multi_card.json",
+      "fixtures/undocumented/month_rollover/setup/cash_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json",
+      "fixtures/undocumented/month_rollover/setup/same_date_multi_card.json"
+    ],
+    "month_rollover | POST /api/v1/catalog (syncFamilyData) | 200": [
+      "fixtures/undocumented/month_rollover/before_boundary/december.json",
+      "fixtures/undocumented/month_rollover/before_boundary/january_preview.json",
+      "fixtures/undocumented/month_rollover/preview/mixed_overspending.json",
+      "fixtures/undocumented/month_rollover/preview/same_date_multi_card.json",
+      "fixtures/undocumented/month_rollover/setup/cash_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json",
+      "fixtures/undocumented/month_rollover/setup/same_date_multi_card.json"
+    ],
     "month_rollover | POST /api/v1/catalog (syncBudgetData) | 200": [
+      "fixtures/undocumented/month_rollover/before_boundary/december.json",
+      "fixtures/undocumented/month_rollover/before_boundary/december.json",
+      "fixtures/undocumented/month_rollover/before_boundary/january_preview.json",
+      "fixtures/undocumented/month_rollover/before_boundary/january_preview.json",
       "fixtures/undocumented/month_rollover/preview/cash_overspending.json",
       "fixtures/undocumented/month_rollover/preview/cash_overspending.json",
       "fixtures/undocumented/month_rollover/preview/credit_overspending.json",
@@ -506,17 +615,45 @@
       "fixtures/undocumented/month_rollover/preview/same_date_multi_card.json",
       "fixtures/undocumented/month_rollover/preview/same_date_multi_card_reverse_entry.json",
       "fixtures/undocumented/month_rollover/preview/same_date_multi_card_reverse_entry.json",
-      "fixtures/undocumented/month_rollover/preview/same_date_multi_card_reverse_entry.json"
+      "fixtures/undocumented/month_rollover/preview/same_date_multi_card_reverse_entry.json",
+      "fixtures/undocumented/month_rollover/setup/cash_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/cash_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/cash_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/credit_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/expected_income.json",
+      "fixtures/undocumented/month_rollover/setup/mixed_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/mixed_overspending.json",
+      "fixtures/undocumented/month_rollover/setup/next_month_preassignment.json",
+      "fixtures/undocumented/month_rollover/setup/positive_available.json",
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json",
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json",
+      "fixtures/undocumented/month_rollover/setup/same_date_multi_card.json",
+      "fixtures/undocumented/month_rollover/setup/same_date_multi_card.json",
+      "fixtures/undocumented/month_rollover/setup/same_date_multi_card.json"
     ],
-    "month_rollover | POST /api/v1/catalog (syncCatalogData) | 200": [
-      "fixtures/undocumented/month_rollover/preview/mixed_overspending.json",
-      "fixtures/undocumented/month_rollover/preview/same_date_multi_card.json"
+    "month_rollover | GET /api/v2/user | 200": [
+      "fixtures/undocumented/month_rollover/before_boundary/december.json",
+      "fixtures/undocumented/month_rollover/before_boundary/january_preview.json"
     ],
-    "month_rollover | POST /api/v1/catalog (syncFamilyData) | 200": [
-      "fixtures/undocumented/month_rollover/preview/mixed_overspending.json",
-      "fixtures/undocumented/month_rollover/preview/same_date_multi_card.json"
+    "month_rollover | POST /api/direct_import/budgets/{id}/accounts | 201": [
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json"
+    ],
+    "month_rollover | GET /api/direct_import/authorizations | 200": [
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json"
+    ],
+    "month_rollover | GET /api/direct_import/budgets/{id}/accounts | 200": [
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json"
+    ],
+    "month_rollover | GET /api/direct_import/institutions | 200": [
+      "fixtures/undocumented/month_rollover/setup/positive_card_balance.json"
     ],
     "payees | POST /api/v1/catalog (syncBudgetData) | 200": [
+      "fixtures/undocumented/payees/auto_categorize/default_category_after_toggle_back.json",
+      "fixtures/undocumented/payees/auto_categorize/default_category_after_toggle_back.json",
+      "fixtures/undocumented/payees/auto_categorize/entry_when_do_not_auto_categorize.json",
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
       "fixtures/undocumented/payees/cleanup/delete_unused_payees.json",
       "fixtures/undocumented/payees/combine/combine_two_payees.json",
       "fixtures/undocumented/payees/combine/combine_two_payees.json",
@@ -533,7 +670,38 @@
       "fixtures/undocumented/payees/hide/hide_unhide_payee.json",
       "fixtures/undocumented/payees/rename/rename_and_back.json",
       "fixtures/undocumented/payees/rename/rename_and_back.json",
-      "fixtures/undocumented/payees/rename/rename_and_back.json"
+      "fixtures/undocumented/payees/rename/rename_and_back.json",
+      "fixtures/undocumented/payees/renaming_rule/add_renaming_rule.json",
+      "fixtures/undocumented/payees/renaming_rule/change_to_is.json",
+      "fixtures/undocumented/payees/renaming_rule/delete_rule.json",
+      "fixtures/undocumented/payees/renaming_rule/import_applies_rule.json"
+    ],
+    "payees | POST /api/v1/catalog (getInitialUserData) | 200": [
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
+      "fixtures/undocumented/payees/renaming_rule/delete_rule.json"
+    ],
+    "payees | POST /api/v1/catalog (syncCatalogData) | 200": [
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
+      "fixtures/undocumented/payees/renaming_rule/delete_rule.json"
+    ],
+    "payees | POST /api/v1/catalog (syncFamilyData) | 200": [
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
+      "fixtures/undocumented/payees/renaming_rule/delete_rule.json"
+    ],
+    "payees | GET /api/v2/user | 200": [
+      "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json"
+    ],
+    "payees | POST /api/file_based_import/parsings | 200": [
+      "fixtures/undocumented/payees/renaming_rule/import_applies_rule.json"
+    ],
+    "payees | GET /api/file_based_import/accounts/{id}/setting | 200": [
+      "fixtures/undocumented/payees/renaming_rule/import_applies_rule.json"
+    ],
+    "payees | POST /api/file_based_import/accounts/{id}/enrichments | 200": [
+      "fixtures/undocumented/payees/renaming_rule/import_applies_rule.json"
+    ],
+    "payees | PUT /api/file_based_import/accounts/{id}/setting | 200": [
+      "fixtures/undocumented/payees/renaming_rule/import_applies_rule.json"
     ],
     "plan_settings | POST /api/budgets | 201": [
       "fixtures/undocumented/plan_settings/create_plan/new_plan_default_formats.json",
@@ -641,6 +809,7 @@
       "fixtures/undocumented/plan_settings/display_formats/restore_number_format_comma_decimal.json",
       "fixtures/undocumented/plan_settings/display_formats/restore_number_format_comma_decimal.json",
       "fixtures/undocumented/plan_settings/display_formats/restore_number_format_comma_decimal.json",
+      "fixtures/undocumented/plan_settings/export_plan/confirm.json",
       "fixtures/undocumented/plan_settings/fresh_start/populated_plan.json",
       "fixtures/undocumented/plan_settings/fresh_start/populated_plan.json",
       "fixtures/undocumented/plan_settings/fresh_start/populated_plan.json",
@@ -722,36 +891,74 @@
     ],
     "register | POST /api/v1/catalog (syncCatalogData) | 200": [
       "fixtures/undocumented/register/bulk/categorize_cancel.json",
-      "fixtures/undocumented/register/file_import/qfx_import.json"
+      "fixtures/undocumented/register/file_import/csv_earlier_rows.json"
     ],
     "register | POST /api/v1/catalog (syncFamilyData) | 200": [
       "fixtures/undocumented/register/bulk/categorize_cancel.json",
-      "fixtures/undocumented/register/file_import/qfx_import.json"
+      "fixtures/undocumented/register/file_import/csv_earlier_rows.json"
     ],
     "register | POST /api/v1/catalog (syncBudgetData) | 200": [
       "fixtures/undocumented/register/bulk/clear_two_selected.json",
+      "fixtures/undocumented/register/file_import/csv_import.json",
+      "fixtures/undocumented/register/file_import/csv_import.json",
       "fixtures/undocumented/register/file_import/qfx_import.json",
-      "fixtures/undocumented/register/file_import/qfx_import.json",
+      "fixtures/undocumented/register/import_review/approve_all.json",
+      "fixtures/undocumented/register/import_review/approve_one.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json",
+      "fixtures/undocumented/register/import_review/match_again.json",
+      "fixtures/undocumented/register/import_review/reject_one.json",
+      "fixtures/undocumented/register/import_review/unmatch.json",
       "fixtures/undocumented/register/selection/select_two_rows_bar.json",
       "fixtures/undocumented/register/selection/select_two_rows_bar.json",
       "fixtures/undocumented/register/undo/undo_bulk_delete.json"
     ],
     "register | POST /api/file_based_import/parsings | 200": [
-      "fixtures/undocumented/register/file_import/qfx_import.json"
+      "fixtures/undocumented/register/file_import/csv_earlier_rows.json",
+      "fixtures/undocumented/register/file_import/csv_import.json",
+      "fixtures/undocumented/register/file_import/csv_reimport_duplicates.json",
+      "fixtures/undocumented/register/file_import/csv_swap_preview_cancel.json",
+      "fixtures/undocumented/register/file_import/qfx_import.json",
+      "fixtures/undocumented/register/file_import/qfx_reimport_duplicates.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json"
+    ],
+    "register | GET /api/file_based_import/accounts/{id}/setting | 200": [
+      "fixtures/undocumented/register/file_import/csv_earlier_rows.json",
+      "fixtures/undocumented/register/file_import/csv_reimport_duplicates.json",
+      "fixtures/undocumented/register/file_import/csv_swap_preview_cancel.json",
+      "fixtures/undocumented/register/file_import/qfx_import.json",
+      "fixtures/undocumented/register/file_import/qfx_reimport_duplicates.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json"
     ],
     "register | GET /api/file_based_import/accounts/{id}/setting | 404": [
-      "fixtures/undocumented/register/file_import/qfx_import.json"
+      "fixtures/undocumented/register/file_import/csv_import.json"
     ],
-    "register | POST /api/v1/catalog (getInitialUserData) | 200": [
-      "fixtures/undocumented/register/file_import/qfx_import.json"
+    "register | POST /api/file_based_import/accounts/{id}/enrichments | 200": [
+      "fixtures/undocumented/register/file_import/csv_import.json",
+      "fixtures/undocumented/register/file_import/csv_reimport_duplicates.json",
+      "fixtures/undocumented/register/file_import/qfx_import.json",
+      "fixtures/undocumented/register/file_import/qfx_reimport_duplicates.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json"
     ],
-    "register | GET /api/v2/user | 200": [
-      "fixtures/undocumented/register/file_import/qfx_import.json"
+    "register | PUT /api/file_based_import/accounts/{id}/setting | 200": [
+      "fixtures/undocumented/register/file_import/csv_import.json",
+      "fixtures/undocumented/register/file_import/csv_reimport_duplicates.json",
+      "fixtures/undocumented/register/file_import/qfx_import.json",
+      "fixtures/undocumented/register/file_import/qfx_reimport_duplicates.json",
+      "fixtures/undocumented/register/import_review/manual_then_import_match.json"
     ],
     "scheduled | POST /api/v1/catalog (syncBudgetData) | 200": [
       "fixtures/undocumented/scheduled/create/daily_via_edit.json",
+      "fixtures/undocumented/scheduled/create/monthly_30.json",
+      "fixtures/undocumented/scheduled/create/monthly_31.json",
+      "fixtures/undocumented/scheduled/create/scheduled_split.json",
+      "fixtures/undocumented/scheduled/create/scheduled_transfer.json",
+      "fixtures/undocumented/scheduled/create/twice_a_month_31.json",
+      "fixtures/undocumented/scheduled/create/yearly_29_feb.json",
       "fixtures/undocumented/scheduled/delete/delete_and_undo.json",
       "fixtures/undocumented/scheduled/delete/delete_and_undo.json",
+      "fixtures/undocumented/scheduled/edit/amount_and_date.json",
       "fixtures/undocumented/scheduled/enter_now/daily.json",
       "fixtures/undocumented/scheduled/enter_now/every_4_weeks.json",
       "fixtures/undocumented/scheduled/enter_now/every_4_weeks.json",
@@ -759,6 +966,10 @@
       "fixtures/undocumented/scheduled/enter_now/every_other_week.json",
       "fixtures/undocumented/scheduled/enter_now/monthly.json",
       "fixtures/undocumented/scheduled/enter_now/monthly.json",
+      "fixtures/undocumented/scheduled/enter_now/monthly_30_first.json",
+      "fixtures/undocumented/scheduled/enter_now/monthly_31_first.json",
+      "fixtures/undocumented/scheduled/enter_now/monthly_31_second.json",
+      "fixtures/undocumented/scheduled/enter_now/monthly_31_third.json",
       "fixtures/undocumented/scheduled/enter_now/opt10.json",
       "fixtures/undocumented/scheduled/enter_now/opt10.json",
       "fixtures/undocumented/scheduled/enter_now/opt11.json",
@@ -771,15 +982,26 @@
       "fixtures/undocumented/scheduled/enter_now/opt14.json",
       "fixtures/undocumented/scheduled/enter_now/opt9.json",
       "fixtures/undocumented/scheduled/enter_now/opt9.json",
+      "fixtures/undocumented/scheduled/enter_now/scheduled_split.json",
+      "fixtures/undocumented/scheduled/enter_now/scheduled_transfer.json",
       "fixtures/undocumented/scheduled/enter_now/twice_a_month.json",
       "fixtures/undocumented/scheduled/enter_now/twice_a_month.json",
+      "fixtures/undocumented/scheduled/enter_now/twice_a_month_31_first.json",
+      "fixtures/undocumented/scheduled/enter_now/twice_a_month_31_second.json",
       "fixtures/undocumented/scheduled/enter_now/weekly2.json",
-      "fixtures/undocumented/scheduled/enter_now/weekly2.json"
+      "fixtures/undocumented/scheduled/enter_now/weekly2.json",
+      "fixtures/undocumented/scheduled/enter_now/yearly_29_feb_first.json",
+      "fixtures/undocumented/scheduled/enter_now/yearly_29_feb_second.json",
+      "fixtures/undocumented/scheduled/validation/past_date_no_amount.json"
     ],
     "scheduled | POST /api/v1/catalog (syncCatalogData) | 200": [
+      "fixtures/undocumented/scheduled/enter_now/monthly_30_first.json",
+      "fixtures/undocumented/scheduled/enter_now/monthly_31_first.json",
       "fixtures/undocumented/scheduled/enter_now/twice_a_month.json"
     ],
     "scheduled | POST /api/v1/catalog (syncFamilyData) | 200": [
+      "fixtures/undocumented/scheduled/enter_now/monthly_30_first.json",
+      "fixtures/undocumented/scheduled/enter_now/monthly_31_first.json",
       "fixtures/undocumented/scheduled/enter_now/twice_a_month.json"
     ],
     "share_your_win | POST /api/v1/catalog (getInitialUserData) | 200": [
@@ -845,6 +1067,8 @@
       "fixtures/undocumented/transactions/add/future_dated.json",
       "fixtures/undocumented/transactions/add/inflow_rta.json",
       "fixtures/undocumented/transactions/add/outflow_basic.json",
+      "fixtures/undocumented/transactions/add/save_and_add_another.json",
+      "fixtures/undocumented/transactions/add/save_and_add_another.json",
       "fixtures/undocumented/transactions/add/validation_bad_date.json",
       "fixtures/undocumented/transactions/add/validation_empty2.json",
       "fixtures/undocumented/transactions/delete/delete_and_undo.json",
@@ -858,7 +1082,10 @@
       "fixtures/undocumented/transactions/edit/flag.json",
       "fixtures/undocumented/transactions/edit/memo.json",
       "fixtures/undocumented/transactions/edit/payee.json",
+      "fixtures/undocumented/transactions/split/adjust_manually.json",
+      "fixtures/undocumented/transactions/split/auto_distribute.json",
       "fixtures/undocumented/transactions/split/convert_to_single.json",
+      "fixtures/undocumented/transactions/split/mixed_signs.json",
       "fixtures/undocumented/transactions/split/remove_line2.json",
       "fixtures/undocumented/transactions/split/save_after_update_total.json",
       "fixtures/undocumented/transactions/split/three_way_create.json"
@@ -872,19 +1099,27 @@
       "fixtures/undocumented/transactions/split/three_way_create.json"
     ],
     "transfers | POST /api/v1/catalog (syncBudgetData) | 200": [
+      "fixtures/undocumented/transfers/add/checking_to_budget_account.json",
       "fixtures/undocumented/transfers/add/checking_to_car_loan.json",
       "fixtures/undocumented/transfers/add/checking_to_visa_payment.json",
       "fixtures/undocumented/transfers/card_spend/visa_purchase_funded.json",
       "fixtures/undocumented/transfers/card_spend/visa_refund.json",
+      "fixtures/undocumented/transfers/delete/budget_transfer.json",
       "fixtures/undocumented/transfers/delete/loan_payment2.json",
       "fixtures/undocumented/transfers/delete/payment_one_side.json",
+      "fixtures/undocumented/transfers/edit/budget_transfer_amount.json",
       "fixtures/undocumented/transfers/edit/payment_amount.json"
     ],
     "views | POST /api/v1/catalog (getInitialUserData) | 200": [
       "fixtures/undocumented/views/collapse/collapse_all.json",
       "fixtures/undocumented/views/collapse/collapse_group_needs.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/differentiate_without_color.json",
+      "fixtures/undocumented/views/display/hide_amounts.json",
       "fixtures/undocumented/views/display/progress_bars_off.json",
+      "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
       "fixtures/undocumented/views/display/progress_bars_on.json",
+      "fixtures/undocumented/views/display/theme_default.json",
       "fixtures/undocumented/views/filter_chips/snoozed_with_snoozed_target.json",
       "fixtures/undocumented/views/month_note/cancel_escape.json",
       "fixtures/undocumented/views/month_note/save_two_lines_ok.json",
@@ -894,8 +1129,19 @@
     "views | POST /api/v1/catalog (syncCatalogData) | 200": [
       "fixtures/undocumented/views/collapse/collapse_all.json",
       "fixtures/undocumented/views/collapse/collapse_group_needs.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/differentiate_without_color.json",
+      "fixtures/undocumented/views/display/hide_amounts.json",
       "fixtures/undocumented/views/display/progress_bars_off.json",
+      "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
       "fixtures/undocumented/views/display/progress_bars_on.json",
+      "fixtures/undocumented/views/display/theme_default.json",
+      "fixtures/undocumented/views/display/theme_default.json",
+      "fixtures/undocumented/views/display/theme_match_system.json",
+      "fixtures/undocumented/views/display/theme_match_system.json",
+      "fixtures/undocumented/views/display/unhide_amounts.json",
       "fixtures/undocumented/views/filter_chips/snoozed_with_snoozed_target.json",
       "fixtures/undocumented/views/month_note/cancel_escape.json",
       "fixtures/undocumented/views/month_note/save_two_lines_ok.json",
@@ -905,8 +1151,16 @@
     "views | POST /api/v1/catalog (syncFamilyData) | 200": [
       "fixtures/undocumented/views/collapse/collapse_all.json",
       "fixtures/undocumented/views/collapse/collapse_group_needs.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/differentiate_without_color.json",
+      "fixtures/undocumented/views/display/hide_amounts.json",
       "fixtures/undocumented/views/display/progress_bars_off.json",
+      "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
       "fixtures/undocumented/views/display/progress_bars_on.json",
+      "fixtures/undocumented/views/display/theme_default.json",
+      "fixtures/undocumented/views/display/theme_match_system.json",
+      "fixtures/undocumented/views/display/unhide_amounts.json",
       "fixtures/undocumented/views/filter_chips/snoozed_with_snoozed_target.json",
       "fixtures/undocumented/views/month_note/cancel_escape.json",
       "fixtures/undocumented/views/month_note/save_two_lines_ok.json",
@@ -918,10 +1172,20 @@
       "fixtures/undocumented/views/collapse/collapse_all.json",
       "fixtures/undocumented/views/collapse/collapse_group_needs.json",
       "fixtures/undocumented/views/collapse/collapse_group_needs.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/differentiate_without_color.json",
+      "fixtures/undocumented/views/display/differentiate_without_color.json",
+      "fixtures/undocumented/views/display/hide_amounts.json",
+      "fixtures/undocumented/views/display/hide_amounts.json",
       "fixtures/undocumented/views/display/progress_bars_off.json",
       "fixtures/undocumented/views/display/progress_bars_off.json",
+      "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
+      "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
       "fixtures/undocumented/views/display/progress_bars_on.json",
       "fixtures/undocumented/views/display/progress_bars_on.json",
+      "fixtures/undocumented/views/display/unhide_amounts.json",
+      "fixtures/undocumented/views/display/unhide_amounts.json",
       "fixtures/undocumented/views/filter_chips/snoozed_with_snoozed_target.json",
       "fixtures/undocumented/views/filter_chips/snoozed_with_snoozed_target.json",
       "fixtures/undocumented/views/month_navigation/picker_jump_to_nov_2026.json",
@@ -942,7 +1206,11 @@
     "views | GET /api/v2/user | 200": [
       "fixtures/undocumented/views/collapse/collapse_all.json",
       "fixtures/undocumented/views/collapse/collapse_group_needs.json",
+      "fixtures/undocumented/views/display/dark_theme.json",
+      "fixtures/undocumented/views/display/differentiate_without_color.json",
+      "fixtures/undocumented/views/display/hide_amounts.json",
       "fixtures/undocumented/views/display/progress_bars_off.json",
+      "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
       "fixtures/undocumented/views/display/progress_bars_on.json",
       "fixtures/undocumented/views/filter_chips/snoozed_with_snoozed_target.json",
       "fixtures/undocumented/views/month_note/cancel_escape.json",
@@ -967,6 +1235,8 @@
     "fixtures/undocumented/accounts/create_account/empty_name_and_bad_balance.json",
     "fixtures/undocumented/accounts/create_account/line_of_credit_owed.json",
     "fixtures/undocumented/accounts/create_account/loan_with_balance.json",
+    "fixtures/undocumented/accounts/create_account/loan_with_paired_category.json",
+    "fixtures/undocumented/accounts/create_account/mortgage_with_escrow.json",
     "fixtures/undocumented/accounts/create_account/savings_250.json",
     "fixtures/undocumented/accounts/create_account/second_credit_card.json",
     "fixtures/undocumented/accounts/create_account/tracking_asset.json",
@@ -1020,6 +1290,9 @@
     "fixtures/undocumented/assignments/undo/undo_delete_target.json",
     "fixtures/undocumented/assignments/undo/undo_move_money.json",
     "fixtures/undocumented/assignments/undo/undo_reset_available.json",
+    "fixtures/undocumented/attachments/image/add_image.json",
+    "fixtures/undocumented/attachments/image/remove_image.json",
+    "fixtures/undocumented/attachments/image/view_image.json",
     "fixtures/undocumented/categories/add_category/cancel.json",
     "fixtures/undocumented/categories/add_category/create_cat_a.json",
     "fixtures/undocumented/categories/add_category/create_cat_b.json",
@@ -1039,11 +1312,19 @@
     "fixtures/undocumented/categories/hide_category/hide.json",
     "fixtures/undocumented/categories/hide_category/hide_with_history.json",
     "fixtures/undocumented/categories/hide_group/hide_populated.json",
+    "fixtures/undocumented/categories/move/category_to_other_group.json",
+    "fixtures/undocumented/categories/move/category_to_other_group_back.json",
+    "fixtures/undocumented/categories/move/category_with_history_back.json",
+    "fixtures/undocumented/categories/move/category_with_history_to_other_group.json",
     "fixtures/undocumented/categories/rename_category/cancel.json",
     "fixtures/undocumented/categories/rename_category/duplicate_name.json",
     "fixtures/undocumented/categories/rename_category/empty_name.json",
     "fixtures/undocumented/categories/rename_category/rename.json",
     "fixtures/undocumented/categories/rename_group/rename.json",
+    "fixtures/undocumented/categories/reorder/category_restore.json",
+    "fixtures/undocumented/categories/reorder/category_within_group.json",
+    "fixtures/undocumented/categories/reorder/group_reorder.json",
+    "fixtures/undocumented/categories/undo/undo_category_move.json",
     "fixtures/undocumented/categories/unhide_category/unhide.json",
     "fixtures/undocumented/categories/unhide_category/unhide_with_history.json",
     "fixtures/undocumented/categories/unhide_group/unhide_by_group.json",
@@ -1056,11 +1337,20 @@
     "fixtures/undocumented/expected_income/view/future_month.json",
     "fixtures/undocumented/expected_income/view/month_switch_after_save.json",
     "fixtures/undocumented/expected_income/view/past_month.json",
+    "fixtures/undocumented/loans/activity/add_credit.json",
     "fixtures/undocumented/loans/activity/add_fee.json",
+    "fixtures/undocumented/loans/activity/add_interest.json",
+    "fixtures/undocumented/loans/activity/delete_charge.json",
+    "fixtures/undocumented/loans/activity/edit_charge.json",
     "fixtures/undocumented/loans/edit/change_rate_and_minimum.json",
+    "fixtures/undocumented/loans/payment/escrow_payment.json",
     "fixtures/undocumented/loans/payment/record_payment_from_checking.json",
     "fixtures/undocumented/loans/payoff/transfer_full_balance.json",
     "fixtures/undocumented/loans/simulator/open_and_adjust.json",
+    "fixtures/undocumented/loans/target/payment_category_target.json",
+    "fixtures/undocumented/loans/update_balance/no_creates_adjustment.json",
+    "fixtures/undocumented/month_rollover/before_boundary/december.json",
+    "fixtures/undocumented/month_rollover/before_boundary/january_preview.json",
     "fixtures/undocumented/month_rollover/preview/cash_overspending.json",
     "fixtures/undocumented/month_rollover/preview/credit_overspending.json",
     "fixtures/undocumented/month_rollover/preview/leftover_ready_to_assign.json",
@@ -1072,11 +1362,26 @@
     "fixtures/undocumented/month_rollover/preview/refund_after_overspending.json",
     "fixtures/undocumented/month_rollover/preview/same_date_multi_card.json",
     "fixtures/undocumented/month_rollover/preview/same_date_multi_card_reverse_entry.json",
+    "fixtures/undocumented/month_rollover/setup/cash_overspending.json",
+    "fixtures/undocumented/month_rollover/setup/credit_overspending.json",
+    "fixtures/undocumented/month_rollover/setup/expected_income.json",
+    "fixtures/undocumented/month_rollover/setup/mixed_overspending.json",
+    "fixtures/undocumented/month_rollover/setup/next_month_preassignment.json",
+    "fixtures/undocumented/month_rollover/setup/positive_available.json",
+    "fixtures/undocumented/month_rollover/setup/positive_card_balance.json",
+    "fixtures/undocumented/month_rollover/setup/same_date_multi_card.json",
+    "fixtures/undocumented/payees/auto_categorize/default_category_after_toggle_back.json",
+    "fixtures/undocumented/payees/auto_categorize/entry_when_do_not_auto_categorize.json",
+    "fixtures/undocumented/payees/auto_categorize/toggle_do_not_auto_categorize.json",
     "fixtures/undocumented/payees/cleanup/delete_unused_payees.json",
     "fixtures/undocumented/payees/combine/combine_two_payees.json",
     "fixtures/undocumented/payees/flags/set_flag_colors.json",
     "fixtures/undocumented/payees/hide/hide_unhide_payee.json",
     "fixtures/undocumented/payees/rename/rename_and_back.json",
+    "fixtures/undocumented/payees/renaming_rule/add_renaming_rule.json",
+    "fixtures/undocumented/payees/renaming_rule/change_to_is.json",
+    "fixtures/undocumented/payees/renaming_rule/delete_rule.json",
+    "fixtures/undocumented/payees/renaming_rule/import_applies_rule.json",
     "fixtures/undocumented/plan_settings/create_plan/cancel.json",
     "fixtures/undocumented/plan_settings/create_plan/new_plan_default_formats.json",
     "fixtures/undocumented/plan_settings/create_plan/second_plan_for_fresh_start.json",
@@ -1091,6 +1396,8 @@
     "fixtures/undocumented/plan_settings/display_formats/restore_currency_placement_after.json",
     "fixtures/undocumented/plan_settings/display_formats/restore_date_format_iso.json",
     "fixtures/undocumented/plan_settings/display_formats/restore_number_format_comma_decimal.json",
+    "fixtures/undocumented/plan_settings/export_plan/cancel.json",
+    "fixtures/undocumented/plan_settings/export_plan/confirm.json",
     "fixtures/undocumented/plan_settings/fresh_start/cancel.json",
     "fixtures/undocumented/plan_settings/fresh_start/populated_plan.json",
     "fixtures/undocumented/plan_settings/rename/cancel.json",
@@ -1109,8 +1416,19 @@
     "fixtures/undocumented/register/bulk/categorize_cancel.json",
     "fixtures/undocumented/register/bulk/clear_two_selected.json",
     "fixtures/undocumented/register/export/export_selected_confirm.json",
+    "fixtures/undocumented/register/file_import/csv_earlier_rows.json",
+    "fixtures/undocumented/register/file_import/csv_import.json",
+    "fixtures/undocumented/register/file_import/csv_reimport_duplicates.json",
+    "fixtures/undocumented/register/file_import/csv_swap_preview_cancel.json",
     "fixtures/undocumented/register/file_import/open_dialog_cancel.json",
     "fixtures/undocumented/register/file_import/qfx_import.json",
+    "fixtures/undocumented/register/file_import/qfx_reimport_duplicates.json",
+    "fixtures/undocumented/register/import_review/approve_all.json",
+    "fixtures/undocumented/register/import_review/approve_one.json",
+    "fixtures/undocumented/register/import_review/manual_then_import_match.json",
+    "fixtures/undocumented/register/import_review/match_again.json",
+    "fixtures/undocumented/register/import_review/reject_one.json",
+    "fixtures/undocumented/register/import_review/unmatch.json",
     "fixtures/undocumented/register/search/by_amount.json",
     "fixtures/undocumented/register/search/by_category.json",
     "fixtures/undocumented/register/search/by_memo.json",
@@ -1120,19 +1438,37 @@
     "fixtures/undocumented/register/undo/undo_bulk_delete.json",
     "fixtures/undocumented/register/view/date_range_and_running_balance.json",
     "fixtures/undocumented/scheduled/create/daily_via_edit.json",
+    "fixtures/undocumented/scheduled/create/monthly_30.json",
+    "fixtures/undocumented/scheduled/create/monthly_31.json",
+    "fixtures/undocumented/scheduled/create/scheduled_split.json",
+    "fixtures/undocumented/scheduled/create/scheduled_transfer.json",
+    "fixtures/undocumented/scheduled/create/twice_a_month_31.json",
+    "fixtures/undocumented/scheduled/create/yearly_29_feb.json",
     "fixtures/undocumented/scheduled/delete/delete_and_undo.json",
+    "fixtures/undocumented/scheduled/edit/amount_and_date.json",
     "fixtures/undocumented/scheduled/enter_now/daily.json",
     "fixtures/undocumented/scheduled/enter_now/every_4_weeks.json",
     "fixtures/undocumented/scheduled/enter_now/every_other_week.json",
     "fixtures/undocumented/scheduled/enter_now/monthly.json",
+    "fixtures/undocumented/scheduled/enter_now/monthly_30_first.json",
+    "fixtures/undocumented/scheduled/enter_now/monthly_31_first.json",
+    "fixtures/undocumented/scheduled/enter_now/monthly_31_second.json",
+    "fixtures/undocumented/scheduled/enter_now/monthly_31_third.json",
     "fixtures/undocumented/scheduled/enter_now/opt10.json",
     "fixtures/undocumented/scheduled/enter_now/opt11.json",
     "fixtures/undocumented/scheduled/enter_now/opt12.json",
     "fixtures/undocumented/scheduled/enter_now/opt13.json",
     "fixtures/undocumented/scheduled/enter_now/opt14.json",
     "fixtures/undocumented/scheduled/enter_now/opt9.json",
+    "fixtures/undocumented/scheduled/enter_now/scheduled_split.json",
+    "fixtures/undocumented/scheduled/enter_now/scheduled_transfer.json",
     "fixtures/undocumented/scheduled/enter_now/twice_a_month.json",
+    "fixtures/undocumented/scheduled/enter_now/twice_a_month_31_first.json",
+    "fixtures/undocumented/scheduled/enter_now/twice_a_month_31_second.json",
     "fixtures/undocumented/scheduled/enter_now/weekly2.json",
+    "fixtures/undocumented/scheduled/enter_now/yearly_29_feb_first.json",
+    "fixtures/undocumented/scheduled/enter_now/yearly_29_feb_second.json",
+    "fixtures/undocumented/scheduled/validation/past_date_no_amount.json",
     "fixtures/undocumented/share_your_win/dismiss/close_modal.json",
     "fixtures/undocumented/share_your_win/view/celebration.json",
     "fixtures/undocumented/targets/create_target/custom_have_balance_200_no_date.json",
@@ -1162,6 +1498,7 @@
     "fixtures/undocumented/transactions/add/future_dated.json",
     "fixtures/undocumented/transactions/add/inflow_rta.json",
     "fixtures/undocumented/transactions/add/outflow_basic.json",
+    "fixtures/undocumented/transactions/add/save_and_add_another.json",
     "fixtures/undocumented/transactions/add/validation_bad_date.json",
     "fixtures/undocumented/transactions/add/validation_empty2.json",
     "fixtures/undocumented/transactions/delete/delete_and_undo.json",
@@ -1175,23 +1512,37 @@
     "fixtures/undocumented/transactions/edit/memo.json",
     "fixtures/undocumented/transactions/edit/payee.json",
     "fixtures/undocumented/transactions/payee/autofill_existing_payee.json",
+    "fixtures/undocumented/transactions/split/adjust_manually.json",
+    "fixtures/undocumented/transactions/split/auto_distribute.json",
     "fixtures/undocumented/transactions/split/convert_to_single.json",
+    "fixtures/undocumented/transactions/split/mixed_signs.json",
     "fixtures/undocumented/transactions/split/remove_line2.json",
     "fixtures/undocumented/transactions/split/save_after_update_total.json",
     "fixtures/undocumented/transactions/split/three_way_create.json",
     "fixtures/undocumented/transactions/split/unbalanced_validation.json",
+    "fixtures/undocumented/transfers/add/checking_to_budget_account.json",
     "fixtures/undocumented/transfers/add/checking_to_car_loan.json",
     "fixtures/undocumented/transfers/add/checking_to_visa_payment.json",
     "fixtures/undocumented/transfers/card_spend/visa_purchase_funded.json",
     "fixtures/undocumented/transfers/card_spend/visa_refund.json",
+    "fixtures/undocumented/transfers/delete/budget_transfer.json",
     "fixtures/undocumented/transfers/delete/loan_payment2.json",
     "fixtures/undocumented/transfers/delete/payment_one_side.json",
+    "fixtures/undocumented/transfers/edit/budget_transfer_amount.json",
     "fixtures/undocumented/transfers/edit/payment_amount.json",
     "fixtures/undocumented/views/collapse/collapse_all.json",
     "fixtures/undocumented/views/collapse/collapse_group_needs.json",
     "fixtures/undocumented/views/collapse/expand_group_needs.json",
+    "fixtures/undocumented/views/display/dark_theme.json",
+    "fixtures/undocumented/views/display/differentiate_without_color.json",
+    "fixtures/undocumented/views/display/hide_amounts.json",
+    "fixtures/undocumented/views/display/hide_amounts_edit_assigned.json",
     "fixtures/undocumented/views/display/progress_bars_off.json",
+    "fixtures/undocumented/views/display/progress_bars_off_dialog.json",
     "fixtures/undocumented/views/display/progress_bars_on.json",
+    "fixtures/undocumented/views/display/theme_default.json",
+    "fixtures/undocumented/views/display/theme_match_system.json",
+    "fixtures/undocumented/views/display/unhide_amounts.json",
     "fixtures/undocumented/views/filter_chips/all.json",
     "fixtures/undocumented/views/filter_chips/money_available.json",
     "fixtures/undocumented/views/filter_chips/overfunded.json",
@@ -1229,7 +1580,7 @@
       "operation": "change_balance",
       "scenario": "starting_balance_row",
       "status": "uncaptured",
-      "reason": "driver cannot click register cells"
+      "reason": "Not captured in the Dec 14 session, because the driver could not click register cells then. Not attempted again."
     },
     {
       "feature": "accounts",
@@ -1240,101 +1591,87 @@
     },
     {
       "feature": "categories",
-      "operation": "move",
-      "scenario": "category_to_other_group",
+      "operation": "reorder",
+      "scenario": "category_reorder",
       "status": "uncaptured",
-      "reason": "No menu-based move offered anywhere observed; drag only."
+      "reason": "Superseded: captured as categories/reorder/category_within_group and category_restore."
     },
     {
       "feature": "categories",
       "operation": "reorder",
-      "scenario": "category_reorder",
+      "scenario": "group_restore",
       "status": "uncaptured",
-      "reason": "No menu-based move in the category or group edit popups or multi-select panel; drag only, which the driver cannot do."
+      "reason": "The marked restore drag was ignored by the app; the restoring drags that worked were made outside the marks."
     },
     {
       "feature": "expected_income",
       "operation": "rollover",
       "scenario": "real_month_boundary",
       "status": "uncaptured",
-      "reason": "The real month boundary is 2027-01-01; today is 2026-12-14, so carry-forward cannot be observed."
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "loans",
       "operation": "payment",
       "scenario": "escrow_extra_principal",
       "status": "uncaptured",
-      "reason": "Add Activity offers only Payment, Credit, Fee or Charge, Interest for this Auto Loan (no escrow/extra principal option). No escrow (mortgage-only per LOAN-MORTGAGE-01) was tested."
-    },
-    {
-      "feature": "loans",
-      "operation": "target",
-      "scenario": "payment_category_target",
-      "status": "uncaptured",
-      "reason": "The loan has no paired category; pairing would create a category in the plan (residue not removable with the available controls) and was not attempted. LOAN-06 not exercised."
+      "reason": "Superseded: captured as loans/payment/escrow_payment (escrow; the dialog has no extra-principal field)."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "cash_overspending_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "credit_overspending_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "leftover_ready_to_assign_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "mixed_overspending_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "negative_available_navigation_reset_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "positive_card_balance_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "refund_after_overspending_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "month_rollover",
       "operation": "rollover",
       "scenario": "same_date_multi_card_actual_boundary",
       "status": "uncaptured",
-      "reason": "real month boundary not observable in this session; clock not changed"
-    },
-    {
-      "feature": "payees",
-      "operation": "auto_categorize",
-      "scenario": "toggle_do_not_auto_categorize",
-      "status": "uncaptured",
-      "reason": "The 'Do not auto-categorize' control is shown as text but is not exposed as a clickable control to drive.py; nothing was clicked. Window is a no-op: ignore when building. PAYEE-02 auto-category setting not captured."
+      "reason": "Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354."
     },
     {
       "feature": "payees",
@@ -1342,13 +1679,6 @@
       "scenario": "rename_flag_and_filter",
       "status": "uncaptured",
       "reason": "No filter-by-flag control was found in the register (search box and View menu checked). The window only reopened the Flag menu: ignore when building."
-    },
-    {
-      "feature": "payees",
-      "operation": "renaming_rule",
-      "scenario": "add_renaming_rule",
-      "status": "blocked",
-      "reason": "The rule row uses a native Contains/Is <select> that drive.py cannot operate; PAYEE-04 not exercised."
     },
     {
       "feature": "reconciliation",
@@ -1374,72 +1704,44 @@
     {
       "feature": "register",
       "operation": "file_import",
-      "scenario": "csv_import",
-      "status": "uncaptured",
-      "reason": "Upload accepted and the preview/mapping dialog opened, but the column-mapping and date-format controls are native <select> elements that drive.py cannot operate (click + type/arrows left them unchanged; the dialog kept showing 'No Transactions to import', 3 transactions skipped, Import disabled). No rows were imported."
-    },
-    {
-      "feature": "register",
-      "operation": "file_import",
       "scenario": "csv_import_first",
       "status": "uncaptured",
-      "reason": "drive.py upload sets the first input[type=file] on the page, which is the transaction row 'Add Image' input; app raised 'Image Upload Error ... .jpg, .png...'. No import happened."
+      "reason": "Superseded: captured as register/file_import/csv_import."
     },
     {
       "feature": "register",
       "operation": "file_import",
       "scenario": "csv_import_visa",
       "status": "uncaptured",
-      "reason": "drive.py upload sets the first input[type=file] on the page, which is the transaction row 'Add Image' input; app raised 'Image Upload Error ... .jpg, .png...'. No import happened."
-    },
-    {
-      "feature": "register",
-      "operation": "file_import",
-      "scenario": "csv_reimport_duplicates",
-      "status": "uncaptured",
-      "reason": "Depends on csv_import, which could not complete (native selects not drivable)."
+      "reason": "Superseded: captured as register/file_import/csv_import."
     },
     {
       "feature": "scheduled",
       "operation": "create",
       "scenario": "month_end_and_29_feb",
       "status": "uncaptured",
-      "reason": "Two attempts to set 31/01/2027 on a monthly schedule failed to change the Repeat value (windows month_end_31 and month_end_31_retry). 29 Feb 2028 not attempted: running low on reliable control of the Repeat select."
-    },
-    {
-      "feature": "scheduled",
-      "operation": "create",
-      "scenario": "scheduled_split",
-      "status": "uncaptured",
-      "reason": "Not attempted in the time/effort available."
-    },
-    {
-      "feature": "scheduled",
-      "operation": "create",
-      "scenario": "scheduled_transfer",
-      "status": "uncaptured",
-      "reason": "Not attempted in the time/effort available."
+      "reason": "Superseded: captured as scheduled/create/monthly_31, monthly_30, yearly_29_feb and twice_a_month_31."
     },
     {
       "feature": "scheduled",
       "operation": "enter_now",
       "scenario": "month_end_31",
       "status": "uncaptured",
-      "reason": "Not captured as intended: the repeat stayed Daily (+1 day), so month-end behaviour was not observed."
+      "reason": "Superseded: captured as scheduled/enter_now/monthly_31_first, _second and _third."
     },
     {
       "feature": "scheduled",
       "operation": "enter_now",
       "scenario": "month_end_31_retry",
       "status": "uncaptured",
-      "reason": "Not captured as intended: the date fill did not apply and the repeat stayed Daily."
+      "reason": "Superseded: captured as scheduled/enter_now/monthly_31_first, _second and _third."
     },
     {
       "feature": "scheduled",
       "operation": "enter_now",
       "scenario": "weekly",
       "status": "uncaptured",
-      "reason": "Mislabelled: the window recorded a second Daily schedule, not Weekly."
+      "reason": "Superseded: captured as scheduled/enter_now/weekly2."
     },
     {
       "feature": "scheduled",
@@ -1447,13 +1749,6 @@
       "scenario": "skip_next",
       "status": "uncaptured",
       "reason": "No Skip control in the toolbar (Enter Now, Categorize, Flag, More) or in the More menu (Duplicate, Memo, Move to Account, Delete) of a selected schedule row."
-    },
-    {
-      "feature": "scheduled",
-      "operation": "validation",
-      "scenario": "past_date_no_amount",
-      "status": "uncaptured",
-      "reason": "Not attempted; plain Add Transaction validation is covered by transactions/add/validation_*."
     },
     {
       "feature": "share_your_win",
@@ -1495,7 +1790,7 @@
       "operation": "split",
       "scenario": "auto_distribute_adjust_manually",
       "status": "uncaptured",
-      "reason": "Time; only Update Total was exercised (TX-SPLIT-01/02/03). The prompt offered all three buttons."
+      "reason": "Superseded: captured as transactions/split/auto_distribute and transactions/split/adjust_manually."
     },
     {
       "feature": "transactions",
@@ -1503,13 +1798,6 @@
       "scenario": "remove_line",
       "status": "uncaptured",
       "reason": "No-op window: the removal was not saved."
-    },
-    {
-      "feature": "transfers",
-      "operation": "add",
-      "scenario": "checking_to_budget_account",
-      "status": "uncaptured",
-      "reason": "The baseline has only one open on-budget cash account (AUD Checking); AUD Savings, Brokerage and LOC are closed residue that must stay untouched, and AUD Mastercard is a card (a card payment, not a budget transfer). Creating a new account would change the baseline. TX-CASH-01."
     },
     {
       "feature": "transfers",
@@ -1522,15 +1810,15 @@
       "feature": "views",
       "operation": "display",
       "scenario": "dark_theme_differentiate_without_color",
-      "status": "blocked",
-      "reason": "Theme and Differentiate Without Color live under Settings (off limits)."
+      "status": "uncaptured",
+      "reason": "Superseded: captured as views/display/dark_theme and views/display/differentiate_without_color."
     },
     {
       "feature": "views",
       "operation": "display",
-      "scenario": "hide_amounts",
-      "status": "blocked",
-      "reason": "Hide Amounts / privacy toggle is reached from the profile/Settings menu; drive.py blocks the Settings control and /settings is off limits."
+      "scenario": "hide_amounts_cancel",
+      "status": "uncaptured",
+      "reason": "The app has no Hide Amounts warning or Cancel; the click hides amounts at once."
     },
     {
       "feature": "views",

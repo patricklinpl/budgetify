@@ -655,6 +655,130 @@ CAT-05.
 | 6 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
 | 7 | `GET /api/v2/user` | 200 | - |
 
+## Drag a category with no money to another group
+
+Fixture: [`move/category_to_other_group.json`](move/category_to_other_group.json) · operation `move` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for).
+
+**UI steps**
+
+1. html5 drag of Vacation (Wants) onto Emergency fund (Needs, lower half)
+
+**Observed result**
+
+Vacation moved to the bottom of Needs (after Emergency fund); Wants lost it. All totals 0.00 so group totals did not change. Undo became enabled.
+
+**After reload**
+
+Vacation still in Needs after reload.
+
+**Notes**
+
+CAT-07. html5 mode. Undo enabled immediately after the move.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 3 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+
+## Drag the moved category back to Wants
+
+Fixture: [`move/category_to_other_group_back.json`](move/category_to_other_group_back.json) · operation `move` · captured 2026-12-15
+
+**Starting state**
+
+Vacation at the bottom of Needs.
+
+**UI steps**
+
+1. html5 drag of Vacation onto Entertainment (upper half)
+
+**Observed result**
+
+Vacation moved back to Wants but landed at the TOP of Wants (before Dining out), not before Entertainment.
+
+**After reload**
+
+Vacation first in Wants after reload.
+
+**Notes**
+
+CAT-07. Dropping across groups put it at the top of the target group. Original position (third in Wants) was restored afterwards with an unmarked within-group drag onto Stuff I forgot to plan for (lands before it). An earlier try onto Dining out 'before' was ignored.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+
+## Drag the category with 10.00 back to Wants
+
+Fixture: [`move/category_with_history_back.json`](move/category_with_history_back.json) · operation `move` · captured 2026-12-15
+
+**Starting state**
+
+Vacation in Needs with 10.00; Needs 10.00/10.00, Wants 0.00.
+
+**UI steps**
+
+1. html5 drag of Vacation onto Entertainment (upper half)
+
+**Observed result**
+
+Vacation back in Wants at the top; Wants group Assigned 10.00 Available 10.00, Needs 0.00. RTA 990.00.
+
+**After reload**
+
+Same after reload.
+
+**Notes**
+
+CAT-07. Then Vacation was returned to its original slot and unassigned (outside marks); RTA back to 1,000.00.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 3 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+
+## Drag a category with 10.00 assigned to another group
+
+Fixture: [`move/category_with_history_to_other_group.json`](move/category_with_history_to_other_group.json) · operation `move` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for). Vacation assigned 10.00 (typed 10 into its Assigned cell, unmarked setup); RTA 990.00; Wants group Assigned 10.00 Available 10.00.
+
+**UI steps**
+
+1. html5 drag of Vacation (Assigned 10.00, Available 10.00) onto Emergency fund (lower half)
+
+**Observed result**
+
+Vacation moved to bottom of Needs and kept Assigned 10.00 / Available 10.00 / Activity 0.00. Needs group row became Assigned 10.00, Available 10.00; Wants group went 10.00 -> 0.00. RTA stayed 990.00.
+
+**After reload**
+
+Same after reload (Needs 10.00/10.00, Wants 0.00, RTA 990.00).
+
+**Notes**
+
+CAT-07. Money follows the category. Setup (assign 10.00) and cleanup (unassign to 0.00, RTA back to 1,000.00) are outside the marks.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 3 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+
 ## Rename category then Cancel
 
 Fixture: [`rename_category/cancel.json`](rename_category/cancel.json) · operation `rename_category` · captured 2026-12-14
@@ -819,6 +943,129 @@ CAT-05. Edit popup offers name, Hide, Delete, Cancel, OK.
 | 6 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
 | 7 | `GET /api/v2/user` | 200 | - |
 
+## Drag the category back to its original place
+
+Fixture: [`reorder/category_restore.json`](reorder/category_restore.json) · operation `reorder` · captured 2026-12-15
+
+**Starting state**
+
+Needs: Transportation, Groceries, Health & Personal Care, Emergency fund.
+
+**UI steps**
+
+1. html5 drag of Groceries onto Transportation (upper half)
+
+**Observed result**
+
+Order returned to Groceries, Transportation, Health & Personal Care, Emergency fund.
+
+**After reload**
+
+Original order after reload.
+
+**Notes**
+
+CAT-07. html5 mode.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+
+## Drag a category below another in the same group
+
+Fixture: [`reorder/category_within_group.json`](reorder/category_within_group.json) · operation `reorder` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for).
+
+**UI steps**
+
+1. Needs group: html5 drag of Groceries onto Health & Personal Care (lower half)
+
+**Observed result**
+
+Order became Transportation, Groceries, Health & Personal Care, Emergency fund: Groceries moved down one place only (it landed after Transportation, before the drop target), not below the target. Drag mode: html5. Totals unchanged (all 0.00). Undo button was disabled after this drag.
+
+**After reload**
+
+Order Transportation, Groceries, Health & Personal Care, Emergency fund after drive.py reload.
+
+**Notes**
+
+CAT-07. Earlier attempts at this scenario: Groceries onto Transportation 'after' (the adjacent row) was ignored with no change; onto Health 'after' worked. The same drag semantics repeat below: dropping on the adjacent row is ignored, otherwise the item lands in the slot just before the drop target when moving down. Unverified rule. Preview fixture: syncBudgetData with be_subcategories.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+
+## Drag a category group above another
+
+Fixture: [`reorder/group_reorder.json`](reorder/group_reorder.json) · operation `reorder` · captured 2026-12-15
+
+**Starting state**
+
+Main plan, Dec 2026. Baseline: AUD Checking 1,000.00; AUD Car Loan -500.00; AUD Visa 0.00; AUD Mastercard 0.00; RTA 1,000.00. Order: Credit Card Payments(AUD Visa, AUD Mastercard, AUD LOC); Bills(Rent/Mortgage, Phone & Internet, Utilities); Needs(Groceries, Transportation, Health & Personal Care, Emergency fund); Wants(Dining out, Entertainment, Vacation, Stuff I forgot to plan for).
+
+**UI steps**
+
+1. html5 drag of the Wants group header onto Bills (upper half)
+
+**Observed result**
+
+Group order became Credit Card Payments, Wants, Bills, Needs.
+
+**After reload**
+
+Same order after reload.
+
+**Notes**
+
+CAT-07. html5. Restoring took several drags (no-op when the move is by one place; moving up by two works): ended with Bills moved before Needs. Preview fixture: syncBudgetData with be_master_categories.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_master_categories; response: none |
+
+## Undo a category drag
+
+Fixture: [`undo/undo_category_move.json`](undo/undo_category_move.json) · operation `undo` · captured 2026-12-15
+
+**Starting state**
+
+Vacation (10.00) first in Wants; Undo disabled.
+
+**UI steps**
+
+1. html5 drag of Vacation onto Emergency fund (Needs)
+2. Clicked Undo
+
+**Observed result**
+
+After the drag Undo was enabled and Vacation was in Needs; after clicking Undo Vacation was back in Wants (top) with Needs 0.00 and Wants 10.00; Undo disabled, Redo enabled.
+
+**After reload**
+
+Vacation in Wants after reload (the undo persisted).
+
+**Notes**
+
+CAT-07. Undo is offered for category moves.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 3 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_subcategories; response: none |
+| 4 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+
 ## Unhide a category
 
 Fixture: [`unhide_category/unhide.json`](unhide_category/unhide.json) · operation `unhide_category` · captured 2026-12-14
@@ -926,5 +1173,5 @@ CAT-05.
 
 ## Not captured or blocked
 
-- **move / category_to_other_group** (uncaptured): No menu-based move offered anywhere observed; drag only.
-- **reorder / category_reorder** (uncaptured): No menu-based move in the category or group edit popups or multi-select panel; drag only, which the driver cannot do.
+- **reorder / category_reorder** (uncaptured): Superseded: captured as categories/reorder/category_within_group and category_restore.
+- **reorder / group_restore** (uncaptured): The marked restore drag was ignored by the app; the restoring drags that worked were made outside the marks.

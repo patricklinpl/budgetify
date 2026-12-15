@@ -1,0 +1,1057 @@
+{
+  "feature": "register",
+  "operation": "import_review",
+  "scenario": "Manual transaction, then import a file row that matches it",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking Working 993.25: Cafe 4.25, Qfx Refund 3.00, Import Refund 7.00, Import Store 12.50 and Starting Balance, all imported rows approved and cleared.",
+  "ui_steps": [
+    "Add Transaction",
+    "payee AUD Match Store, category Groceries (chosen from the dropdown list with Enter), memo AUD match manual, outflow 3.21, date left at 15/12/2026, Save",
+    "File Import",
+    "drive.py upload aud_g1_match.csv (date 15/12/2026, AUD Match Store, AUD match 1, -3.21; Inflow=amount mapping was remembered)",
+    "Import",
+    "OK"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/file_based_import/parsings",
+    "query": null,
+    "operation_name": null,
+    "content_type": "multipart/form-data; boundary=<boundary>",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "headers": [
+        "date",
+        "payee",
+        "memo",
+        "amount"
+      ],
+      "first_row": [
+        "Date",
+        "Payee",
+        "Memo",
+        "Amount"
+      ],
+      "rows": [
+        [
+          "<redacted-text len=10>",
+          "AUD Match Store",
+          "AUD match 1",
+          "-3.21"
+        ]
+      ],
+      "default_headers": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    }
+  },
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncBudgetData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncBudgetData",
+          "request_data": {
+            "budget_version_id": "plan_version_1",
+            "sync_type": "delta",
+            "starting_device_knowledge": 0,
+            "ending_device_knowledge": 1,
+            "device_knowledge_of_server": 614,
+            "calculated_entities_included": false,
+            "schema_version": 46,
+            "schema_version_of_knowledge": 46,
+            "changed_entities": {
+              "be_payees": [
+                {
+                  "id": "payee_41",
+                  "is_tombstone": false,
+                  "entities_account_id": null,
+                  "enabled": true,
+                  "auto_fill_subcategory_id": "category_7",
+                  "auto_fill_user_defined_subcategory_id": null,
+                  "auto_fill_memo": null,
+                  "auto_fill_amount": 0,
+                  "auto_fill_subcategory_enabled": true,
+                  "auto_fill_memo_enabled": false,
+                  "auto_fill_amount_enabled": false,
+                  "rename_on_import_enabled": true,
+                  "name": "AUD Match Store",
+                  "internal_name": null
+                }
+              ],
+              "be_transaction_groups": [
+                {
+                  "id": "transaction_group_61",
+                  "be_transaction": {
+                    "id": "transaction_group_61",
+                    "is_tombstone": false,
+                    "entities_account_id": "account_1",
+                    "entities_payee_id": "payee_41",
+                    "entities_subcategory_id": "category_7",
+                    "entities_scheduled_transaction_id": null,
+                    "date": "2026-12-15",
+                    "date_entered_from_schedule": null,
+                    "amount": -3210,
+                    "cash_amount": 0,
+                    "credit_amount": 0,
+                    "credit_amount_adjusted": 0,
+                    "subcategory_credit_amount_preceding": 0,
+                    "memo": "AUD match manual",
+                    "cleared": "Uncleared",
+                    "accepted": true,
+                    "check_number": null,
+                    "flag": null,
+                    "transfer_account_id": null,
+                    "transfer_transaction_id": null,
+                    "transfer_subtransaction_id": null,
+                    "matched_transaction_id": null,
+                    "ynab_id": null,
+                    "imported_payee": null,
+                    "imported_date": null,
+                    "original_imported_payee": null,
+                    "provider_cleansed_payee": null,
+                    "source": null,
+                    "debt_transaction_type": null
+                  },
+                  "be_subtransactions": null
+                }
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "error": null,
+          "current_server_knowledge": 616,
+          "server_knowledge_of_device": 1,
+          "schema_version_of_server": 46,
+          "schema_version_of_response": 46,
+          "changed_entities": {
+            "first_month": "2026-11-01",
+            "last_month": "2026-12-01",
+            "be_budget": null,
+            "be_accounts": [],
+            "be_account_calculations": [
+              {
+                "id": "ac/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "cleared_balance": -6750,
+                "uncleared_balance": 996790,
+                "info_count": 0,
+                "warning_count": 2,
+                "error_count": 0,
+                "transaction_count": 6,
+                "debt_last_payment_date": null,
+                "debt_payments": null
+              }
+            ],
+            "be_monthly_account_calculations": [
+              {
+                "id": "mac/2026-12/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "month": "2026-12-01",
+                "cleared_balance": -6750,
+                "uncleared_balance": 996790,
+                "rolling_balance": 990040,
+                "info_count": 0,
+                "warning_count": 2,
+                "error_count": 0,
+                "transaction_count": 6,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              },
+              {
+                "id": "mac/2027-01/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "month": "2027-01-01",
+                "cleared_balance": 0,
+                "uncleared_balance": 0,
+                "rolling_balance": 990040,
+                "info_count": 0,
+                "warning_count": 0,
+                "error_count": 0,
+                "transaction_count": 0,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              }
+            ],
+            "be_account_mappings": [],
+            "be_master_categories": [],
+            "be_money_movements": [],
+            "be_money_movement_groups": [],
+            "be_monthly_budget_calculations": [
+              {
+                "id": "mbc/2026-12/plan_version_1",
+                "entities_monthly_budget_id": "mb/2026-12/plan_version_1",
+                "is_tombstone": false,
+                "immediate_income": 1010000,
+                "budgeted": 0,
+                "cash_outflows": -19960,
+                "credit_outflows": 0,
+                "balance": -19960,
+                "over_spent": -19960,
+                "available_to_budget": 1010000,
+                "uncategorized_cash_outflows": -16750,
+                "uncategorized_credit_outflows": 0,
+                "uncategorized_balance": -16750,
+                "additional_to_be_budgeted": 0,
+                "age_of_money": null,
+                "previous_income": 0,
+                "deferred_income": 0,
+                "hidden_budgeted": 0,
+                "hidden_cash_outflows": 0,
+                "hidden_credit_outflows": 0,
+                "hidden_balance": 0
+              },
+              {
+                "id": "mbc/2027-01/plan_version_1",
+                "entities_monthly_budget_id": "mb/2027-01/plan_version_1",
+                "is_tombstone": false,
+                "immediate_income": 0,
+                "budgeted": 0,
+                "cash_outflows": 0,
+                "credit_outflows": 0,
+                "balance": 0,
+                "over_spent": 0,
+                "available_to_budget": 990040,
+                "uncategorized_cash_outflows": 0,
+                "uncategorized_credit_outflows": 0,
+                "uncategorized_balance": 0,
+                "additional_to_be_budgeted": 0,
+                "age_of_money": null,
+                "previous_income": 0,
+                "deferred_income": 0,
+                "hidden_budgeted": 0,
+                "hidden_cash_outflows": 0,
+                "hidden_credit_outflows": 0,
+                "hidden_balance": 0
+              }
+            ],
+            "be_monthly_budgets": [],
+            "be_monthly_subcategory_budget_calculations": [
+              {
+                "id": "mcbc/2026-12/category_7",
+                "entities_monthly_subcategory_budget_id": "mcb/2026-12/category_7",
+                "is_tombstone": false,
+                "cash_outflows": -3210,
+                "positive_cash_outflows": 0,
+                "credit_outflows": 0,
+                "balance": -3210,
+                "budgeted_cash_outflows": 0,
+                "budgeted_credit_outflows": 0,
+                "unbudgeted_cash_outflows": -3210,
+                "unbudgeted_credit_outflows": 0,
+                "budgeted_previous_month": 0,
+                "spent_previous_month": 0,
+                "payment_previous_month": 0,
+                "balance_previous_month": 0,
+                "budgeted_average": null,
+                "spent_average": null,
+                "payment_average": null,
+                "budgeted_spending": null,
+                "all_spending": null,
+                "all_spending_since_last_payment": null,
+                "ccpc_missing_overspending": 0,
+                "ccpc_missing_uncategorized": 0,
+                "additional_to_be_budgeted": null,
+                "upcoming_transactions": 0,
+                "upcoming_transactions_count": 0,
+                "upcoming_transactions_first_date": null,
+                "goal_overall_funded": null,
+                "goal_overall_outflows": -3210,
+                "goal_under_funded": null,
+                "goal_target": 0,
+                "goal_overall_left": null,
+                "goal_expected_completion": null,
+                "goal_percentage_complete": null,
+                "overspending_affects_buffer": true
+              },
+              {
+                "id": "mcbc/2027-01/category_7",
+                "entities_monthly_subcategory_budget_id": "mcb/2027-01/category_7",
+                "is_tombstone": false,
+                "cash_outflows": 0,
+                "positive_cash_outflows": 0,
+                "credit_outflows": 0,
+                "balance": 0,
+                "budgeted_cash_outflows": 0,
+                "budgeted_credit_outflows": 0,
+                "unbudgeted_cash_outflows": 0,
+                "unbudgeted_credit_outflows": 0,
+                "budgeted_previous_month": 0,
+                "spent_previous_month": -3210,
+                "payment_previous_month": 0,
+                "balance_previous_month": -3210,
+                "budgeted_average": 0,
+                "spent_average": -3210,
+                "payment_average": 0,
+                "budgeted_spending": null,
+                "all_spending": null,
+                "all_spending_since_last_payment": null,
+                "ccpc_missing_overspending": 0,
+                "ccpc_missing_uncategorized": 0,
+                "additional_to_be_budgeted": null,
+                "upcoming_transactions": 0,
+                "upcoming_transactions_count": 0,
+                "upcoming_transactions_first_date": null,
+                "goal_overall_funded": null,
+                "goal_overall_outflows": 0,
+                "goal_under_funded": null,
+                "goal_target": 0,
+                "goal_overall_left": null,
+                "goal_expected_completion": null,
+                "goal_percentage_complete": null,
+                "overspending_affects_buffer": true
+              }
+            ],
+            "be_monthly_subcategory_budgets": [],
+            "be_onboarding_events": [],
+            "be_onboarding_targets": [],
+            "be_payee_locations": [],
+            "be_payee_rename_conditions": [],
+            "be_payees": [],
+            "be_scheduled_subtransactions": [],
+            "be_scheduled_transactions": [],
+            "be_settings": [],
+            "be_expected_income": null,
+            "be_subcategories": [],
+            "be_subtransactions": [],
+            "be_transactions": [
+              {
+                "id": "transaction_group_61",
+                "ynab_id": null,
+                "is_tombstone": false,
+                "source": null,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_41",
+                "entities_subcategory_id": "category_7",
+                "entities_scheduled_transaction_id": null,
+                "imported_payee": null,
+                "original_imported_payee": null,
+                "provider_cleansed_payee": null,
+                "date": "2026-12-15",
+                "imported_date": null,
+                "date_entered_from_schedule": null,
+                "amount": -3210,
+                "cash_amount": -3210,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": "AUD match manual",
+                "cleared": "Uncleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "debt_transaction_type": null
+              }
+            ],
+            "be_transaction_images": []
+          }
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncBudgetData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncBudgetData",
+          "request_data": {
+            "budget_version_id": "plan_version_1",
+            "sync_type": "delta",
+            "starting_device_knowledge": 1,
+            "ending_device_knowledge": 3,
+            "device_knowledge_of_server": 614,
+            "calculated_entities_included": false,
+            "schema_version": 46,
+            "schema_version_of_knowledge": 46,
+            "changed_entities": {
+              "be_payees": [
+                {
+                  "id": "payee_41",
+                  "is_tombstone": false,
+                  "entities_account_id": null,
+                  "enabled": true,
+                  "auto_fill_subcategory_id": "category_7",
+                  "auto_fill_user_defined_subcategory_id": null,
+                  "auto_fill_memo": null,
+                  "auto_fill_amount": 0,
+                  "auto_fill_subcategory_enabled": true,
+                  "auto_fill_memo_enabled": false,
+                  "auto_fill_amount_enabled": false,
+                  "rename_on_import_enabled": true,
+                  "name": "AUD Match Store",
+                  "internal_name": null
+                }
+              ],
+              "be_transaction_groups": [
+                {
+                  "id": "transaction_group_61",
+                  "be_transaction": {
+                    "id": "transaction_group_61",
+                    "is_tombstone": false,
+                    "entities_account_id": "account_1",
+                    "entities_payee_id": "payee_41",
+                    "entities_subcategory_id": "category_7",
+                    "entities_scheduled_transaction_id": null,
+                    "date": "2026-12-15",
+                    "date_entered_from_schedule": null,
+                    "amount": -3210,
+                    "cash_amount": 0,
+                    "credit_amount": 0,
+                    "credit_amount_adjusted": 0,
+                    "subcategory_credit_amount_preceding": 0,
+                    "memo": "AUD match manual",
+                    "cleared": "Uncleared",
+                    "accepted": true,
+                    "check_number": null,
+                    "flag": null,
+                    "transfer_account_id": null,
+                    "transfer_transaction_id": null,
+                    "transfer_subtransaction_id": null,
+                    "matched_transaction_id": null,
+                    "ynab_id": null,
+                    "imported_payee": null,
+                    "imported_date": null,
+                    "original_imported_payee": null,
+                    "provider_cleansed_payee": null,
+                    "source": null,
+                    "debt_transaction_type": null
+                  },
+                  "be_subtransactions": null
+                }
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "error": null,
+          "current_server_knowledge": 617,
+          "server_knowledge_of_device": 3,
+          "schema_version_of_server": 46,
+          "schema_version_of_response": 46,
+          "changed_entities": {
+            "first_month": "2026-11-01",
+            "last_month": "2026-12-01",
+            "be_budget": null,
+            "be_accounts": [],
+            "be_account_calculations": [
+              {
+                "id": "ac/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "cleared_balance": -6750,
+                "uncleared_balance": 996790,
+                "info_count": 0,
+                "warning_count": 2,
+                "error_count": 0,
+                "transaction_count": 6,
+                "debt_last_payment_date": null,
+                "debt_payments": null
+              }
+            ],
+            "be_monthly_account_calculations": [
+              {
+                "id": "mac/2026-12/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "month": "2026-12-01",
+                "cleared_balance": -6750,
+                "uncleared_balance": 996790,
+                "rolling_balance": 990040,
+                "info_count": 0,
+                "warning_count": 2,
+                "error_count": 0,
+                "transaction_count": 6,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              },
+              {
+                "id": "mac/2027-01/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "month": "2027-01-01",
+                "cleared_balance": 0,
+                "uncleared_balance": 0,
+                "rolling_balance": 990040,
+                "info_count": 0,
+                "warning_count": 0,
+                "error_count": 0,
+                "transaction_count": 0,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              }
+            ],
+            "be_account_mappings": [],
+            "be_master_categories": [],
+            "be_money_movements": [],
+            "be_money_movement_groups": [],
+            "be_monthly_budget_calculations": [
+              {
+                "id": "mbc/2026-12/plan_version_1",
+                "entities_monthly_budget_id": "mb/2026-12/plan_version_1",
+                "is_tombstone": false,
+                "immediate_income": 1010000,
+                "budgeted": 0,
+                "cash_outflows": -19960,
+                "credit_outflows": 0,
+                "balance": -19960,
+                "over_spent": -19960,
+                "available_to_budget": 1010000,
+                "uncategorized_cash_outflows": -16750,
+                "uncategorized_credit_outflows": 0,
+                "uncategorized_balance": -16750,
+                "additional_to_be_budgeted": 0,
+                "age_of_money": null,
+                "previous_income": 0,
+                "deferred_income": 0,
+                "hidden_budgeted": 0,
+                "hidden_cash_outflows": 0,
+                "hidden_credit_outflows": 0,
+                "hidden_balance": 0
+              },
+              {
+                "id": "mbc/2027-01/plan_version_1",
+                "entities_monthly_budget_id": "mb/2027-01/plan_version_1",
+                "is_tombstone": false,
+                "immediate_income": 0,
+                "budgeted": 0,
+                "cash_outflows": 0,
+                "credit_outflows": 0,
+                "balance": 0,
+                "over_spent": 0,
+                "available_to_budget": 990040,
+                "uncategorized_cash_outflows": 0,
+                "uncategorized_credit_outflows": 0,
+                "uncategorized_balance": 0,
+                "additional_to_be_budgeted": 0,
+                "age_of_money": null,
+                "previous_income": 0,
+                "deferred_income": 0,
+                "hidden_budgeted": 0,
+                "hidden_cash_outflows": 0,
+                "hidden_credit_outflows": 0,
+                "hidden_balance": 0
+              }
+            ],
+            "be_monthly_budgets": [],
+            "be_monthly_subcategory_budget_calculations": [
+              {
+                "id": "mcbc/2026-12/category_7",
+                "entities_monthly_subcategory_budget_id": "mcb/2026-12/category_7",
+                "is_tombstone": false,
+                "cash_outflows": -3210,
+                "positive_cash_outflows": 0,
+                "credit_outflows": 0,
+                "balance": -3210,
+                "budgeted_cash_outflows": 0,
+                "budgeted_credit_outflows": 0,
+                "unbudgeted_cash_outflows": -3210,
+                "unbudgeted_credit_outflows": 0,
+                "budgeted_previous_month": 0,
+                "spent_previous_month": 0,
+                "payment_previous_month": 0,
+                "balance_previous_month": 0,
+                "budgeted_average": null,
+                "spent_average": null,
+                "payment_average": null,
+                "budgeted_spending": null,
+                "all_spending": null,
+                "all_spending_since_last_payment": null,
+                "ccpc_missing_overspending": 0,
+                "ccpc_missing_uncategorized": 0,
+                "additional_to_be_budgeted": null,
+                "upcoming_transactions": 0,
+                "upcoming_transactions_count": 0,
+                "upcoming_transactions_first_date": null,
+                "goal_overall_funded": null,
+                "goal_overall_outflows": -3210,
+                "goal_under_funded": null,
+                "goal_target": 0,
+                "goal_overall_left": null,
+                "goal_expected_completion": null,
+                "goal_percentage_complete": null,
+                "overspending_affects_buffer": true
+              },
+              {
+                "id": "mcbc/2027-01/category_7",
+                "entities_monthly_subcategory_budget_id": "mcb/2027-01/category_7",
+                "is_tombstone": false,
+                "cash_outflows": 0,
+                "positive_cash_outflows": 0,
+                "credit_outflows": 0,
+                "balance": 0,
+                "budgeted_cash_outflows": 0,
+                "budgeted_credit_outflows": 0,
+                "unbudgeted_cash_outflows": 0,
+                "unbudgeted_credit_outflows": 0,
+                "budgeted_previous_month": 0,
+                "spent_previous_month": -3210,
+                "payment_previous_month": 0,
+                "balance_previous_month": -3210,
+                "budgeted_average": 0,
+                "spent_average": -3210,
+                "payment_average": 0,
+                "budgeted_spending": null,
+                "all_spending": null,
+                "all_spending_since_last_payment": null,
+                "ccpc_missing_overspending": 0,
+                "ccpc_missing_uncategorized": 0,
+                "additional_to_be_budgeted": null,
+                "upcoming_transactions": 0,
+                "upcoming_transactions_count": 0,
+                "upcoming_transactions_first_date": null,
+                "goal_overall_funded": null,
+                "goal_overall_outflows": 0,
+                "goal_under_funded": null,
+                "goal_target": 0,
+                "goal_overall_left": null,
+                "goal_expected_completion": null,
+                "goal_percentage_complete": null,
+                "overspending_affects_buffer": true
+              }
+            ],
+            "be_monthly_subcategory_budgets": [],
+            "be_onboarding_events": [],
+            "be_onboarding_targets": [],
+            "be_payee_locations": [],
+            "be_payee_rename_conditions": [],
+            "be_payees": [],
+            "be_scheduled_subtransactions": [],
+            "be_scheduled_transactions": [],
+            "be_settings": [],
+            "be_expected_income": null,
+            "be_subcategories": [],
+            "be_subtransactions": [],
+            "be_transactions": [
+              {
+                "id": "transaction_group_61",
+                "ynab_id": null,
+                "is_tombstone": false,
+                "source": null,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_41",
+                "entities_subcategory_id": "category_7",
+                "entities_scheduled_transaction_id": null,
+                "imported_payee": null,
+                "original_imported_payee": null,
+                "provider_cleansed_payee": null,
+                "date": "2026-12-15",
+                "imported_date": null,
+                "date_entered_from_schedule": null,
+                "amount": -3210,
+                "cash_amount": -3210,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": "AUD match manual",
+                "cleared": "Uncleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "debt_transaction_type": null
+              }
+            ],
+            "be_transaction_images": []
+          }
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/setting",
+        "query": null,
+        "operation_name": null,
+        "content_type": null,
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "entities_account_id": "account_1",
+          "csv_field_mapping": {
+            "date": "date",
+            "memo": "<redacted-text len=4>",
+            "inflow": "amount",
+            "payeeName": "payee"
+          },
+          "swap_inflow_and_outflow": false,
+          "no_header_row": false,
+          "import_memos": true,
+          "swap_memo_with_payee": false,
+          "date_format": null,
+          "remember": true
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/enrichments",
+        "query": null,
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": {
+          "enrichment": {
+            "transactions": [
+              {
+                "date": "2026-12-15",
+                "amount": -3210,
+                "payee": "AUD Match Store",
+                "memo": "AUD match 1"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "new_count": 0,
+          "existing_count": 1,
+          "transfer_count": 0,
+          "transactions": [
+            {
+              "id": "matched_transaction_1",
+              "ynab_id": "YNAB:-3210:2026-12-15:1",
+              "date": "2026-12-15",
+              "imported_date": "2026-12-15",
+              "amount": -3210,
+              "memo": "AUD match 1",
+              "cleared": "Cleared",
+              "source": "matched_import",
+              "accepted": false,
+              "entities_account_id": "account_1",
+              "imported_payee": "{\"payeeId\":\"payee_41\",\"accountId\":\"account_1\",\"subCategoryId\":\"category_7\",\"importedPayee\":\"Aud Match Store\",\"amount\":-3210,\"cleared\":\"Uncleared\",\"importedSource\":\"Imported\",\"accepted\":true}",
+              "original_imported_payee": "AUD Match Store",
+              "entities_payee_id": "payee_41",
+              "payee_name": "AUD Match Store",
+              "entities_subcategory_id": "category_7",
+              "transfer_account_id": null,
+              "transfer_transaction_id": null,
+              "matched_transaction_id": "transaction_group_61"
+            },
+            {
+              "id": "transaction_group_61",
+              "ynab_id": "YNAB:-3210:2026-12-15:1",
+              "date": "2026-12-15",
+              "imported_date": "2026-12-15",
+              "amount": -3210,
+              "memo": "AUD match manual",
+              "cleared": "Cleared",
+              "source": "Imported",
+              "accepted": true,
+              "entities_account_id": "account_1",
+              "imported_payee": "<redacted-text len=15>",
+              "original_imported_payee": "AUD Match Store",
+              "entities_payee_id": "payee_41",
+              "payee_name": "AUD Match Store",
+              "entities_subcategory_id": "category_7",
+              "transfer_account_id": null,
+              "transfer_transaction_id": null,
+              "matched_transaction_id": "matched_transaction_1"
+            }
+          ],
+          "payees": []
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "host": "app.ynab.com",
+        "path_template": "/api/file_based_import/accounts/{id}/setting",
+        "query": null,
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": {
+          "setting": {
+            "csv_field_mapping": {
+              "date": "date",
+              "payeeName": "payee",
+              "memo": "<redacted-text len=4>",
+              "inflow": "amount"
+            },
+            "swap_inflow_and_outflow": false,
+            "no_header_row": false,
+            "import_memos": true,
+            "swap_memo_with_payee": false,
+            "date_format": "DD/MM/YYYY",
+            "remember": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "entities_account_id": "account_1",
+          "csv_field_mapping": {
+            "date": "date",
+            "payeeName": "payee",
+            "memo": "<redacted-text len=4>",
+            "inflow": "amount"
+          },
+          "swap_inflow_and_outflow": false,
+          "no_header_row": false,
+          "import_memos": true,
+          "swap_memo_with_payee": false,
+          "date_format": "DD/MM/YYYY",
+          "remember": true
+        }
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncBudgetData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncBudgetData",
+          "request_data": {
+            "budget_version_id": "plan_version_1",
+            "sync_type": "delta",
+            "starting_device_knowledge": 3,
+            "ending_device_knowledge": 11,
+            "device_knowledge_of_server": 617,
+            "calculated_entities_included": false,
+            "schema_version": 46,
+            "schema_version_of_knowledge": 46,
+            "changed_entities": {
+              "be_transaction_groups": [
+                {
+                  "id": "transaction_group_61",
+                  "be_transaction": {
+                    "id": "transaction_group_61",
+                    "is_tombstone": false,
+                    "entities_account_id": "account_1",
+                    "entities_payee_id": "payee_41",
+                    "entities_subcategory_id": "category_7",
+                    "entities_scheduled_transaction_id": null,
+                    "date": "2026-12-15",
+                    "date_entered_from_schedule": null,
+                    "amount": -3210,
+                    "cash_amount": -3210,
+                    "credit_amount": 0,
+                    "credit_amount_adjusted": 0,
+                    "subcategory_credit_amount_preceding": 0,
+                    "memo": "AUD match manual",
+                    "cleared": "Cleared",
+                    "accepted": true,
+                    "check_number": null,
+                    "flag": null,
+                    "transfer_account_id": null,
+                    "transfer_transaction_id": null,
+                    "transfer_subtransaction_id": null,
+                    "matched_transaction_id": "matched_transaction_1",
+                    "ynab_id": "YNAB:-3210:2026-12-15:1",
+                    "imported_payee": "<redacted-text len=15>",
+                    "imported_date": "2026-12-15",
+                    "original_imported_payee": "AUD Match Store",
+                    "provider_cleansed_payee": null,
+                    "source": "Imported",
+                    "debt_transaction_type": null
+                  },
+                  "be_subtransactions": null
+                },
+                {
+                  "id": "matched_transaction_1",
+                  "be_transaction": {
+                    "id": "matched_transaction_1",
+                    "is_tombstone": false,
+                    "entities_account_id": "account_1",
+                    "entities_payee_id": "payee_41",
+                    "entities_subcategory_id": "category_7",
+                    "entities_scheduled_transaction_id": null,
+                    "date": "2026-12-15",
+                    "date_entered_from_schedule": null,
+                    "amount": -3210,
+                    "cash_amount": 0,
+                    "credit_amount": 0,
+                    "credit_amount_adjusted": 0,
+                    "subcategory_credit_amount_preceding": 0,
+                    "memo": "AUD match 1",
+                    "cleared": "Cleared",
+                    "accepted": false,
+                    "check_number": null,
+                    "flag": null,
+                    "transfer_account_id": null,
+                    "transfer_transaction_id": null,
+                    "transfer_subtransaction_id": null,
+                    "matched_transaction_id": "transaction_group_61",
+                    "ynab_id": "YNAB:-3210:2026-12-15:1",
+                    "imported_payee": "{\"payeeId\":\"payee_41\",\"accountId\":\"account_1\",\"subCategoryId\":\"category_7\",\"importedPayee\":\"Aud Match Store\",\"amount\":-3210,\"cleared\":\"Uncleared\",\"importedSource\":\"Imported\",\"accepted\":true}",
+                    "imported_date": "2026-12-15",
+                    "original_imported_payee": "AUD Match Store",
+                    "provider_cleansed_payee": null,
+                    "source": "matched_import",
+                    "debt_transaction_type": null
+                  },
+                  "be_subtransactions": null
+                }
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "error": null,
+          "current_server_knowledge": 619,
+          "server_knowledge_of_device": 11,
+          "schema_version_of_server": 46,
+          "schema_version_of_response": 46,
+          "changed_entities": {
+            "first_month": "2026-11-01",
+            "last_month": "2026-12-01",
+            "be_budget": null,
+            "be_accounts": [],
+            "be_account_calculations": [
+              {
+                "id": "ac/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "cleared_balance": -9960,
+                "uncleared_balance": 1000000,
+                "info_count": 0,
+                "warning_count": 2,
+                "error_count": 0,
+                "transaction_count": 6,
+                "debt_last_payment_date": null,
+                "debt_payments": null
+              }
+            ],
+            "be_monthly_account_calculations": [
+              {
+                "id": "mac/2026-12/account_1",
+                "entities_account_id": "account_1",
+                "is_tombstone": false,
+                "month": "2026-12-01",
+                "cleared_balance": -9960,
+                "uncleared_balance": 1000000,
+                "rolling_balance": 990040,
+                "info_count": 0,
+                "warning_count": 2,
+                "error_count": 0,
+                "transaction_count": 6,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              }
+            ],
+            "be_account_mappings": [],
+            "be_master_categories": [],
+            "be_money_movements": [],
+            "be_money_movement_groups": [],
+            "be_monthly_budget_calculations": [],
+            "be_monthly_budgets": [],
+            "be_monthly_subcategory_budget_calculations": [],
+            "be_monthly_subcategory_budgets": [],
+            "be_onboarding_events": [],
+            "be_onboarding_targets": [],
+            "be_payee_locations": [],
+            "be_payee_rename_conditions": [],
+            "be_payees": [],
+            "be_scheduled_subtransactions": [],
+            "be_scheduled_transactions": [],
+            "be_settings": [],
+            "be_expected_income": null,
+            "be_subcategories": [],
+            "be_subtransactions": [],
+            "be_transactions": [],
+            "be_transaction_images": []
+          }
+        }
+      },
+      "failed": null
+    }
+  ],
+  "observed_result": "Manual row saved as uncleared (Needs: Groceries). After import the dialog was titled Import Matched: 1 transaction ... All transactions were matched to already entered or imported transactions. No second row was added: one row AUD Match Store 3.21, still category Needs: Groceries, memo still AUD match manual (not replaced by AUD match 1), payee kept the manually typed casing AUD Match Store. The row became cleared (This transaction is cleared). Cleared balance -6.75 -> -9.96, Uncleared 1,000.00, Working 993.25 -> 990.04.",
+  "survived_reload": "checked at end of batch",
+  "notes": "Requirement MATCH-01. Whether a match link is stored is unverified; unmatch is a separate scenario.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 6, \"non_json_body_omitted\": 1, \"uuid\": 83}"
+}

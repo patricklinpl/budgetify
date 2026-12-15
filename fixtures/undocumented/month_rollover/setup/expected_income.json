@@ -1,0 +1,95 @@
+{
+  "feature": "Month rollover",
+  "operation": "setup",
+  "scenario": "Setup: Cost to Be Me expected income 1000 (#329)",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "Vacation row was still ticked; unticked it so the summary panel showed 'Enter your expected income'.",
+  "ui_steps": [
+    "click Enter your expected income",
+    "clear the pre-filled field, type 1000.00",
+    "Save"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 29,
+        "ending_device_knowledge": 30,
+        "device_knowledge_of_server": 812,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_expected_income": {
+            "id": "plan_version_1",
+            "user_entered_income": 1000000,
+            "is_tombstone": false
+          }
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 813,
+      "server_knowledge_of_device": 30,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-11-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [],
+        "be_monthly_account_calculations": [],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_expected_income"
+    ],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Cost to Be Me: December's Targets 0.00, Expected Income 1,000.00. RTA unchanged (850.00).",
+  "survived_reload": "Not reloaded in this window; one reload happened in before_boundary/december and the values below are as shown there.",
+  "notes": "#329 carry-forward value; must survive into January.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"uuid\": 2}"
+}

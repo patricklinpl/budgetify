@@ -1,0 +1,101 @@
+{
+  "feature": "payees",
+  "operation": "renaming_rule",
+  "scenario": "Change the renaming rule from Contains to Is",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Store rule: Contains AUD Import Store.",
+  "ui_steps": [
+    "Settings > Manage Payees > AUD Store",
+    "select the rule dropdown to Is (drive.py select; the control redraws, options read back current: Is)",
+    "Done",
+    "reload",
+    "reopen AUD Store"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 2,
+        "ending_device_knowledge": 3,
+        "device_knowledge_of_server": 637,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_payee_rename_conditions": [
+            {
+              "id": "payee_rename_condition_1",
+              "is_tombstone": false,
+              "entities_payee_id": "payee_8",
+              "operator": "Is",
+              "operand": "AUD Import Store"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 638,
+      "server_knowledge_of_device": 3,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-11-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [],
+        "be_monthly_account_calculations": [],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_payee_rename_conditions"
+    ],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "The rule showed Is with text AUD Import Store; no confirmation or Save control. After reload the rule still read Is / AUD Import Store.",
+  "survived_reload": "yes",
+  "notes": "Requirement PAYEE-04. Whether Is renames on exact match only was not exercised by a further import (the imported payee is exactly AUD Import Store, so it would match under both).",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"uuid\": 3}"
+}

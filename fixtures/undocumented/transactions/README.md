@@ -102,6 +102,39 @@ TX-01. Plan Activity/Available not recorded for this scenario. New payee AUD Sto
 |---|---|---|---|
 | 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
 
+## Save and add another
+
+Fixture: [`add/save_and_add_another.json`](add/save_and_add_another.json) · operation `add` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 1,000.00, no extra rows
+
+**UI steps**
+
+1. Add Transaction
+2. payee AUD Store, category Vacation (from lists), memo AUD saa one, outflow 5.00
+3. click Save and add another
+4. in the fresh form: payee AUD Store, memo AUD saa two, outflow 6.00
+5. Save
+
+**Observed result**
+
+First row saved (AUD Store, Vacation, 5.00) and a new blank add-form opened at once with the date kept at 15/12/2026 and payee/category/memo/amount empty. Second row then saved (category Vacation auto-filled from the payee, 6.00). Checking 1,000.00 -> 989.00.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+TX-ADD-ANOTHER-01. Rows dated today.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
+
 ## Enter an unparseable date (99/99/9999) in a new transaction
 
 Fixture: [`add/validation_bad_date.json`](add/validation_bad_date.json) · operation `add` · captured 2026-12-15
@@ -507,6 +540,75 @@ TX-01 payee autofill. Earlier observation: AUD Store was auto-filled with 'Wants
 
 **Requests:** no first-party request was observed during this scenario (an observation, not a claim that the feature is client-only).
 
+## Split total mismatch: Adjust Manually
+
+Fixture: [`split/adjust_manually.json`](split/adjust_manually.json) · operation `split` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 959.00
+
+**UI steps**
+
+1. Add Transaction
+2. payee AUD Store, memo AUD split manual, outflow 30.00
+3. category Split (Multiple Categories)
+4. line 1 Groceries 20.00, line 2 Vacation 5.00
+5. Save -> prompt
+6. Adjust Manually
+7. changed line 2 Vacation outflow to 10.00
+8. Save
+
+**Observed result**
+
+Adjust Manually closed the prompt and kept the editor open with 'Amount remaining to assign: 5.00' shown; no row was saved until I edited line 2 to 10.00 and pressed Save (lines 20.00 + 10.00 = 30.00). Checking 959.00 -> 929.00.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+TX-SPLIT-03. Window covers the first Save (prompt) through the final Save.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_subtransactions, be_transactions |
+
+## Split total mismatch: Auto-Distribute
+
+Fixture: [`split/auto_distribute.json`](split/auto_distribute.json) · operation `split` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 989.00
+
+**UI steps**
+
+1. Add Transaction
+2. payee AUD Store, memo AUD split auto, outflow 30.00
+3. category: Split (Multiple Categories)
+4. line 1 Groceries 20.00, line 2 Vacation 5.00 (sum 25.00)
+5. Save (prompt appeared: 'The total is -30.00, but the splits add up to -25.00. How would you like to handle the unassigned -5.00?' with Auto-Distribute / Update Total / Adjust Manually)
+6. Auto-Distribute
+7. Save
+
+**Observed result**
+
+Auto-Distribute scaled the lines proportionally in the open editor: Groceries 20.00 -> 24.00 and Vacation 5.00 -> 6.00 (total stays 30.00); the editor stayed open until the second Save, which posted the split. Checking 989.00 -> 959.00.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+TX-SPLIT-01. The recorded window covers the second Save only (the first Save only raised the prompt; the Auto-Distribute click rewrote the lines locally, unverified whether it made a request).
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_subtransactions, be_transactions |
+
 ## Convert a split back to a single category
 
 Fixture: [`split/convert_to_single.json`](split/convert_to_single.json) · operation `split` · captured 2026-12-15
@@ -537,6 +639,39 @@ TX-SPLIT-01/02. Observed: dropping the split leaves the transaction uncategorize
 | # | Request | Status | Changed entities |
 |---|---|---|---|
 | 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations |
+
+## Split with an outflow line and an inflow line
+
+Fixture: [`split/mixed_signs.json`](split/mixed_signs.json) · operation `split` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 929.00
+
+**UI steps**
+
+1. Add Transaction
+2. payee AUD Store, memo AUD split mixed, outflow 10.00
+3. category Split (Multiple Categories)
+4. line 1 Groceries outflow 20.00
+5. line 2 Vacation inflow 10.00 (outflow emptied)
+6. Save
+
+**Observed result**
+
+No mismatch prompt: lines 20.00 outflow and 10.00 inflow net to the 10.00 outflow total. Row saved with the Groceries line shown as outflow 20.00 and the Vacation line as inflow 10.00. Checking 929.00 -> 919.00.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+TX-SPLIT-04.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_subtransactions, be_transactions |
 
 ## Remove a split line by blanking its amount
 
@@ -671,5 +806,5 @@ TX-SPLIT-01 mismatch (total30/children25/remainder5). Auto-Distribute and Adjust
 ## Not captured or blocked
 
 - **edit / cancel_escape** (uncaptured): No-op window: the editor never opened.
-- **split / auto_distribute_adjust_manually** (uncaptured): Time; only Update Total was exercised (TX-SPLIT-01/02/03). The prompt offered all three buttons.
+- **split / auto_distribute_adjust_manually** (uncaptured): Superseded: captured as transactions/split/auto_distribute and transactions/split/adjust_manually.
 - **split / remove_line** (uncaptured): No-op window: the removal was not saved.

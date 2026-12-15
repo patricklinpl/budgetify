@@ -1,0 +1,156 @@
+{
+  "feature": "Scheduled transactions",
+  "operation": "create",
+  "scenario": "Create monthly schedule starting on the 31st",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking, no schedules, RTA 1,000.00, balance 1,000.00",
+  "ui_steps": [
+    "Add Transaction",
+    "date 31/01/2027",
+    "payee AUD Store (picked from list)",
+    "category Vacation (picked from list, not Create)",
+    "memo AUD sched monthly 31",
+    "outflow 10.00",
+    "clicked date field, select Repeat = Monthly (read back: Monthly)",
+    "Save"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 0,
+        "ending_device_knowledge": 1,
+        "device_knowledge_of_server": 652,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_scheduled_transaction_groups": [
+            {
+              "id": "scheduled_transaction_group_4",
+              "be_scheduled_transaction": {
+                "id": "scheduled_transaction_group_4",
+                "is_tombstone": false,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_8",
+                "entities_subcategory_id": "category_13",
+                "date": "2027-01-31",
+                "frequency": "Monthly",
+                "amount": -10000,
+                "memo": "AUD sched monthly 31",
+                "flag": null,
+                "transfer_account_id": null,
+                "upcoming_instances": "{2027-01-31}",
+                "debt_transaction_type": null
+              },
+              "be_scheduled_subtransactions": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 654,
+      "server_knowledge_of_device": 1,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-11-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [],
+        "be_monthly_account_calculations": [],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [
+          {
+            "id": "mcbc/2027-01/category_13",
+            "entities_monthly_subcategory_budget_id": "mcb/2027-01/category_13",
+            "is_tombstone": false,
+            "cash_outflows": 0,
+            "positive_cash_outflows": 0,
+            "credit_outflows": 0,
+            "balance": 0,
+            "budgeted_cash_outflows": 0,
+            "budgeted_credit_outflows": 0,
+            "unbudgeted_cash_outflows": 0,
+            "unbudgeted_credit_outflows": 0,
+            "budgeted_previous_month": 0,
+            "spent_previous_month": 0,
+            "payment_previous_month": 0,
+            "balance_previous_month": 0,
+            "budgeted_average": null,
+            "spent_average": null,
+            "payment_average": null,
+            "budgeted_spending": null,
+            "all_spending": null,
+            "all_spending_since_last_payment": null,
+            "ccpc_missing_overspending": 0,
+            "ccpc_missing_uncategorized": 0,
+            "additional_to_be_budgeted": null,
+            "upcoming_transactions": -10000,
+            "upcoming_transactions_count": 1,
+            "upcoming_transactions_first_date": "2027-01-31",
+            "goal_overall_funded": null,
+            "goal_overall_outflows": 0,
+            "goal_under_funded": null,
+            "goal_target": 0,
+            "goal_overall_left": null,
+            "goal_expected_completion": null,
+            "goal_percentage_complete": null,
+            "overspending_affects_buffer": true
+          }
+        ],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_scheduled_transaction_groups"
+    ],
+    "response": [
+      "be_monthly_subcategory_budget_calculations"
+    ]
+  },
+  "other_exchanges": [],
+  "observed_result": "A row appeared under 'Scheduled Transactions' dated 31/01/2027, AUD Store, Wants: Vacation, 10.00, 'Repeats monthly'. Balance not changed.",
+  "survived_reload": "not reloaded yet at this step (checked at end)",
+  "notes": "SCHED-03. Date filled with fill+Tab, Repeat set with select and read back before Save.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (1). Counts: {\"uuid\": 9}"
+}

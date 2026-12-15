@@ -1,6 +1,114 @@
-# Payees
+# payees
 
 Source: `ynab_web_undocumented`. Redacted observations of the YNAB web app made with ordinary UI actions on a synthetic test plan. They describe what was observed; they are not an API contract and are not for replaying private calls.
+
+## Toggle back to Auto-categorize, then enter an AUD Store outflow
+
+Fixture: [`auto_categorize/default_category_after_toggle_back.json`](auto_categorize/default_category_after_toggle_back.json) · operation `auto_categorize` · captured 2026-12-15
+
+**Starting state**
+
+AUD Store on Do not auto-categorize; one AUD Store 1.00 row with no category exists.
+
+**UI steps**
+
+1. Settings > Manage Payees > AUD Store
+2. clicktext Auto-categorize based on payee history
+3. Done
+4. Add Transaction
+5. payee AUD Store (Enter to pick)
+6. observe category
+7. outflow 1.00
+8. Save
+
+**Observed result**
+
+The panel again showed YNAB will auto-select the category ... last 3 transactions ... Current default category: Wants: Vacation. In the new transaction the category field was filled automatically with Wants: Vacation as soon as the payee was chosen; after Save the row showed AUD Store, Wants: Vacation, outflow 1.00.
+
+**After reload**
+
+checked at end of batch
+
+**Notes**
+
+Requirement PAYEE-02. Compare with entry_when_do_not_auto_categorize where the category stayed empty. Residue: both AUD Store 1.00 rows deleted at the end; the Vacation outflow touched the Vacation category activity until deleted.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payees; response: none |
+| 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
+
+## Enter an AUD Store outflow while Do not auto-categorize is on
+
+Fixture: [`auto_categorize/entry_when_do_not_auto_categorize.json`](auto_categorize/entry_when_do_not_auto_categorize.json) · operation `auto_categorize` · captured 2026-12-15
+
+**Starting state**
+
+AUD Store set to Do not auto-categorize (persisted after reload). AUD Checking 990.04.
+
+**UI steps**
+
+1. AUD Checking
+2. Add Transaction
+3. payee AUD Store (typed, Enter to pick the existing payee)
+4. observe category field
+5. outflow 1.00
+6. Save
+
+**Observed result**
+
+The category field stayed empty (placeholder category) after choosing the payee; after Save the row showed AUD Store, category This needs a category, outflow 1.00.
+
+**After reload**
+
+checked at end of batch
+
+**Notes**
+
+Requirement PAYEE-02. Residue: this 1.00 row is deleted at the end.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
+
+## Toggle Do not auto-categorize on payee AUD Store
+
+Fixture: [`auto_categorize/toggle_do_not_auto_categorize.json`](auto_categorize/toggle_do_not_auto_categorize.json) · operation `auto_categorize` · captured 2026-12-15
+
+**Starting state**
+
+Manage Payees, AUD Store selected: Categorization radio on Auto-categorize based on payee history (text: YNAB will auto-select the category for new AUD Store transactions based on how the last 3 transactions were categorized; Current default category: Wants: Vacation). Other choices: Always use my choice, Do not auto-categorize.
+
+**UI steps**
+
+1. Settings > Manage Payees
+2. type AUD Store in Find the payees
+3. Select AUD Store
+4. clicktext Do not auto-categorize (it is text, not listed by els)
+5. reload
+6. Settings > Manage Payees > filter AUD Store > Select AUD Store
+
+**Observed result**
+
+After the click the panel text changed to: Manually select the category for each transaction from AUD Store. This can be useful for multi-use payees, like Amazon or Walmart. The Current default category line disappeared. After reload and reopening the payee, the Do not auto-categorize choice (and the Manually select text) was still shown.
+
+**After reload**
+
+yes, the Do not auto-categorize setting persisted
+
+**Notes**
+
+Requirement PAYEE-02. A first exploratory click on this control happened outside a BEGIN/END window and was reverted by clicking Auto-categorize based on payee history; the scenario was then redone inside the window. Selected state is inferred from the visible text, not from a control state read.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payees; response: none |
+| 2 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_account_calculations, be_accounts, be_budget, be_expected_income, be_master_categories, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_budgets, be_monthly_subcategory_budget_calculations, be_monthly_subcategory_budgets, be_onboarding_events, be_payees, be_settings, be_subcategories, be_transactions |
+| 6 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
+| 7 | `GET /api/v2/user` | 200 | - |
 
 ## Select 9 Unused Payees and Delete All
 
@@ -170,8 +278,142 @@ Requirements PAYEE-01, PAYEE-04 (controls only). Mutations went as small POST /a
 | 2 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payees; response: none |
 | 3 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payees; response: none |
 
+## Add a Contains renaming rule to AUD Store
+
+Fixture: [`renaming_rule/add_renaming_rule.json`](renaming_rule/add_renaming_rule.json) · operation `renaming_rule` · captured 2026-12-15
+
+**Starting state**
+
+Manage Payees, AUD Store selected, no renaming rule; Renaming section shows a Contains/Is select, a text input and Add a renaming rule button; text: Imported payees that match these rules will be renamed.
+
+**UI steps**
+
+1. Settings > Manage Payees > AUD Store
+2. select left at Contains (read back: Contains)
+3. fill rule text AUD Import Store
+4. click Add a renaming rule
+5. click Done
+6. reload
+7. Settings > Manage Payees > AUD Store
+
+**Observed result**
+
+After Add a renaming rule the list showed the rule (Contains, AUD Import Store, with a Remove renaming rule button) plus a new empty Contains rule row and an Add a renaming rule button. There was no separate Save: the rule was kept when Done was clicked. AUD Store now said Show 3 Transactions (rows of AUD Store). After reload the rule Contains AUD Import Store was still listed on AUD Store.
+
+**After reload**
+
+yes, the rule persisted
+
+**Notes**
+
+Requirement PAYEE-04. The inv.py listing for the 25 s after the click showed no non-catalog request; the rule save is expected inside the v1/catalog POSTs (unverified). The Undo button turned active after adding the rule.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payee_rename_conditions; response: none |
+
+## Change the renaming rule from Contains to Is
+
+Fixture: [`renaming_rule/change_to_is.json`](renaming_rule/change_to_is.json) · operation `renaming_rule` · captured 2026-12-15
+
+**Starting state**
+
+AUD Store rule: Contains AUD Import Store.
+
+**UI steps**
+
+1. Settings > Manage Payees > AUD Store
+2. select the rule dropdown to Is (drive.py select; the control redraws, options read back current: Is)
+3. Done
+4. reload
+5. reopen AUD Store
+
+**Observed result**
+
+The rule showed Is with text AUD Import Store; no confirmation or Save control. After reload the rule still read Is / AUD Import Store.
+
+**After reload**
+
+yes
+
+**Notes**
+
+Requirement PAYEE-04. Whether Is renames on exact match only was not exercised by a further import (the imported payee is exactly AUD Import Store, so it would match under both).
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payee_rename_conditions; response: none |
+
+## Delete the renaming rule
+
+Fixture: [`renaming_rule/delete_rule.json`](renaming_rule/delete_rule.json) · operation `renaming_rule` · captured 2026-12-15
+
+**Starting state**
+
+AUD Store rule: Is AUD Import Store.
+
+**UI steps**
+
+1. Manage Payees > AUD Store
+2. click Remove renaming rule
+3. Done
+4. reload
+5. reopen AUD Store
+
+**Observed result**
+
+The rule row disappeared immediately (only an empty Contains rule row with Add a renaming rule remained). No confirmation dialog. After reload AUD Store showed no rule, only the empty row.
+
+**After reload**
+
+yes, the rule stayed deleted
+
+**Notes**
+
+Requirement PAYEE-04.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_payee_rename_conditions; response: none |
+| 2 | `POST /api/v1/catalog` `getInitialUserData` | 200 | - |
+| 3 | `POST /api/v1/catalog` `syncCatalogData` | 200 | - |
+| 4 | `POST /api/v1/catalog` `syncFamilyData` | 200 | - |
+
+## Import applies the renaming rule
+
+Fixture: [`renaming_rule/import_applies_rule.json`](renaming_rule/import_applies_rule.json) · operation `renaming_rule` · captured 2026-12-15
+
+**Starting state**
+
+AUD Store has rule Contains AUD Import Store. The Aud Import Store row (AUD import 1, 12.50) was deleted first (setup). The other two imported rows (Cafe, Refund) remain.
+
+**UI steps**
+
+1. File Import
+2. drive.py upload aud_g1.csv (saved mapping)
+3. Import
+4. OK
+
+**Observed result**
+
+Dialog Import Successful: 1 transaction has been successfully imported. 2 previously imported transactions have been matched. The restored row 14/12/2026 memo AUD import 1 12.50 outflow has payee AUD Store (not Aud Import Store) and category Wants: Vacation (AUD Store default category, auto-categorized). Cafe and Refund rows were matched, not duplicated. The new row is cleared and needs approval.
+
+**After reload**
+
+checked at end of batch
+
+**Notes**
+
+Requirement PAYEE-04. Duplicates are skipped by matching: only the deleted row was added. The category Wants: Vacation presumably comes from AUD Store auto-categorize; unverified. Residue: this row is deleted at the end.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/file_based_import/parsings` | 200 | - |
+| 2 | `GET /api/file_based_import/accounts/{id}/setting` | 200 | - |
+| 3 | `POST /api/file_based_import/accounts/{id}/enrichments` | 200 | - |
+| 4 | `PUT /api/file_based_import/accounts/{id}/setting` | 200 | - |
+| 5 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
+
 ## Not captured or blocked
 
-- **auto_categorize / toggle_do_not_auto_categorize** (uncaptured): The 'Do not auto-categorize' control is shown as text but is not exposed as a clickable control to drive.py; nothing was clicked. Window is a no-op: ignore when building. PAYEE-02 auto-category setting not captured.
 - **flags / rename_flag_and_filter** (uncaptured): No filter-by-flag control was found in the register (search box and View menu checked). The window only reopened the Flag menu: ignore when building.
-- **renaming_rule / add_renaming_rule** (blocked): The rule row uses a native Contains/Is <select> that drive.py cannot operate; PAYEE-04 not exercised.

@@ -572,6 +572,66 @@ PLAN-03 restore.
 | 8 | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: none; response: be_money_movements |
 | 9 | `GET /api/v2/user` | 200 | - |
 
+## Export Plan dialog: Cancel
+
+Fixture: [`export_plan/cancel.json`](export_plan/cancel.json) · operation `export_plan` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 990.04, plan at import-review state.
+
+**UI steps**
+
+1. Settings menu
+2. Export Plan
+3. read dialog
+4. Cancel
+
+**Observed result**
+
+Dialog Export Plan: Your data is just that—yours! All the requested data will be exported in CSV format so it is easy to open in other applications. Controls: Close, Dont show again checkbox, Cancel, Export. Cancel closed the dialog; no file appeared in Downloads.
+
+**After reload**
+
+n/a
+
+**Notes**
+
+Requirement EXPORT-01. The Settings menu also lists Plan Settings, Manage Payees, Edit Flags, Display Options, Export Plan, Make a Fresh Start (and links not touched). Cancel produced no first-party request.
+
+**Requests:** no first-party request was observed during this scenario (an observation, not a claim that the feature is client-only).
+
+## Export Plan: confirm download
+
+Fixture: [`export_plan/confirm.json`](export_plan/confirm.json) · operation `export_plan` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 990.04 with the imported rows in the register; other AUD accounts at baseline/closed residue.
+
+**UI steps**
+
+1. Settings menu
+2. Export Plan
+3. Export
+4. drive.py downloads
+
+**Observed result**
+
+Browser downloaded one zip: YNAB Export - <plan name with parentheses removed> as of YYYY-MM-DD HH-MM.zip (here ... Budgetify audit synthetic  as of 2026-12-15 06-51.zip, two spaces after synthetic). It holds two CSV files named <plan> as of <date time> - Plan.csv and - Register.csv. Plan.csv headers: Month, Category Group/Category, Category Group, Category, Assigned, Activity, Available (27 data rows, months Nov 2026 and Dec 2026). Register.csv headers: Account, Flag, Date, Payee, Category Group/Category, Category Group, Category, Memo, Outflow, Inflow, Cleared (19 data rows across all accounts, 6 for AUD Checking). Files start with a UTF-8 BOM. Dates DD/MM/YYYY, amounts like $12.50 and $0.00, Cleared column values Cleared/Uncleared. AUD Checking rows in the export: 15/12 Aud Import Cafe 4.25 Cleared; 15/12 AUD Match Store 3.21 Cleared (Needs: Groceries); 15/12 Aud Qfx Refund 3.00 inflow; 15/12 Aud Import Refund 7.00 inflow; 14/12 Aud Import Store 12.50; 14/12 Starting Balance 1000.00 inflow Uncleared. These match the register rows, amounts and memos.
+
+**After reload**
+
+n/a
+
+**Notes**
+
+Requirement EXPORT-01. Differences from the screen: uncategorized outflows (Cafe, Import Store) export with empty category columns instead of This needs a category; Starting Balance appears as Uncleared. No Reconciled value appeared (the register Reconciled banner is separate). Rows for other accounts were counted but not printed. inv.py listed no request with export/zip/download in its path during the scenario (the file was produced with no first-party request that the recorder kept; unverified whether it is built client-side or fetched from another host).
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_monthly_budgets; response: none |
+
 ## Open Make a Fresh Start then Cancel
 
 Fixture: [`fresh_start/cancel.json`](fresh_start/cancel.json) · operation `fresh_start` · captured 2026-12-14

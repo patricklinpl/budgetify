@@ -294,4 +294,4 @@ View only. Ready to Assign stayed $1,000.00, AUD Checking $1,000.00, AUD Car Loa
 
 ## Not captured or blocked
 
-- **rollover / real_month_boundary** (uncaptured): The real month boundary is 2027-01-01; today is 2026-12-14, so carry-forward cannot be observed.
+- **rollover / real_month_boundary** (uncaptured): Waiting for the real month boundary on 2027-01-01. The starting state is set up (month_rollover/setup and month_rollover/before_boundary); see issue #354.

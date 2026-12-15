@@ -1,6 +1,38 @@
-# Transactions: transfers and credit card payments
+# Transactions: transfers
 
 Source: `ynab_web_undocumented`. Redacted observations of the YNAB web app made with ordinary UI actions on a synthetic test plan. They describe what was observed; they are not an API contract and are not for replaying private calls.
+
+## Transfer from AUD Checking to another on-budget account
+
+Fixture: [`add/checking_to_budget_account.json`](add/checking_to_budget_account.json) · operation `add` · captured 2026-12-15
+
+**Starting state**
+
+AUD Checking 1,000.00; new unlinked Savings account AUD Savings G2 (type Savings, 0.00, created just before, setup outside the window); RTA 1,000.00
+
+**UI steps**
+
+1. Add Transaction on AUD Checking
+2. payee 'Transfer : AUD Savings G2' (To/From AUD Savings G2)
+3. memo AUD xfer g2
+4. outflow 25.00
+5. Save
+
+**Observed result**
+
+Category field showed 'Category not needed' (disabled) for a transfer between two on-budget accounts. Checking row: payee 'Transfer: AUD Savings G2', outflow 25.00, no category. Savings G2 row: payee 'Transfer: AUD Checking', inflow 25.00, no category. Checking 1,000.00 -> 975.00, Savings G2 0.00 -> 25.00. Plan RTA stays 1,000.00.
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+TX-CASH-01. Account creation was setup outside the window.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_payees, be_transactions |
 
 ## Pay AUD Car Loan 50.00 from AUD Checking
 
@@ -137,6 +169,35 @@ TX-PAY-01 / TX-02 credit-positive case on the card. The category regained 10.00 
 |---|---|---|---|
 | 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations, be_transactions |
 
+## Delete a transfer between on-budget accounts
+
+Fixture: [`delete/budget_transfer.json`](delete/budget_transfer.json) · operation `delete` · captured 2026-12-15
+
+**Starting state**
+
+Checking 960.00, Savings G2 40.00, transfer 40.00 (row ticked with checkrow, selected showed exactly that row)
+
+**UI steps**
+
+1. More
+2. Delete
+
+**Observed result**
+
+No confirmation prompt appeared. The row vanished from the Checking register; Checking 960.00 -> 1,000.00, Savings G2 40.00 -> 0.00 and the Savings G2 register no longer shows the other side (read after navigating there).
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+Deleted from the Checking side; the paired row went with it.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations |
+
 ## Delete the Checking side of a loan payment
 
 Fixture: [`delete/loan_payment2.json`](delete/loan_payment2.json) · operation `delete` · captured 2026-12-15
@@ -197,6 +258,36 @@ TX-PAY-01 delete one side removes both.
 |---|---|---|---|
 | 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_monthly_budget_calculations, be_monthly_subcategory_budget_calculations |
 
+## Edit amount of a transfer between on-budget accounts
+
+Fixture: [`edit/budget_transfer_amount.json`](edit/budget_transfer_amount.json) · operation `edit` · captured 2026-12-15
+
+**Starting state**
+
+Checking 975.00, Savings G2 25.00, transfer 25.00
+
+**UI steps**
+
+1. Open the transfer row in AUD Checking (select, Enter)
+2. outflow 25.00 -> 40.00
+3. Save
+
+**Observed result**
+
+Both sides changed to 40.00: Checking 975.00 -> 960.00, Savings G2 25.00 -> 40.00 (Savings G2 row inflow 40.00).
+
+**After reload**
+
+not reloaded in this step
+
+**Notes**
+
+Edited from the Checking side.
+
+| # | Request | Status | Changed entities |
+|---|---|---|---|
+| 1 (primary) | `POST /api/v1/catalog` `syncBudgetData` | 200 | request: be_transaction_groups; response: be_account_calculations, be_monthly_account_calculations, be_payees, be_transactions |
+
 ## Edit the amount of the Checking side of a card payment
 
 Fixture: [`edit/payment_amount.json`](edit/payment_amount.json) · operation `edit` · captured 2026-12-15
@@ -230,5 +321,4 @@ TX-PAY-01 edit amount propagates to the other side.
 
 ## Not captured or blocked
 
-- **add / checking_to_budget_account** (uncaptured): The baseline has only one open on-budget cash account (AUD Checking); AUD Savings, Brokerage and LOC are closed residue that must stay untouched, and AUD Mastercard is a card (a card payment, not a budget transfer). Creating a new account would change the baseline. TX-CASH-01.
 - **delete / loan_payment** (uncaptured): No-op window: stale element indexes, nothing clicked.
