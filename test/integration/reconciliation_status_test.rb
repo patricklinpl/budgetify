@@ -111,6 +111,19 @@ class ReconciliationStatusTest < ActionDispatch::IntegrationTest
     assert_equal 1, UndoStep.where(budget: @budget).count
   end
 
+  test "a double-submitted Yes keeps the Undo step after following its redirect" do
+    get register
+    2.times { post path, params: { answer: "yes", reconciled_stamp: "" } }
+    follow_redirect! # a plain document GET, like the browser after the second POST
+    assert_equal 1, UndoStep.where(budget: @budget).count
+    assert_select "form[action='#{users_budget_undo_path(@budget.public_id)}'] button:not([disabled])", text: "Undo"
+
+    undo_step
+    assert_nil @account.reload.last_reconciled_at
+    assert_equal "cleared", opening.cleared
+    assert_equal [ 100_000, -55_000, 45_000 ], balances
+  end
+
   test "a repeated Create Adjustment & Finish records one adjustment and one step" do
     2.times { post path, params: { answer: "no", step: "finish", balance: "95", reconciled_stamp: "" } }
     assert_equal 1, adjustments.count

@@ -72,6 +72,8 @@ module Users
         # [engineering] #63 REC-06: a repeated or stale finish (double click,
         # retried request, second tab) is answered with the register and
         # writes nothing more: no second Undo step, no second adjustment.
+        keep_undo_history_for(users_budget_account_transactions_path(@budget.public_id, @account.public_id))
+        announce_undo_notice
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id),
           notice: "This account was already reconciled since that page opened. Nothing more was changed."
       end
