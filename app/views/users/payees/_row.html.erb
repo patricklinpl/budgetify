@@ -1,0 +1,24 @@
+<%# One payee in the manager: select box for Combine, rename form (PAYEE-01),
+    row count, and Hide or Unhide (PAYEE-02). The select box belongs to the
+    combine form by its form attribute, so the forms are not nested. %>
+<% err = @error if @error && @error[:id] == payee.public_id %>
+<% input_id = "payee_name_#{payee.public_id}" %>
+<% count = @counts.fetch(payee.id, 0) %>
+<% checked = @combine_error && @combine_error[:ids].include?(payee.public_id) %>
+<li class="payee-list__row">
+  <input type="checkbox" class="payee-list__select" name="payee_ids[]" value="<%= payee.public_id %>" form="payee-combine-form" aria-label="Select <%= payee.name %>" data-name="<%= payee.name %>" data-payee-selection-target="box" data-action="payee-selection#change"<%= " checked" if checked %>>
+  <%= form_with url: users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, scope: :payee, class: "payee-list__form" do %>
+    <div class="field<%= ' field--invalid' if err %>">
+      <label class="field__label" for="<%= input_id %>">Name of payee <%= payee.name %></label>
+      <input class="field__input" id="<%= input_id %>" name="payee[name]" value="<%= err ? err[:text] : payee.name %>" maxlength="500" required autocomplete="off"<%= raw(' aria-invalid="true" aria-describedby="' + input_id + '-err"') if err %>>
+      <% if err %><span class="field__error" id="<%= input_id %>-err" role="alert"><%= err[:message] %></span><% end %>
+    </div>
+    <button type="submit" class="btn btn--secondary" aria-label="Save name for <%= payee.name %>">Save</button>
+  <% end %>
+  <span class="payee-list__count"><%= pluralize(count, "transaction") %></span>
+  <% if payee.hidden %>
+    <%= button_to "Unhide", unhide_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, class: "btn btn--secondary", form_class: "payee-list__action", aria: { label: "Unhide #{payee.name}" } %>
+  <% else %>
+    <%= button_to "Hide", hide_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, class: "btn btn--secondary", form_class: "payee-list__action", aria: { label: "Hide #{payee.name}" } %>
+  <% end %>
+</li>

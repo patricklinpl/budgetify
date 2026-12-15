@@ -3,30 +3,65 @@
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
     <p class="shell-eyebrow"><%= @budget.name %></p>
     <h1 class="app-shell-page-title">Payees</h1>
-  </div></div></div>
+  </div>
+  <div class="shell-toolbar" role="toolbar" aria-label="Payee actions"><%= render "layouts/app_shell/undo_controls" %></div>
+  </div></div>
 <% end %>
 
-<section class="budget-grid" aria-label="Payees">
+<section class="budget-grid" aria-label="Payees" data-controller="payee-selection dialog"<%= raw(' data-dialog-open-on-load="dlg-combine-payees"') if @combine_error %>>
   <p><%= link_to "Back to settings", settings_users_budget_path(@budget.public_id), class: "budget-back-link" %></p>
   <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
-  <% if @payees.empty? %>
+  <% if @payees.empty? && @hidden_payees.empty? %>
     <p>This plan has no payees yet.</p>
   <% else %>
-    <ul class="payee-list">
-      <% @payees.each do |payee| %>
-        <% err = @error if @error && @error[:id] == payee.public_id %>
-        <% input_id = "payee_name_#{payee.public_id}" %>
-        <li class="payee-list__row">
-          <%= form_with url: users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, scope: :payee, class: "payee-list__form" do %>
-            <div class="field<%= ' field--invalid' if err %>">
-              <label class="field__label" for="<%= input_id %>">Name of payee <%= payee.name %></label>
-              <input class="field__input" id="<%= input_id %>" name="payee[name]" value="<%= err ? err[:text] : payee.name %>" maxlength="500" required autocomplete="off"<%= raw(' aria-invalid="true" aria-describedby="' + input_id + '-err"') if err %>>
-              <% if err %><span class="field__error" id="<%= input_id %>-err" role="alert"><%= err[:message] %></span><% end %>
-            </div>
-            <button type="submit" class="btn btn--secondary" aria-label="Save name for <%= payee.name %>">Save</button>
-          <% end %>
-        </li>
-      <% end %>
-    </ul>
+    <%= form_with url: combine_users_budget_payees_path(@budget.public_id), method: :post, id: "payee-combine-form", html: { hidden: true } do %><% end %>
+    <div class="payee-combine-bar">
+      <span data-payee-selection-target="count" role="status">0 payees selected</span>
+      <button type="button" class="btn btn--primary" data-payee-selection-target="combine" data-dialog-id="dlg-combine-payees" data-action="payee-selection#prepare dialog#open" disabled>Combine</button>
+      <span class="field__hint">Select two or more payees to combine them into one.</span>
+    </div>
+
+    <h2 class="payee-list__heading">Payees</h2>
+    <% if @payees.empty? %>
+      <p>Every payee is hidden.</p>
+    <% else %>
+      <ul class="payee-list" aria-label="Payees">
+        <% @payees.each do |payee| %><%= render "row", payee: payee %><% end %>
+      </ul>
+    <% end %>
+
+    <% if @hidden_payees.any? %>
+      <details class="payee-hidden" open>
+        <summary><h2 class="payee-list__heading">Hidden Payees (<%= @hidden_payees.size %>)</h2></summary>
+        <p class="field__hint">Hidden payees keep their transactions. They are not suggested when you enter a payee.</p>
+        <ul class="payee-list" aria-label="Hidden Payees">
+          <% @hidden_payees.each do |payee| %><%= render "row", payee: payee %><% end %>
+        </ul>
+      </details>
+    <% end %>
+
+    <dialog id="dlg-combine-payees" class="dialog" aria-labelledby="dlg-combine-payees-t" data-dialog-name="Combine Payees" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <div class="dialog__header"><h2 class="dialog__title" id="dlg-combine-payees-t">Combine Payees</h2></div>
+      <div class="dialog__body">
+        <p>Combine these payees into one. Their transactions keep their amounts, accounts, dates and categories.</p>
+        <ul class="dialog__facts" aria-label="Selected payees" data-payee-selection-target="list">
+          <% if @combine_error %><% (@payees + @hidden_payees).select { |p| @combine_error[:ids].include?(p.public_id) }.each do |payee| %><li><%= payee.name %></li><% end %><% end %>
+        </ul>
+        <div class="field<%= ' field--invalid' if @combine_error %>">
+          <label class="field__label" for="payee_combine_name">Combine into</label>
+          <input class="field__input" id="payee_combine_name" name="name" form="payee-combine-form" list="payee_combine_options" maxlength="500" required autocomplete="off" value="<%= @combine_error&.dig(:name) %>" aria-describedby="payee_combine_name_hint<%= ' payee_combine_name_err' if @combine_error %>" data-payee-selection-target="name"<%= raw(' aria-invalid="true"') if @combine_error %>>
+          <datalist id="payee_combine_options">
+            <% @payees.each do |payee| %><option value="<%= payee.name %>"></option><% end %>
+          </datalist>
+          <span class="field__hint" id="payee_combine_name_hint">An existing payee with this name is kept. A new name renames the first selected payee.</span>
+          <% if @combine_error %><span class="field__error" id="payee_combine_name_err" role="alert"><%= @combine_error[:message] %></span><% end %>
+        </div>
+        <p class="dialog__survives">Survives Cancel: nothing is combined. After combining, Undo in the toolbar separates the payees again.</p>
+      </div>
+      <div class="dialog__footer">
+        <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+        <button type="submit" class="btn btn--primary" form="payee-combine-form">Combine</button>
+      </div>
+    </dialog>
   <% end %>
 </section>
