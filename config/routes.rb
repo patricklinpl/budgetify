@@ -32,6 +32,7 @@ Rails.application.routes.draw do
     resources :budgets, only: %i[index show create update], param: :public_id do
       post "undo", to: "undo#undo", as: :undo
       post "redo", to: "undo#redo", as: :redo
+      patch "month-note/:month", to: "plan_month_notes#update", as: :month_note
       member do
         get :settings
         post :fresh_start
