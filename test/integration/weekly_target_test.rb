@@ -100,12 +100,30 @@ class WeeklyTargetTest < ActionDispatch::IntegrationTest
     assert_equal 6, @cat.goal_day
   end
 
-  test "Undo is refused when the category was deleted after the step" do
+  test "the Undo refusal on a deleted target page returns to the plan without changing history" do
     save(amount: "200", cadence: "weekly", weekday: "6")
     @cat.update!(deleted: true)
-    post users_budget_undo_path(@budget.public_id), headers: TURBO
-    assert_match(/category was deleted/, flash[:undo_status])
+    before = UndoStep.order(:id).pluck(:id, :undone)
+
+    assert_no_difference -> { @budget.money_movements.count } do
+      post users_budget_undo_path(@budget.public_id), headers: TURBO.merge("HTTP_REFERER" => "http://www.example.com#{@path.call(:target)}")
+    end
+    assert_redirected_to users_budget_path(@budget.public_id)
+    assert_equal before, UndoStep.order(:id).pluck(:id, :undone)
     assert_equal 2, @cat.reload.goal_cadence
+
+    follow_redirect! headers: TURBO.dup
+    assert_response :success
+    assert_select "[role=status]", text: /category was deleted/
+  end
+
+  test "an Undo refusal can still return to a target page that exists" do
+    save(amount: "200", cadence: "weekly", weekday: "6")
+    @cat.update!(goal_target: 300_000)
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO.merge("HTTP_REFERER" => "http://www.example.com#{@path.call(:target)}")
+    assert_redirected_to @path.call(:target)
+    assert_match(/target was edited/, flash[:undo_status])
   end
 
   test "a save that changes nothing records no Undo step" do
