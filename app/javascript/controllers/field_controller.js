@@ -10,7 +10,7 @@ export default class extends Controller {
   static targets = [ "input", "error", "status" ]
   // defer: the server owns the result (grid rows). Commit keeps the typed text,
   // announces "Saving" and never claims "Saved" or reformats with a currency.
-  static values = { kind: String, committed: String, defer: Boolean, serverBaseline: Boolean }
+  static values = { kind: String, committed: String, defer: Boolean, serverBaseline: Boolean, allowBlank: Boolean }
 
   connect() {
     if (!this.hasCommittedValue) this.committedValue = this.inputTarget.value
@@ -29,7 +29,9 @@ export default class extends Controller {
   commit() {
     const text = this.inputTarget.value
     let result
-    if (this.kindValue === "currency") {
+    if (this.allowBlankValue && !this.inputTarget.required && text.trim() === "") {
+      result = { ok: true, display: "", raw: "" }
+    } else if (this.kindValue === "currency") {
       const r = evaluateCurrency(text)
       result = r.ok ? { ok: true, display: formatMilliunits(r.milliunits), raw: r.milliunits } : r
     } else if (this.kindValue === "date") {
