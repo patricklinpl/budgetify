@@ -83,6 +83,7 @@ module Users
 
     private
       def load_grid
+        @month = Date.current.beginning_of_month
         @show_hidden = params[:hidden] == "1"
         @grid, @hidden_count = PlanGrid.build(@budget, show_hidden: @show_hidden)
         @saved_views = @budget.saved_views.to_a
