@@ -19,14 +19,21 @@ module Users
     before_action :set_transaction, only: %i[edit update destroy]
 
     def index
-      scope = @account.transactions.not_deleted.where(budget: @budget)
+      history = @account.transactions.not_deleted.where(budget: @budget)
+      scope = history
       # Reconciled rows are hidden by default; showing them only changes the list (#63 REC-01).
       @show_reconciled = params[:reconciled] == "1"
       @hidden_reconciled = @show_reconciled ? 0 : scope.where(cleared: "reconciled").count
       scope = scope.where.not(cleared: "reconciled") unless @show_reconciled
       scope = apply_register_filters(scope)
       @move_destinations = move_destinations if movable_register_account?(@account)
+      @running_balance_available = @account.on_budget? && @account.type == "checking" && !@account.closed?
+      @show_running_balance = @running_balance_available && params[:running_balance] == "1"
       @transactions = scope.order(date: :desc, created_at: :desc).includes(:payee, :category)
+      if @show_running_balance
+        @transactions = @transactions.order(id: :desc)
+        @running_balances = posted_running_balances(history, scope)
+      end
       # #61 UI slice 1: this account's scheduled rows list above the posted
       # register rows. They change no balance and no activity (SCHED-01), and
       # the search/date filters below do not apply to them.
@@ -38,6 +45,24 @@ module Users
       # the reference's own placement is not verified.
       @needs_category_count = @account.on_budget? ? @account.transactions.not_deleted.where(budget: @budget, category_id: nil, transfer_account_id: nil).where(amount: ..0).where.missing(:sub_transactions).count : 0
     end
+
+    # #62 REG-02 [reference]: the checking fixture shows a running balance
+    # after each posted row. [engineering] Use full posted history even when
+    # some rows are hidden. Chronological date, creation time and ID reverse
+    # the visible order. A split counts once via its parent row. Scheduled
+    # projections and other account types are outside this slice.
+    def posted_running_balances(history, visible_scope)
+      history_with_balances = history.select(:id,
+        Arel.sql("SUM(amount) OVER (ORDER BY date, created_at, id ROWS UNBOUNDED PRECEDING) AS running_milliunits"),
+        Arel.sql("SUM(amount) OVER () AS ledger_total"))
+      visible = Transaction.from(history_with_balances, :transactions).where(id: visible_scope.select(:id))
+      balances = visible.pluck(:id, :running_milliunits, :ledger_total)
+      # Do not invent a missing opening balance or show misleading partial history.
+      return if balances.first && balances.first.last != @account.balance
+
+      balances.to_h { |id, balance, _total| [ id, balance ] }
+    end
+    private :posted_running_balances
 
     # #309 (#62 EXPORT-01 follow-up): export the selected register rows. The
     # ids come from the selection checkboxes; every lookup is scoped to this
