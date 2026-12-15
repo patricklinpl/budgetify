@@ -165,7 +165,7 @@
           </tr>
           <% entry[:rows].each do |row| %>
             <% category = row[:category] %>
-            <% need = target_need(category, row[:assigned], fmt) %>
+            <% need = target_need(category, row[:assigned], fmt, @month) %>
             <%# Overspent wins. Otherwise a monthly target with an amount still to assign reads underfunded (as in YNAB's plan), even when Available is zero. %>
             <% pill = if row[:available].negative? then :negative elsif need && need[:remaining].positive? then :underfunded elsif row[:available].zero? then :zero else :positive end %>
             <tr class="data-table__row" data-group="<%= group.public_id %>">
