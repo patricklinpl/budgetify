@@ -44,6 +44,15 @@ class PlanGrid
     [ kept, hidden ]
   end
 
+  def self.overspent_count(rows)
+    rows.sum { |entry| entry[:rows].count { |line| overspent?(line) } }
+  end
+
+  def self.overspent?(line)
+    line[:available].negative?
+  end
+  private_class_method :overspent?
+
   def self.filter(rows, key, month:)
     if key == "underfunded"
       known_needs = AutoAssign.underfunded_category_ids(rows, month: month)
@@ -58,7 +67,7 @@ class PlanGrid
     kept = rows.flat_map do |entry|
       entry[:rows].filter_map do |line|
         matches = case key
-        when "overspent" then line[:available].negative?
+        when "overspent" then overspent?(line)
         when "money_available" then line[:available].positive?
         when "snoozed" then snoozed_ids.include?(line[:category].id)
         end
