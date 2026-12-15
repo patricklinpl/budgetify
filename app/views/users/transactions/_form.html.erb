@@ -19,6 +19,7 @@
   <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
   <% category_defaults = transaction ? {} : payee_last_categories %>
   <div data-controller="transfer-payee<%= ' payee-category' unless transaction %>" data-transfer-payee-labels-value="<%= transfer_labels.to_json %>">
+    <%= hidden_field_tag "transaction[category_choice]", @category_choice, data: { payee_category_target: "choice" } unless transaction %>
     <div class="field">
       <label class="field__label" for="transaction_payee">Payee</label>
       <input class="field__input" id="transaction_payee" name="transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off" list="transaction_payee_options" aria-describedby="transaction_payee_hint" data-transfer-payee-target="payee"<%= ' data-payee-category-target="payee"'.html_safe unless transaction %> data-action="<%= 'input->payee-category#clearStale change->payee-category#clearStale ' unless transaction %>input->transfer-payee#sync change->transfer-payee#sync<%= ' change->payee-category#fill' unless transaction %>">
@@ -48,7 +49,7 @@
   </div>
   <% { outflow: "Outflow", inflow: "Inflow" }.each do |key, label| %>
     <% err = @field_errors[key] %>
-    <div class="field<%= ' field--invalid' if err %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
+    <div class="field<%= ' field--invalid' if err %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true" data-field-allow-blank-value="true">
       <label class="field__label" for="transaction_<%= key %>"><%= label %></label>
       <input class="field__input field__input--money" id="transaction_<%= key %>" name="transaction[<%= key %>]" value="<%= @form[key] %>" inputmode="decimal" autocomplete="off" aria-describedby="transaction_<%= key %>-err"<%= raw(' aria-invalid="true"') if err %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
       <span class="field__error" id="transaction_<%= key %>-err" data-field-target="error" role="alert"<%= ' hidden' unless err %>><%= err %></span>
