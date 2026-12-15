@@ -386,11 +386,26 @@ module Users
         @category_choice = choice if %w[manual suggested].include?(choice)
         return unless @category_choice == "suggested"
 
-        default = payee_last_categories[@form[:payee].downcase] unless @form[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
-        return if default.present? && @form[:category_id] == default
+        return if current_suggestion?
 
         @form[:category_id] = ""
         @category_choice = nil
+      end
+
+      # On POST, check only this payee. The two ranked lookups are for rendering
+      # the suggestions for all payees, not for validating a single selection.
+      def current_suggestion?
+        name = @form[:payee].downcase
+        return false if name.start_with?(TRANSFER_PREFIX.downcase)
+
+        category = category_options.find { |option| option.public_id == @form[:category_id] && !option.hidden? }
+        return false unless category
+
+        payee_id = ordinary_payees.where("LOWER(name) = ?", name).pick(:id)
+        return false unless payee_id
+
+        history = payee_category_history.where(payee_id: payee_id).order(date: :desc, created_at: :desc, id: :desc)
+        history.pick(:category_id) == category.id && history.where(account_id: @account.id).pick(:category_id) == category.id
       end
 
       # False only for a memo-only edit. Every other field keeps the warning.
@@ -558,6 +573,15 @@ module Users
       end
       helper_method :transfer_category_label
 
+      def ordinary_payees
+        @budget.payees.not_deleted.where(transfer_account_id: nil, hidden: false)
+      end
+
+      def payee_category_history
+        @budget.transactions.not_deleted.where(transfer_account_id: nil, loan_kind: nil, opening_balance: false)
+               .where.not(payee_id: nil)
+      end
+
       def last_category_by_payee(scope)
         ranked = scope.select(:payee_id, :category_id,
           Arel.sql("ROW_NUMBER() OVER (PARTITION BY payee_id ORDER BY date DESC, created_at DESC, id DESC) AS usage_rank"))
@@ -584,12 +608,11 @@ module Users
       # categories are never filled.
       def payee_last_categories
         @payee_last_categories ||= begin
-          base = @budget.transactions.not_deleted.where(transfer_account_id: nil, loan_kind: nil, opening_balance: false)
-                        .where.not(payee_id: nil)
+          base = payee_category_history
           plan_last = last_category_by_payee(base)
           account_last = last_category_by_payee(base.where(account_id: @account.id))
           options_by_id = category_options.index_by(&:id)
-          @budget.payees.not_deleted.where(transfer_account_id: nil, hidden: false).filter_map do |payee|
+          ordinary_payees.filter_map do |payee|
             plan_category_id = plan_last[payee.id]
             next unless plan_category_id
             account_category_id = account_last[payee.id]
