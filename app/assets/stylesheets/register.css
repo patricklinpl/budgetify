@@ -189,6 +189,10 @@
 .register-selection-bar[hidden] { display: none; }
 .register-selection-bar { flex-wrap: wrap; }
 .register-selection-bar__memo { min-width: 10rem; }
+.register-selection-bar__summary { white-space: nowrap; }
+.register-selection-bar__masked-total { display: none; }
+:root[data-hide-amounts="on"] .register-selection-bar__total-amount { display: none; }
+:root[data-hide-amounts="on"] .register-selection-bar__masked-total { display: inline; }
 /* #65 Flag menu: opens upward from the bottom bar. Six flags with a number badge, Clear on top when a selected row is flagged. */
 /* The register scrolls its rows by stacking them under 1200px, so the wrap no longer clips: the Flag menu opens above the bottom bar and must not be cut off. */
 .register-page .data-table-wrap { overflow: visible; }
