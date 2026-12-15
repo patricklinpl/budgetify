@@ -49,10 +49,10 @@ class RegisterRunningBalanceSystemTest < ApplicationSystemTestCase
       assert_no_selector 'td[data-label="Running Balance"] .money'
     end
     assert_text "Running balances are shown for posted transactions only."
-    fill_in "Search payee or flag", with: "Grocer"
+    fill_in "Search transactions", with: "Cafe"
     click_button "Search"
     assert_selector 'td[data-label="Running Balance"] .money', count: 3
-    assert_equal %w[$850.00 $970.00 $990.00], displayed_balances
+    assert_equal %w[$790.00 $900.00 $940.00], displayed_balances
     click_link "Last month", exact: true
     assert_no_selector 'td[data-label="Running Balance"] .money'
     assert_link "Hide Running Balance"
