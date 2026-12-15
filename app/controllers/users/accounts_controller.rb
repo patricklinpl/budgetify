@@ -5,7 +5,7 @@ module Users
     layout "app_shell"
 
     before_action :set_budget
-    before_action :set_account, only: %i[edit update destroy close reopen dismiss_banner adjust loan_activity loan_payment]
+    before_action :set_account, only: %i[edit update destroy close reopen dismiss_banner adjust loan_activity loan_payment star]
 
     # Types offered on the form. [reference, captured 2026-12-01] the loan
     # types follow YNAB's "Mortgages and Loans" order: Mortgage, Auto Loan,
@@ -122,6 +122,17 @@ module Users
       @account.update!(updates)
       @account.sync_escrow_hold!(updates[:escrow]) if @account.loan?
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Account saved."
+    end
+
+    # NAV-01: a shortcut, not a move between account groups.
+    def star
+      return head :not_found unless @account.star_shortcut_available?
+      return head :unprocessable_entity unless %w[on off].include?(params[:mode])
+
+      starred = params[:mode] == "on"
+      @account.update!(starred: starred) if @account.starred? != starred
+      redirect_to users_budget_path(@budget.public_id, account: @account.public_id),
+                  notice: (starred ? "Account starred." : "Account unstarred.")
     end
 
     def close
