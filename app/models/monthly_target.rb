@@ -79,6 +79,30 @@ class MonthlyTarget
     [ category.goal_target.to_i - funded(category, month), 0 ].max
   end
 
+  # #58 TARGET-02 [reference, captured 2026-12-14]: snoozing is per month and
+  # current-month only (the control is disabled in a future month). A snoozed
+  # category is treated as if it had no target: no grid target pill and no
+  # Underfunded amount; the target page keeps showing the target and its Assign
+  # affordance stays live. Reactivation at a real month rollover is unobserved.
+  def self.snoozed?(category, month)
+    entry = category.month_categories.find_by(month: month.beginning_of_month)
+    entry&.snoozed? || false
+  end
+
+  def self.snooze!(category, month:, snoozed:, history: nil)
+    raise Refused, "This category has no target to snooze." unless any?(category)
+    raise Refused, "Targets can only be snoozed for the current month." unless month.beginning_of_month == Date.current.beginning_of_month
+
+    category.transaction do
+      before = UndoSnapshot.snooze_image(category, month)
+      category.month_categories.find_or_create_by!(month: month.beginning_of_month).update!(snoozed: snoozed)
+      after = UndoSnapshot.snooze_image(category, month)
+      if history && before != after
+        history.record!(kind: :target_snooze, before: { "tx" => {}, "sub" => {}, "snooze" => before["snooze"] }, after: { "tx" => {}, "sub" => {}, "snooze" => after["snooze"] })
+      end
+    end
+  end
+
   def self.any?(category)
     category.goal_type.present? || !category.goal_target.nil?
   end
@@ -120,6 +144,8 @@ class MonthlyTarget
   # [engineering] With something already assigned this month, a weekly need is
   # the week's amount minus Assigned, never below 0 (not observed).
   def self.auto_need(category, month)
+    # [reference] snoozed: "the category won't show as underfunded".
+    return 0 if snoozed?(category, month)
     # [reference] LOAN-06: a debt payment target needs its full monthly
     # amount less Assigned (0 assigned, 400 monthly => 400 needed / 400
     # underfunded); a payment made from the category does not reduce it.
