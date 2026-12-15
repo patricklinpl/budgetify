@@ -158,7 +158,7 @@
         <div class="dialog__body"><p>The selected transactions will download as a CSV file.</p></div>
         <div class="dialog__footer">
           <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
-          <button type="submit" class="btn btn--primary" form="register-selection-form">Export</button>
+          <button type="submit" class="btn btn--primary" form="register-selection-form" data-turbo="false">Export</button>
         </div>
       </dialog>
       <dialog id="dlg-edit-flags" class="dialog" aria-labelledby="dlg-edit-flags-t" data-dialog-name="Edit Flags" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">

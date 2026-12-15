@@ -64,7 +64,7 @@ module Users
       export = PlanExport.new(@budget)
       send_data export.selected_register_csv(transactions: transactions, scheduled: scheduled),
                 type: "text/csv", disposition: "attachment",
-                filename: export.selected_register_filename(@account.name)
+                filename: export.selected_register_filename
     end
 
     # #62 REG-03 / REG-04 bulk actions on the selected posted rows: Memo, Clear,

@@ -1,4 +1,5 @@
 require "application_system_test_case"
+require "tmpdir"
 
 # #309 register row selection in a real browser: tick rows, read the bar count,
 # open the Export Transactions dialog and cancel it (no side effect).
@@ -30,6 +31,41 @@ class RegisterSelectionSystemTest < ApplicationSystemTestCase
     within("dialog#dlg-export-selected") { click_button "Cancel" }
     assert_no_selector "dialog#dlg-export-selected[open]"
     assert_selector ".register-selection-bar", text: "2 Transactions"
+  end
+
+  test "the browser downloads one selected row with the plan name in the filename" do
+    now = Time.current.change(sec: 0)
+    travel_to now do
+      Dir.mktmpdir("selected-register-csv-") do |dir|
+        browser = page.driver.browser
+        browser.execute_cdp("Browser.setDownloadBehavior", behavior: "allow", downloadPath: dir)
+        begin
+          before = Transaction.count
+          find("input[aria-label='Select transaction #{Date.current.iso8601} Alpha']").click
+          click_button "Export 1 Transaction"
+          within("dialog#dlg-export-selected[open]") { click_button "Cancel", exact: true }
+          assert_no_selector "dialog#dlg-export-selected[open]"
+          assert_empty Dir.children(dir)
+          assert_equal before, Transaction.count
+          assert_selector ".register-selection-bar", text: "1 Transaction"
+
+          click_button "Export 1 Transaction"
+          within("dialog#dlg-export-selected[open]") { click_button "Export", exact: true }
+          file = File.join(dir, "Selected Transactions for Selection plan as of #{now.strftime('%Y-%m-%d %H-%M')}.csv")
+          page.document.synchronize(8) do
+            raise Capybara::ExpectationNotMet, "Expected selected transaction CSV; got #{Dir.children(dir).inspect}" unless File.file?(file)
+          end
+          assert_equal [ File.basename(file) ], Dir.children(dir)
+          lines = File.binread(file).split("\r\n")
+          assert_equal 2, lines.size
+          assert_equal PlanExport::REGISTER_HEADER.map { |field| %Q("#{field}") }.join(","), lines.first
+          assert_match(/\A"Savings","[^"]*","[^"]*","Alpha",/, lines.last)
+          assert_equal before, Transaction.count
+        ensure
+          browser.execute_cdp("Browser.setDownloadBehavior", behavior: "default")
+        end
+      end
+    end
   end
 
   test "bar actions in a real browser: Set Memo, Clear, Duplicate and Delete report the selected count" do
