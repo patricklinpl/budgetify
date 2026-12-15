@@ -83,7 +83,7 @@ class PayeeCombine
     from, to = direction == :undo ? [ after, before ] : [ before, after ]
     payees = budget.payees.where(id: from["payees"].keys.map(&:to_i)).lock.index_by(&:id)
     check_payees!(payees, from["payees"])
-    check_rows!(budget, moved, kept, direction)
+    check_rows!(budget, moved, kept, before["payees"].keys.map(&:to_i) - [ kept ], direction)
 
     if direction == :undo
       restore_payees!(payees, to["payees"], order: :kept_first, kept: kept)
@@ -106,16 +106,22 @@ class PayeeCombine
       end
 
       # Undo: every moved row still points at the kept payee. Redo: every moved
-      # row is back on its source, and no other row points at a source (a row
+      # row is back on its source, and no other row of any kind points at any
+      # source, including kinds a source had no rows of when combined (a row
       # added since would be left on a deleted payee).
-      def check_rows!(budget, moved, kept, direction)
+      def check_rows!(budget, moved, kept, sources, direction)
         moved.each do |key, by_source|
           scope = ROWS.fetch(key).call(budget)
           by_source.each do |source, ids|
             expected = direction == :undo ? kept : source.to_i
             raise UndoHistory::Refused, UndoHistory::STALE if scope.where(id: ids).where.not(payee_id: expected).exists? || scope.where(id: ids).count != ids.size
-            raise UndoHistory::Refused, UndoHistory::STALE if direction == :redo && scope.where(payee_id: source.to_i).where.not(id: ids).exists?
           end
+        end
+        return unless direction == :redo
+
+        ROWS.each do |key, rows|
+          ids = moved.fetch(key, {}).values.flatten
+          raise UndoHistory::Refused, UndoHistory::STALE if rows.call(budget).where(payee_id: sources).where.not(id: ids).exists?
         end
       end
 
