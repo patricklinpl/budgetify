@@ -26,12 +26,12 @@
           <label class="field__label" for="cover_source">Cover from (Available amount shown)</label>
           <select class="field__input" id="cover_source" name="source_id" required>
             <% @sources.each do |source| %>
-              <option value="<%= source.public_id %>" class="money"><%= source.name %>, <%= money_with_exact(fmt, CoverOverspending.available(@budget, source, Date.current.beginning_of_month), element: false) %></option>
+              <option value="<%= source.public_id %>" data-private-text="<%= source.name %>, <%= DataTableHelper::HIDDEN_AMOUNT %>"><%= source.name %>, <%= money_with_exact(fmt, CoverOverspending.available(@budget, source, Date.current.beginning_of_month), element: false) %></option>
             <% end %>
           </select>
         </div>
         <div class="plan-settings__actions">
-          <button type="submit" class="btn btn--primary">Cover <%= money_with_exact(fmt, @deficit) %></button>
+          <button type="submit" class="btn btn--primary"><span>Cover <%= money_with_exact(fmt, @deficit) %></span></button>
           <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
         </div>
       <% end %>

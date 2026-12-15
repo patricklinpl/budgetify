@@ -56,7 +56,7 @@
     <% if @remaining.positive? %>
       <%= form_with url: target_assign_users_budget_category_path(@budget.public_id, @category.public_id), method: :post, class: "plan-settings__form" do %>
         <input type="hidden" name="expected_remaining" value="<%= @remaining %>">
-        <button type="submit" class="btn btn--primary">Assign remaining <%= money_with_exact(fmt, @remaining) %></button>
+        <button type="submit" class="btn btn--primary"><span>Assign remaining <%= money_with_exact(fmt, @remaining) %></span></button>
       <% end %>
     <% end %>
   <% else %>

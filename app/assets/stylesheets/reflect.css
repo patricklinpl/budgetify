@@ -53,7 +53,7 @@
 .filter-picker__list legend label { padding-left: 0; }
 .filter-picker__list [hidden] { display: none; }
 .filter-picker__links { display: flex; gap: 12px; margin: 0; }
-.filter-picker__link { background: none; border: 0; padding: 0; color: var(--color-accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.filter-picker__link { background: none; border: 0; padding: 0; color: var(--color-accent-hover); text-decoration: underline; cursor: pointer; font: inherit; }
 .filter-picker__footer { display: flex; justify-content: flex-end; gap: 8px; margin: 0; }
 
 /* Export link at the top right of each report [reference, #64 capture]. */

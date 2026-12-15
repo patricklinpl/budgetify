@@ -460,4 +460,188 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
       assert_no_match(/\d/, cell.text, "a register amount stayed visible: #{cell.text.inspect}")
     end
   end
+
+  def hide_amounts
+    page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
+  end
+
+  # A category overspent by a sub-cent amount (legal through the API).
+  def overspend_category(name, milliunits)
+    category = @plan.category_groups.create!(name: "#{name} group").categories.create!(budget: @plan, name: name)
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => @cash.public_id, "date" => Date.current.iso8601, "amount" => -milliunits,
+      "payee_name" => name, "category_id" => category.public_id, "cleared" => "uncleared"))
+    category
+  end
+
+  # A loan whose debt target (due the 15th) is below the monthly interest.
+  def open_loan(target:, minimum: 300_000)
+    category = @plan.category_groups.create!(name: "Debt").categories.create!(budget: @plan, name: "Loan payment")
+    loan = Account.open!(budget: @plan, attributes: { "name" => "TEST Loan", "type" => "autoLoan", "balance" => -9_750_000,
+      "interest_rate" => 6, "minimum_payment" => minimum })
+    loan.update!(paired_category: category)
+    MonthlyTarget.set_debt!(category, target, month: Date.current.beginning_of_month)
+    category.update!(goal_day: 15)
+    [ loan, category ]
+  end
+
+  def zero_digit_hidden_symbol!
+    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge(
+      "iso_code" => "JPY", "decimal_digits" => 0, "currency_symbol" => "¥", "display_symbol" => false))
+  end
+
+  # innerText, not Capybara's normalised text: a flex item of its own drops
+  # the space before the amount and puts it on a new line.
+  def rendered_label(selector) = find(selector).evaluate_script("this.innerText")
+
+  # R1 (#348 re-review): the amount sits in the same run of text as the label.
+  test "VIEW-05 Cover and Assign remaining buttons keep the space before the amount" do
+    overspent = overspend_category("Big spend", 100_000)
+    visit cover_users_budget_category_path(@plan.public_id, overspent.public_id)
+    assert_equal "Cover $100.00", rendered_label("button.btn--primary")
+    visit target_users_budget_category_path(@plan.public_id, @groceries.public_id)
+    assert_equal "Assign remaining $256.79", find(".target-page button.btn--primary", text: "Assign remaining").evaluate_script("this.innerText")
+  end
+
+  # R2 (#348 re-review): a due day is not an amount.
+  test "VIEW-05 a loan target hint keeps its due day and masks only the amount" do
+    open_loan(target: 400_000)
+    hide_amounts
+    visit_plan
+    assert_selector ".budget-grid__need-text", exact_text: "#{MASK} needed by the 15th"
+  end
+
+  # R3 (#348 re-review): only whole amounts are money elements.
+  test "VIEW-05 money marking leaves names unmasked and the layout alone" do
+    MonthAssignment.set!(budget: @plan, category: @groceries, month: Date.current.beginning_of_month, amount: 143_215, user: @user)
+    match = @plan.category_groups.create!(name: "Work").categories.create!(budget: @plan, name: "401k match")
+    MonthAssignment.set!(budget: @plan, category: match, month: Date.current.beginning_of_month, amount: 500_000, user: @user)
+    overspent = overspend_category("Big spend", 143_220)
+
+    visit_plan
+    hint = find(".budget-grid__need-text", text: "assigned of")
+    assert_not_equal "right", hint.evaluate_script("getComputedStyle(this).textAlign")
+    pill = find(".budget-grid .status-pill", text: "exact 143.215")
+    assert pill.evaluate_script(<<~JS), "the Available pill wrapped onto two lines"
+      (() => { const [ a, b ] = [ this.querySelector(".money"), this.querySelector(".budget-grid__exact") ].map((e) => e.getBoundingClientRect());
+               return b.left >= a.right && b.top < a.bottom })()
+    JS
+
+    path = cover_users_budget_category_path(@plan.public_id, overspent.public_id)
+    visit path
+    assert_not_equal "right", find("#cover_source").evaluate_script("getComputedStyle(this).textAlign")
+    hide_amounts
+    visit path
+    wait_for_shell
+    assert_selector "#cover_source option", exact_text: "401k match, #{MASK}"
+  end
+
+  # F2 (#348 re-review): flashes and warnings build plain strings.
+  test "VIEW-05 masks exact sub-cent values in the flash and the loan warning" do
+    MonthAssignment.set!(budget: @plan, category: @groceries, month: Date.current.beginning_of_month, amount: 143_215, user: @user)
+    loan, = open_loan(target: 40_000, minimum: 300_005)
+    hide_amounts
+    visit target_users_budget_category_path(@plan.public_id, @groceries.public_id)
+    wait_for_shell
+    click_button "Assign remaining"
+    assert_text "more to meet its target."
+    assert_no_text "256.78"
+    visit users_budget_account_transactions_path(@plan.public_id, loan.public_id)
+    wait_for_shell
+    assert_selector ".plan-settings__warning", text: MASK
+    assert_no_match(/\d/, find(".plan-settings__warning").text)
+  end
+
+  # F3 (#348 re-review): zero digits and no symbol, so only marking tells an
+  # amount from any other number.
+  test "VIEW-05 masks zero-digit amounts on the loan warning, Spending Breakdown and Net Worth" do
+    overspend_category("Plan 9", 143_000)
+    loan, = open_loan(target: 40_000, minimum: 300_005)
+    zero_digit_hidden_symbol!
+    visit users_budget_account_transactions_path(@plan.public_id, loan.public_id)
+    wait_for_shell
+    assert_selector ".plan-settings__warning", text: "at least 49"
+    hide_amounts
+    visit users_budget_account_transactions_path(@plan.public_id, loan.public_id)
+    wait_for_shell
+    assert_selector ".plan-settings__warning", text: MASK
+    assert_no_match(/\d/, find(".plan-settings__warning").text)
+
+    visit users_budget_reflect_path(@plan.public_id)
+    wait_for_shell
+    %w[#reflect-total #reflect-monthly #reflect-daily].each { |id| assert_selector id, exact_text: MASK }
+    assert_selector ".reflect-donut__hole strong", exact_text: MASK
+    assert_selector ".reflect-legend li", text: "Plan 9: #{MASK} ("
+    assert_no_selector ".reflect-legend li", text: /: \d/
+    label = find("#reflect-chart")["aria-label"]
+    assert_includes label, "Plan 9 #{MASK}"
+    assert_includes label, "Total Spending #{MASK}."
+    assert_no_match(/143|155/, label)
+
+    visit users_budget_reflect_net_worth_path(@plan.public_id)
+    wait_for_shell
+    %w[#nw-total #nw-assets #nw-debts].each { |id| assert_selector id, exact_text: MASK }
+    assert_selector "#nw-change", text: MASK
+    axis = page.evaluate_script("[...document.querySelectorAll('#nw-chart text[text-anchor=end]')].map((t) => t.textContent)")
+    assert axis.any?
+    assert_equal [ MASK ], axis.uniq
+    titles = page.evaluate_script("[...document.querySelectorAll('#nw-chart title')].map((t) => t.textContent)")
+    assert titles.any?
+    titles.each { |title| assert_match(/ \d{4}: #{MASK}\z/, title) }
+    assert_match(%r{\ANet worth chart: (\d\d/\d\d #{MASK}(, )?)+\z}, find("#nw-chart")["aria-label"])
+    all("table[aria-label='Net worth by month'] tbody td.data-table__money").each { |cell| assert_includes cell.text, MASK }
+  end
+
+  # F3 (#348 re-review): the other two report charts and their labels.
+  test "VIEW-05 masks zero-digit amounts on Spending Trends and Income v Expense" do
+    zero_digit_hidden_symbol!
+    hide_amounts
+    visit users_budget_reflect_trends_path(@plan.public_id)
+    wait_for_shell
+    %w[#trends-average #trends-total].each { |id| assert_selector id, exact_text: MASK }
+    axis = page.evaluate_script("[...document.querySelectorAll('#trends-chart text[text-anchor=end]')].map((t) => t.textContent)")
+    assert_equal [ MASK ], axis.uniq
+    titles = page.evaluate_script("[...document.querySelectorAll('#trends-chart title')].map((t) => t.textContent)")
+    assert titles.any?
+    titles.each { |title| assert_includes title, MASK }
+    assert_match(%r{\ASpending trends chart: (\d\d/\d\d #{MASK}(, )?)+\z}, find("#trends-chart")["aria-label"])
+
+    visit users_budget_reflect_income_expense_path(@plan.public_id)
+    wait_for_shell
+    drill = first(".reflect-ive__drill")
+    assert_equal MASK, drill.text
+    assert_includes drill["aria-label"], "#{Date.current.strftime('%Y')}: #{MASK}. Show transactions"
+    assert_selector "#ive-net-income td", exact_text: MASK
+    # Column headers are months, not amounts.
+    assert_selector ".reflect-ive th", text: Date.current.strftime("%b %Y").upcase
+  end
+
+  def contrast(selector)
+    find(selector, match: :first).evaluate_script(<<~JS)
+      (() => {
+        const rgb = (c) => c.match(/[\\d.]+/g).map(Number);
+        const lum = (c) => rgb(c).slice(0, 3).map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+          .reduce((sum, v, i) => sum + v * [ 0.2126, 0.7152, 0.0722 ][i], 0);
+        let bg = this;
+        while (bg.parentElement && rgb(getComputedStyle(bg).backgroundColor)[3] === 0) bg = bg.parentElement;
+        const [ a, b ] = [ lum(getComputedStyle(this).color), lum(getComputedStyle(bg).backgroundColor) ].sort((x, y) => y - x);
+        return (a + 0.05) / (b + 0.05);
+      })()
+    JS
+  end
+
+  # F4 (#348 re-review).
+  test "VIEW-04 the loan payoff note and the filter links are readable in both themes" do
+    loan, = open_loan(target: 400_000)
+    %w[light dark].each do |theme|
+      page.execute_script("window.localStorage.setItem('budgetify.theme', #{theme.to_json})")
+      visit users_budget_account_transactions_path(@plan.public_id, loan.public_id)
+      assert_equal theme, root_attr("data-theme")
+      assert_operator contrast(".loan-progress__footer"), :>=, 4.5, "payoff note, #{theme}"
+      visit users_budget_reflect_path(@plan.public_id)
+      visit users_budget_reflect_trends_path(@plan.public_id)
+      first(".filter-picker > summary").click
+      assert_operator contrast(".filter-picker__link"), :>=, 4.5, "Select All, #{theme}"
+    end
+  end
 end

@@ -33,7 +33,7 @@
        next content_tag(:td, signed.call(amount), class: "data-table__money") unless @cells.dig(category, month)
        current = @drill_category == category && @drill_month == month
        link = link_to(signed.call(amount), users_budget_reflect_income_expense_path(@budget.public_id, range_keep.merge("drill" => drill_key(category), "drill_month" => month.strftime("%Y-%m")).to_hash.merge(anchor: "ive-drilldown")),
-         class: "reflect-ive__drill", "aria-label": "#{category_label.call(category)}, #{month.strftime('%B %Y')}: #{signed.call(amount)}. Show transactions", "aria-current": (current ? "true" : nil))
+         class: "reflect-ive__drill", "aria-label": "#{category_label.call(category)}, #{month.strftime('%B %Y')}: #{signed.call(amount)}. Show transactions", "data-private-aria-label": "#{category_label.call(category)}, #{month.strftime('%B %Y')}: #{DataTableHelper::HIDDEN_AMOUNT}. Show transactions", "aria-current": (current ? "true" : nil))
        content_tag(:td, link, class: [ "data-table__money", ("reflect-ive__cell--current" if current) ])
      end
      safe_join(month_cells + [ content_tag(:td, signed.call(Rational(total, @months.size)), class: "data-table__money"), content_tag(:td, signed.call(total), class: "data-table__money") ])

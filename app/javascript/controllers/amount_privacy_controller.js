@@ -13,7 +13,11 @@ import { Controller } from "@hotwired/stimulus"
 // controller), the "$" placeholder format some shell helpers still use, and
 // any number inside an element marked as money (.money, .data-table__money,
 // .shell-pill-amount, .status-pill). Text, title and aria-label are masked;
-// the original text is kept in memory only and restored on Unhide.
+// the original text is kept in memory only and restored on Unhide. Where an
+// amount sits among names or dates that no pattern can tell apart (chart
+// titles and labels, <option>), the page supplies the masked variant in
+// data-private-text / data-private-aria-label. The "exact N.NNN" sub-cent form
+// is masked wherever it appears.
 export const KEY = "budgetify.hideAmounts"
 export const MASK = "•••••"
 const SCOPE = ".money, .data-table__money, .shell-pill-amount, .status-pill, .budget-grid__exact"
@@ -121,7 +125,8 @@ export default class extends Controller {
       : `${sign}${symbol}\\s?${number}|${sign}${number}\\s?${symbol}`
     const placeholder = `${sign}\\$\\s?\\d[\\d,]*(?:\\.\\d+)?`
     // Not part of a longer number, and never a percentage (shares stay readable).
-    const amount = `(?<![\\w.,])(?:${placeholder}|${plan})(?![\\d%]|[.,]\\d|\\s%)`
+    const exactValue = `(?<=\\bexact\\s)[-\\u2212]?\\d+(?:\\.\\d+)?`
+    const amount = `${exactValue}|(?<![\\w.,])(?:${placeholder}|${plan})(?![\\d%]|[.,]\\d|\\s%)`
     this.amountPattern = new RegExp(amount, "gu")
     // Inside an element marked as money, any other number is masked too: a
     // symbol-less amount, a plain integer in a zero-decimal currency, or the
@@ -192,8 +197,9 @@ export default class extends Controller {
     if (!parent || parent.closest(SKIP)) return
     const seen = this.texts.get(node)
     if (seen && seen.masked === node.data) return
-    const pattern = parent.closest(SCOPE) ? this.scopePattern : this.amountPattern
-    const masked = node.data.replace(pattern, MASK)
+    // A column header is a label ("DEC 2026"), not an amount.
+    const pattern = parent.closest(SCOPE) && !parent.closest("th") ? this.scopePattern : this.amountPattern
+    const masked = parent.getAttribute("data-private-text") ?? node.data.replace(pattern, MASK)
     if (masked === node.data) return this.texts.delete(node)
     this.texts.set(node, { original: node.data, masked })
     node.data = masked
@@ -204,7 +210,8 @@ export default class extends Controller {
     const value = element.getAttribute(name)
     const saved = this.attrs.get(element) || {}
     if (saved[name]?.masked === value) return
-    const masked = value.replace(this.amountPattern, MASK)
+    const override = name === "aria-label" ? element.getAttribute("data-private-aria-label") : null
+    const masked = override ?? value.replace(this.amountPattern, MASK)
     if (masked === value) return
     saved[name] = { original: value, masked }
     this.attrs.set(element, saved)
