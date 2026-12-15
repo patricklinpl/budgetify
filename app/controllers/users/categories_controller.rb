@@ -52,6 +52,10 @@ module Users
 
     def target_update
       @amount_text = params.dig(:target, :amount).to_s
+      # Read the choices up front so a refused save re-renders with the user's
+      # own selections (a server-side invalid amount must not reset them).
+      @cadence = params.dig(:target, :cadence).presence || "monthly"
+      @mode_text = params.dig(:target, :mode).presence || "set_aside"
       parsed = AssignedExpression.parse(@amount_text)
       return render_target_error(parsed.error, field: true) if parsed.error
 
@@ -100,7 +104,6 @@ module Users
         else
           # #58 TARGET-03: "weekly" with a day of the week (0 = Sunday ..
           # 6 = Saturday); anything but "weekly" or "monthly" is refused.
-          @cadence = params.dig(:target, :cadence).presence || "monthly"
           @weekday_text = params.dig(:target, :weekday).to_s
           return render_target_error("Choose how often the target repeats.") unless %w[monthly weekly].include?(@cadence)
 
@@ -112,8 +115,12 @@ module Users
               MonthlyTarget.set_weekly!(@category, parsed.milliunits, weekday: weekday, month: cover_month)
             end
           else
+            # #58 TARGET-05: the monthly editor's "Next month I want to" choice
+            # (observed options "Set aside another" and "Refill up to").
+            return render_target_error("Choose what happens next month.") unless %w[set_aside refill].include?(@mode_text)
+
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
-              MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month)
+              MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month, refill: @mode_text == "refill")
             end
           end
         end

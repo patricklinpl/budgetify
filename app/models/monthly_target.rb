@@ -49,6 +49,36 @@ class MonthlyTarget
     end
   end
 
+  # #58 TARGET-05: a monthly target in "Refill up to" mode (the pinned API's
+  # goal_needs_whole_amount false; true or nil is the default "Set aside
+  # another" mode, which monthly? covers).
+  def self.refill?(category)
+    monthly?(category) && category.goal_needs_whole_amount == false
+  end
+
+  # [reference, captured 2026-12-14 on the live test plan] Refill Funded in a
+  # current or past month counts carried available plus this month's Assigned,
+  # unclamped both ways: 100 carried + 0 assigned => Funded 100; 0 carried +
+  # 100 assigned with 30 spent (70 available) still Funded 100 (current-month
+  # spending does not reduce it); 250 assigned => Funded 250 with To Go 0;
+  # -300 assigned => Funded -300 with To Go 500. A future month ignores
+  # carryover entirely: carried 100 visible, Funded 0, To Go the full target.
+  # [engineering] Negative carryover was not probed (a negative assignment is
+  # not one); carried() follows the grid's existing carry rule. Percentage
+  # rounding is unobserved; the panel floors toward zero for display.
+  def self.funded(category, month)
+    return 0 unless refill?(category)
+    return 0 if month.beginning_of_month > Date.current.beginning_of_month
+
+    carried(category, month) + assigned(category, month)
+  end
+
+  # [reference] To Go is target minus Funded, floored at zero: Funded 250 on a
+  # 200 target showed To Go $0.00; Funded -300 showed To Go $500.00.
+  def self.to_go(category, month)
+    [ category.goal_target.to_i - funded(category, month), 0 ].max
+  end
+
   def self.any?(category)
     category.goal_type.present? || !category.goal_target.nil?
   end
@@ -58,6 +88,7 @@ class MonthlyTarget
   end
 
   def self.remaining(category, month)
+    return to_go(category, month) if refill?(category)
     return 0 unless monthly?(category) || debt?(category)
 
     [ category.goal_target.to_i - assigned(category, month), 0 ].max
@@ -92,6 +123,9 @@ class MonthlyTarget
     # [reference] LOAN-06: a debt payment target needs its full monthly
     # amount less Assigned (0 assigned, 400 monthly => 400 needed / 400
     # underfunded); a payment made from the category does not reduce it.
+    # [reference, captured 2026-12-14] a Refill category's Underfunded is its
+    # To Go: carried 100 => 100 underfunded; -300 assigned => 500 underfunded.
+    return to_go(category, month) if refill?(category)
     return remaining(category, month) if monthly?(category) || debt?(category)
     return [ category.goal_target.to_i - assigned(category, month), 0 ].max if weekly?(category)
     return 0 unless dated?(category)
@@ -141,12 +175,22 @@ class MonthlyTarget
     category.goal_target.to_i * weekday_dates(month, category.goal_day).size
   end
 
-  def self.set!(category, amount, month:)
+  def self.set!(category, amount, month:, refill: false)
     raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
-    category.update!(goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
-      goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month)
+    # goal_needs_whole_amount: false marks Refill. Only a deliberate mode
+    # switch writes it, so re-saving an older Set aside target keeps its
+    # stored nil in the API serialization (no observed contract for rewriting
+    # it); switching out of Refill writes true.
+    attrs = { goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
+      goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month }
+    if refill
+      attrs[:goal_needs_whole_amount] = false
+    elsif category.goal_needs_whole_amount == false
+      attrs[:goal_needs_whole_amount] = true
+    end
+    category.update!(attrs)
   end
 
   def self.set_weekly!(category, amount, weekday:, month:)
