@@ -10,12 +10,15 @@ module AppShellHelper
   # each with its subtotal (milliunits). Unmapped types are not shown.
   def shell_account_groups(budget)
     accounts = budget.accounts.not_deleted.where(closed: false).order(:name).to_a
-    SHELL_ACCOUNT_GROUPS.filter_map do |label, types|
+    groups = SHELL_ACCOUNT_GROUPS.filter_map do |label, types|
       members = accounts.select { |account| types.include?(account.type) }
       next if members.empty?
 
       { label: label, accounts: members, total: members.sum(&:balance) }
     end
+    stars = accounts.select { |account| account.starred? && account.star_shortcut_available? }
+    groups.unshift(label: "STARRED", accounts: stars, total: stars.sum(&:balance), shortcut: true) if stars.any?
+    groups
   end
 
   # Closed accounts stay reachable as real links (issue #55); they are
