@@ -102,6 +102,64 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
     assert_includes names, @loan.name
   end
 
+  test "Underfunded shows a one-time current-month bill below its Available threshold but not after entry" do
+    travel_to Date.current.beginning_of_month + 14 do
+      month = Date.current.beginning_of_month
+      later = @groceries.category_group.categories.create!(budget: @budget, name: "Next month bill")
+      bill = schedule_for(@groceries, on: Date.current + 7)
+      future = schedule_for(later, on: month.next_month + 1)
+      route = users_budget_path(@budget.public_id, filter: "underfunded")
+      auto_total = AutoAssign.underfunded_total(@budget, month: month)
+      assert_equal 30_000, auto_total
+      [ [ 0, true ], [ 24_990, true ], [ 25_000, false ], [ 25_010, false ] ].each do |amount, included|
+        MonthAssignment.set!(budget: @budget, category: @groceries, month: month, amount: amount, user: @user)
+        before = [ @budget.reload.knowledge, Transaction.count, ScheduledTransaction.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
+        get route
+        assert_response :success
+        assert_equal (included ? %w[Groceries Loan] : %w[Loan]), names.sort
+        assert_select "p[data-underfunded-scope]", text: /Auto-Assign still exclude scheduled-only shortfalls/
+        assert_select "[aria-labelledby='shell-auto-title'] li", text: /Underfunded\s*\$30\.00/
+        assert_equal before, [ @budget.reload.knowledge, Transaction.count, ScheduledTransaction.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
+      end
+
+      MonthAssignment.set!(budget: @budget, category: @groceries, month: month, amount: 25_000, user: @user)
+      posted = ScheduledEntry.new(@budget).enter_now!(bill)
+      assert_equal [ Date.current, -25_000, @groceries.id ], [ posted.date, posted.amount, posted.category_id ]
+      assert bill.reload.deleted?
+      assert_not future.reload.deleted?
+      get route
+      assert_equal %w[Loan], names
+      assert_equal 0, CategorySerializer.as_json(@groceries, month: month).fetch(:balance)
+      assert_equal auto_total, AutoAssign.underfunded_total(@budget, month: month)
+    end
+  end
+
+  test "the bounded schedule predicate does not infer recurrence, credit, split, transfer, or other combinations" do
+    travel_to Date.current.beginning_of_month + 14 do
+      month = Date.current.beginning_of_month
+      due = Date.current + 7
+      cats = %w[Recurring Credit Transfer Split Multiple Carry Target Hidden].to_h do |name|
+        [ name, @groceries.category_group.categories.create!(budget: @budget, name: name, hidden: name == "Hidden") ]
+      end
+      credit = @budget.accounts.create!(name: "Test Credit", type: "creditCard")
+      savings = @budget.accounts.create!(name: "Test Savings", type: "savings")
+      schedule_for(cats.fetch("Recurring"), on: due, frequency: "monthly")
+      schedule_for(cats.fetch("Credit"), on: due, account: credit)
+      schedule_for(cats.fetch("Transfer"), on: due, transfer_account: savings)
+      schedule_for(cats.fetch("Split"), on: due).scheduled_sub_transactions.create!(category: @groceries, amount: -25_000)
+      schedule_for(cats.fetch("Multiple"), on: due)
+      schedule_for(cats.fetch("Multiple"), on: due + 2)
+      schedule_for(cats.fetch("Carry"), on: due)
+      cats.fetch("Carry").month_categories.create!(month: month.prev_month, budgeted: 10_000)
+      schedule_for(cats.fetch("Target"), on: due)
+      MonthlyTarget.set!(cats.fetch("Target"), 10_000, month: month)
+      MonthAssignment.set!(budget: @budget, category: cats.fetch("Target"), month: month, amount: 10_000, user: @user)
+      schedule_for(cats.fetch("Hidden"), on: due)
+      get users_budget_path(@budget.public_id, filter: "underfunded", hidden: 1)
+      assert_equal %w[Loan], names
+    end
+  end
+
   test "Overfunded includes only the observed above-target amount, not at, below, or targetless cash" do
     month = Date.current.beginning_of_month
     below, exact, above, no_target = [ "Below", "Exact", "Above", "No target" ].map { |name| @groceries.category_group.categories.create!(budget: @budget, name: name) }
@@ -210,4 +268,10 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
     assert_select "p", text: "No categories match this filter."
     assert_select "p[role=status]", text: /hidden by the/, count: 0
   end
+
+  private
+    def schedule_for(category, on:, account: @account, frequency: "never", transfer_account: nil)
+      @budget.scheduled_transactions.create!(account: account, category: category, date_first: on, date_next: on,
+        frequency: frequency, transfer_account: transfer_account, amount: -25_000)
+    end
 end
