@@ -174,6 +174,19 @@ class TargetRefillEditorStateTest < ActionDispatch::IntegrationTest
     assert_select "label[for=target_amount]", text: "Set aside every month"
   end
 
+  test "a malformed amount is refused before validation and still keeps the selected mode" do
+    # Discriminating regression: a parse error returns before target fields are
+    # read, which is exactly where the Refill selection used to be lost. The
+    # negative-amount case above guards the later validation path instead.
+    patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
+      params: { target: { amount: "abc", cadence: "monthly", mode: "refill" } }, headers: TURBO
+    assert_includes response.body, "Use numbers and + - * / only"
+    assert_nil @cat.reload.goal_target
+    assert_select "input[name='target[mode]'][value=refill][checked]"
+    assert_select "input[name='target[cadence]'][value=monthly][checked]"
+    assert_select "label[for=target_amount]", text: "Refill up to each month"
+  end
+
   test "rejected input writes nothing and the correction saves Refill with the intended amount" do
     assert_no_difference -> { @cat.reload.month_categories.count } do
       patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
