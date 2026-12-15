@@ -40,7 +40,7 @@ class PlanMonthSnapshotTest < ActionDispatch::IntegrationTest
     assert_select "dl div", text: /Assigned\s*\$40\.00/
     assert_select "dl div", text: /Activity\s*-\$10\.00/
     assert_select "dl div", text: /Available\s*\$30\.00/
-    assert_select "main form, [data-controller~='undo-shortcuts']", count: 0
+    assert_select "main form:not([data-month-note-form]), [data-controller~='undo-shortcuts']", count: 0
     assert_select "a[href*='/auto_assign'], a[href*='/target'], a[href*='/cover']", count: 0
     assert_select "button[aria-label='Previous month'][disabled]"
     assert_select "a[aria-label='Next month'][href=?]", path

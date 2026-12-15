@@ -31,7 +31,7 @@ class PlanMonthSnapshotSystemTest < ApplicationSystemTestCase
       assert_selector "button[aria-label='Previous month'][disabled]"
       find("a[aria-label='Next month']").click
       assert_selector "h2", text: "November 2026 snapshot"
-      assert_no_selector "main form, [data-controller~='undo-shortcuts']", visible: :all
+      assert_no_selector "main form:not([data-month-note-form]), [data-controller~='undo-shortcuts']", visible: :all
       before = [ MonthCategory.count, UndoStep.count, plan.reload.knowledge ]
       assert_operator UndoStep.count, :>, 0
       visit users_budget_path(plan.public_id, month: "2026-11")

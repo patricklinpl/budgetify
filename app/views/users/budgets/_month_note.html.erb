@@ -1,0 +1,25 @@
+<% saved_note = @budget.plan_month_notes.find_by(month: month)&.body %>
+<section class="shell-card" aria-labelledby="plan-month-note-title" data-controller="dialog month-note" data-action="dialog:dismiss->month-note#discard">
+  <h3 id="plan-month-note-title"><%= month.strftime("%B %Y") %> note</h3>
+  <% if saved_note.present? %>
+    <div data-month-note-text style="white-space: pre-wrap; overflow-wrap: anywhere"><%= saved_note %></div>
+  <% else %>
+    <p>No note for this month.</p>
+  <% end %>
+  <button type="button" class="shell-button" data-dialog-id="plan-month-note-dialog" data-action="dialog#open"><%= saved_note.present? ? "Edit month note" : "Add month note" %></button>
+  <dialog id="plan-month-note-dialog" class="dialog" aria-labelledby="plan-month-note-dialog-title" data-dialog-name="Month note" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+    <%= form_with url: users_budget_month_note_path(@budget.public_id, month.strftime("%Y-%m")), method: :patch, scope: :note, data: { month_note_form: true } do |form| %>
+      <div class="dialog__header"><h2 id="plan-month-note-dialog-title" class="dialog__title"><%= month.strftime("%B %Y") %> note</h2></div>
+      <div class="dialog__body">
+        <div class="field">
+          <%= form.label :body, "Note", class: "field__label" %>
+          <%= form.text_area :body, value: saved_note, rows: 5, maxlength: PlanMonthNote::MAX_LENGTH, class: "field__input" %>
+        </div>
+      </div>
+      <div class="dialog__footer">
+        <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+        <button type="submit" class="btn btn--primary">Save note</button>
+      </div>
+    <% end %>
+  </dialog>
+</section>
