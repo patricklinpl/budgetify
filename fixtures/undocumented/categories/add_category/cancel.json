@@ -1,0 +1,26 @@
+{
+  "feature": "Categories",
+  "operation": "add_category",
+  "scenario": "Add category then Cancel",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "AUD Group empty.",
+  "ui_steps": [
+    "group Add Category (+)",
+    "name AUD Cat A",
+    "Cancel"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "No category created.",
+  "survived_reload": "Not reloaded separately.",
+  "notes": "CAT-01 cancel.",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

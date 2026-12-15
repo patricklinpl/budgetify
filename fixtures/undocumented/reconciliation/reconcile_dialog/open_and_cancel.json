@@ -1,0 +1,27 @@
+{
+  "feature": "Reconciliation",
+  "operation": "reconcile_dialog",
+  "scenario": "Open the Reconcile dialog, choose No, see bank-balance field, close with Escape",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking: Starting Balance 1,000.00; AUD Rec 1 -10.00 cleared; AUD Rec 2 -20.00 uncleared; AUD Rec 3 +5.00 cleared. Header Cleared 995.00, Uncleared -20.00, Working 975.00. Account 'Not Yet Reconciled'.",
+  "ui_steps": [
+    "Click Reconcile (header)",
+    "Click No",
+    "Observe field 'Current balance at your bank' with disabled Next",
+    "Press Escape"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Dialog first asks whether the cleared balance matches (Yes/No). No shows a 'Current balance at your bank' input with Next disabled until a value is typed. Escape closes the dialog; nothing changed.",
+  "survived_reload": "not checked",
+  "notes": "REC-01/REC-02 prompt flow. Opening and cancelling produced only background catalog syncs, no distinct write observed (not inspected beyond inv.py).",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

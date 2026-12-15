@@ -1,0 +1,198 @@
+{
+  "feature": "Transactions",
+  "operation": "add",
+  "scenario": "Save an Add Transaction editor with every field blank",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "Working 1,030.00; no blank rows",
+  "ui_steps": [
+    "Add Transaction",
+    "(no field touched)",
+    "Save"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 12,
+        "ending_device_knowledge": 13,
+        "device_knowledge_of_server": 401,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_transaction_groups": [
+            {
+              "id": "transaction_group_30",
+              "be_transaction": {
+                "id": "transaction_group_30",
+                "is_tombstone": false,
+                "entities_account_id": "account_1",
+                "entities_payee_id": null,
+                "entities_subcategory_id": null,
+                "entities_scheduled_transaction_id": null,
+                "date": "2026-12-14",
+                "date_entered_from_schedule": null,
+                "amount": 0,
+                "cash_amount": 0,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": null,
+                "cleared": "Uncleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "ynab_id": null,
+                "imported_payee": null,
+                "imported_date": null,
+                "original_imported_payee": null,
+                "provider_cleansed_payee": null,
+                "source": null,
+                "debt_transaction_type": null
+              },
+              "be_subtransactions": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 403,
+      "server_knowledge_of_device": 13,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-12-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [
+          {
+            "id": "ac/account_1",
+            "entities_account_id": "account_1",
+            "is_tombstone": false,
+            "cleared_balance": 980000,
+            "uncleared_balance": 50000,
+            "info_count": 0,
+            "warning_count": 1,
+            "error_count": 0,
+            "transaction_count": 4,
+            "debt_last_payment_date": null,
+            "debt_payments": null
+          }
+        ],
+        "be_monthly_account_calculations": [
+          {
+            "id": "mac/2026-12/account_1",
+            "entities_account_id": "account_1",
+            "is_tombstone": false,
+            "month": "2026-12-01",
+            "cleared_balance": 980000,
+            "uncleared_balance": 50000,
+            "rolling_balance": 1030000,
+            "info_count": 0,
+            "warning_count": 1,
+            "error_count": 0,
+            "transaction_count": 4,
+            "debt_interest_due": null,
+            "debt_interest_paid": null,
+            "debt_escrow_paid": null,
+            "debt_last_payment_date": null,
+            "debt_payments": null,
+            "debt_estimated_interest_paid": null,
+            "debt_estimated_escrow_paid": null
+          }
+        ],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [
+          {
+            "id": "transaction_group_30",
+            "ynab_id": null,
+            "is_tombstone": false,
+            "source": null,
+            "entities_account_id": "account_1",
+            "entities_payee_id": null,
+            "entities_subcategory_id": null,
+            "entities_scheduled_transaction_id": null,
+            "imported_payee": null,
+            "original_imported_payee": null,
+            "provider_cleansed_payee": null,
+            "date": "2026-12-14",
+            "imported_date": null,
+            "date_entered_from_schedule": null,
+            "amount": 0,
+            "cash_amount": 0,
+            "credit_amount": 0,
+            "credit_amount_adjusted": 0,
+            "subcategory_credit_amount_preceding": 0,
+            "memo": null,
+            "cleared": "Uncleared",
+            "accepted": true,
+            "check_number": null,
+            "flag": null,
+            "transfer_account_id": null,
+            "transfer_transaction_id": null,
+            "transfer_subtransaction_id": null,
+            "matched_transaction_id": null,
+            "debt_transaction_type": null
+          }
+        ],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_transaction_groups"
+    ],
+    "response": [
+      "be_account_calculations",
+      "be_monthly_account_calculations",
+      "be_transactions"
+    ]
+  },
+  "other_exchanges": [],
+  "observed_result": "A zero-amount row dated 14/12/2026 was persisted showing 'This needs a category'; Working Balance unchanged 1,030.00. No validation error was shown.",
+  "survived_reload": "not checked",
+  "notes": "TX-EMPTY-01. Observed permissiveness. The first window 'validation_empty' is a no-op (helper path unset, nothing clicked): ignore.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"uuid\": 10}"
+}

@@ -1,0 +1,227 @@
+{
+  "feature": "Accounts",
+  "operation": "delete_account",
+  "scenario": "Delete AUD Delete Me (no transactions)",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "AUD Delete Me Checking 0.00; RTA 1,000.00",
+  "ui_steps": [
+    "open Edit Account",
+    "click Delete Account"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 3,
+        "ending_device_knowledge": 6,
+        "device_knowledge_of_server": 378,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_accounts": [
+            {
+              "id": "account_12",
+              "is_tombstone": true,
+              "account_type": "Checking",
+              "account_name": "AUD Delete Me",
+              "note": null,
+              "last_payment_payee_id": null,
+              "is_closed": false,
+              "sortable_index": 9,
+              "is_favorite": false,
+              "sortable_favorite_index": 0,
+              "on_budget": true,
+              "last_reconciled_at": null,
+              "debt_start_date": null,
+              "debt_original_balance": null,
+              "debt_interest_rates": null,
+              "debt_minimum_payments": null,
+              "debt_asset_values": null,
+              "debt_escrow_amounts": null,
+              "debt_migrated_from_account_id": null
+            }
+          ],
+          "be_payees": [
+            {
+              "id": "payee_28",
+              "is_tombstone": true,
+              "entities_account_id": "account_12",
+              "enabled": true,
+              "auto_fill_subcategory_id": null,
+              "auto_fill_user_defined_subcategory_id": null,
+              "auto_fill_memo": null,
+              "auto_fill_amount": 0,
+              "auto_fill_subcategory_enabled": true,
+              "auto_fill_memo_enabled": false,
+              "auto_fill_amount_enabled": false,
+              "rename_on_import_enabled": true,
+              "name": "<redacted-text len=24>",
+              "internal_name": null
+            }
+          ],
+          "be_transaction_groups": [
+            {
+              "id": "transaction_15",
+              "be_transaction": {
+                "id": "transaction_15",
+                "is_tombstone": true,
+                "entities_account_id": "account_12",
+                "entities_payee_id": "payee_3",
+                "entities_subcategory_id": "category_1",
+                "entities_scheduled_transaction_id": null,
+                "date": "2026-12-14",
+                "date_entered_from_schedule": null,
+                "amount": 0,
+                "cash_amount": 0,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": null,
+                "cleared": "Cleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "ynab_id": null,
+                "imported_payee": null,
+                "imported_date": null,
+                "original_imported_payee": null,
+                "provider_cleansed_payee": null,
+                "source": null,
+                "debt_transaction_type": null
+              },
+              "be_subtransactions": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 380,
+      "server_knowledge_of_device": 6,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-12-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [
+          {
+            "id": "ac/account_12",
+            "entities_account_id": "account_12",
+            "is_tombstone": true,
+            "cleared_balance": 0,
+            "uncleared_balance": 0,
+            "info_count": 0,
+            "warning_count": 0,
+            "error_count": 0,
+            "transaction_count": 0,
+            "debt_last_payment_date": null,
+            "debt_payments": null
+          }
+        ],
+        "be_monthly_account_calculations": [
+          {
+            "id": "mac/2026-12/account_12",
+            "entities_account_id": "account_12",
+            "is_tombstone": true,
+            "month": "2026-12-01",
+            "cleared_balance": 0,
+            "uncleared_balance": 0,
+            "rolling_balance": 0,
+            "info_count": 0,
+            "warning_count": 0,
+            "error_count": 0,
+            "transaction_count": 0,
+            "debt_interest_due": null,
+            "debt_interest_paid": null,
+            "debt_escrow_paid": null,
+            "debt_last_payment_date": null,
+            "debt_payments": null,
+            "debt_estimated_interest_paid": null,
+            "debt_estimated_escrow_paid": null
+          },
+          {
+            "id": "mac/2027-01/account_12",
+            "entities_account_id": "account_12",
+            "is_tombstone": true,
+            "month": "2027-01-01",
+            "cleared_balance": 0,
+            "uncleared_balance": 0,
+            "rolling_balance": 0,
+            "info_count": 0,
+            "warning_count": 0,
+            "error_count": 0,
+            "transaction_count": 0,
+            "debt_interest_due": null,
+            "debt_interest_paid": null,
+            "debt_escrow_paid": null,
+            "debt_last_payment_date": null,
+            "debt_payments": null,
+            "debt_estimated_interest_paid": null,
+            "debt_estimated_escrow_paid": null
+          }
+        ],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_accounts",
+      "be_payees",
+      "be_transaction_groups"
+    ],
+    "response": [
+      "be_account_calculations",
+      "be_monthly_account_calculations"
+    ]
+  },
+  "other_exchanges": [],
+  "observed_result": "No confirmation dialog; account removed immediately, view went to All Accounts; sidebar and RTA unchanged (1,000.00).",
+  "survived_reload": "Account gone after reload.",
+  "notes": "Only a 0.00 starting-balance transaction existed. One POST /api/v1/catalog (200) in the window.",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 1, \"uuid\": 15}"
+}

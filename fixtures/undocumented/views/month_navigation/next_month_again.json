@@ -1,0 +1,24 @@
+{
+  "feature": "Views",
+  "operation": "month_navigation",
+  "scenario": "Next month arrow from Dec",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "Dec 2026",
+  "ui_steps": [
+    "click next"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Jan 2027 (.../202701); a Today button appears.",
+  "survived_reload": "n/a",
+  "notes": "VIEW-06. No first-party request recorded in the window (observation only).",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

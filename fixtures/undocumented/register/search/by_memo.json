@@ -1,0 +1,26 @@
+{
+  "feature": "Register",
+  "operation": "search",
+  "scenario": "Register text search 'memo 3'",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking with 6 rows 14/12/2026, all uncleared: memo1 Grocer/Groceries 10; memo2 Grocer/Dining out 20; memo3 Cafe/Groceries 30; memo4 Cafe/Dining out 40; memo5 Grocer/Groceries 50; memo6 Cafe/Dining out 60; plus Starting Balance 1,000 reconciled-cleared. Header cleared 1,000, uncleared -210.",
+  "ui_steps": [
+    "Type 'memo 3' in 'Find the transactions you're looking for...'",
+    "Press Enter",
+    "Clear the box and Enter"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Showed only memo 3 row.",
+  "survived_reload": "not applicable",
+  "notes": "Requirement IDs: none found for #62 register search in the checked issue lines (unverified).  Search is a UI filter; no distinct first-party request was inspected beyond background catalog syncs (unverified).",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

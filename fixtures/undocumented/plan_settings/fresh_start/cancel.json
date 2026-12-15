@@ -1,0 +1,26 @@
+{
+  "feature": "Plan settings",
+  "operation": "fresh_start",
+  "scenario": "Open Make a Fresh Start then Cancel",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "FS plan: CASH $170.00 (cleared 200.00, uncleared -30.00), RTA $150.00, Groceries assigned 50.00 / activity -30.00 / available 20.00, Vacation '$200.00 needed eventually'.",
+  "ui_steps": [
+    "header Settings",
+    "Make a Fresh Start",
+    "Cancel"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Plan unchanged, still named 'Budgetify audit FS (synthetic)'. Dialog 'Make a Fresh Start': 'Starting fresh will let you start planning from today without having to set up a brand new plan. A copy of this plan will be archived in case you're not happy with the changes.' 'New Plan Name' / 'Don't worry - you can always edit it later.' 'Here's what you'll see in your Fresh Start: All your accounts. Linked accounts remain linked in the Fresh Start; Today's balance for your linked accounts. Unlinked accounts will start with a $0 balance for you to update with today's balance; Today's transactions in linked accounts; Scheduled transactions; Your category groups, categories, and targets. Your archived plan will retain: Transaction histories for your accounts; Category amounts.' Checkbox 'Stop importing transactions in my archived plan' with help 'If you plan to actively use both your Fresh Start plan and this archived plan, you may want to un-check this checkbox.' Buttons Cancel / Continue (Continue disabled until a name is entered).",
+  "survived_reload": "Not reloaded separately; the plan was unchanged when Fresh Start was run next.",
+  "notes": "PLAN-04 cancel. Setup (outside marks): added unlinked checking 'AUD FS Checking' 200.00; assigned 50.00 to Groceries; Vacation custom 'Have a balance' target 200 with no due date; transaction AUD Grocer / Groceries outflow 30.00 dated 14/12/2026; monthly scheduled transaction AUD Grocer / Groceries 10.00 dated 15/01/2027; custom view 'AUD View' (Groceries, Vacation).",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

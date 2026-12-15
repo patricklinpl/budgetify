@@ -1,0 +1,28 @@
+{
+  "feature": "Month rollover",
+  "operation": "preview",
+  "scenario": "Unassigned money and the Jan Ready to Assign breakdown (ROLL-07)",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "Cases 1-5 in place.",
+  "ui_steps": [
+    "Plan",
+    "View Ready to Assign Breakdown (Dec), Escape",
+    "next month budget",
+    "View Ready to Assign Breakdown (Jan), Escape",
+    "previous month budget"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Dec RTA $830.00; breakdown: inflows to RTA +$1,000.00, assigned in December -$170.00, total +$830.00. Jan preview RTA $790.00; breakdown: \"Ready to Assign left over from December\" +$830.00, \"Cash overspending in December\" -$40.00, total +$790.00.",
+  "survived_reload": "Not reloaded per scenario. One reload was done after the batch restore, which only shows the baseline.",
+  "notes": "Jan 2027 values are a NAVIGATION PREVIEW (month arrow, today 2026-12-14), not an actual rollover. Read-only. No deleted or inaccessible account reference was tested. The window produced NO first-party request (an observation, not a claim the feature is client-only).",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}
