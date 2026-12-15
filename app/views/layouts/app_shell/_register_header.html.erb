@@ -5,10 +5,17 @@
   <div class="shell-header-row">
     <div class="shell-header-title">
       <p class="shell-eyebrow">Account</p>
-      <h1 class="app-shell-page-title">
-        <%= account.name %>
-        <button type="button" class="shell-icon-button" disabled aria-label="Star account"><span aria-hidden="true">&#9734;</span></button>
-      </h1>
+      <div class="shell-register-title-line">
+        <h1 class="app-shell-page-title"><%= account.name %></h1>
+        <% if account.star_shortcut_available? %>
+          <% star_label = account.starred? ? "Unstar #{account.name}" : "Star #{account.name}" %>
+          <%= button_to star_users_budget_account_path(@budget.public_id, account.public_id), method: :patch,
+                params: { mode: account.starred? ? "off" : "on" }, class: "shell-icon-button shell-account-star",
+                aria: { label: star_label }, title: star_label do %>
+            <span aria-hidden="true"><%= account.starred? ? "★" : "☆" %></span>
+          <% end %>
+        <% end %>
+      </div>
       <%= render "users/reconciliations/status", account: account %>
     </div>
     <div class="shell-toolbar">
