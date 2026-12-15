@@ -5,11 +5,7 @@
     <%# The plan name is already in the sidebar on wider screens, so the h1 stays
         in the document for headings and screen readers and is only drawn on phones. %>
     <h1 class="app-shell-page-title shell-plan-title"><%= @budget.name %></h1>
-    <div class="shell-month" role="group" aria-label="Month">
-      <button type="button" class="shell-icon-button" disabled aria-label="Previous month"><span aria-hidden="true">&lsaquo;</span></button>
-      <span class="shell-month-label"><%= Date.current.strftime("%B %Y") %> <span aria-hidden="true">&#9662;</span></span>
-      <button type="button" class="shell-icon-button" disabled aria-label="Next month"><span aria-hidden="true">&rsaquo;</span></button>
-    </div>
+    <%= render "layouts/app_shell/plan_month_navigation", month: (@current_plan_month || Date.current.beginning_of_month) %>
     <% ready = @plan_summary&.[](:ready_to_assign) %>
     <% state = ready.nil? ? "unavailable" : { -1 => "negative", 0 => "zero", 1 => "positive" }.fetch(ready <=> 0) %>
     <div class="shell-pill shell-pill--<%= state %>">
@@ -23,7 +19,7 @@
   <ul class="shell-chips" aria-label="Filters">
     <% active = (@filter || "all") %>
     <%# #59 VIEW-05: the built-in views follow the order saved in Manage Views. %>
-    <% built_ins = @budget ? SavedView.ordered_rows(@budget, []).map { |slug, label, _| [ label, (slug == "money_available" ? "money_available" : nil) ] } : SavedView::BUILT_INS.map { |slug, label| [ label, (slug == "money_available" ? "money_available" : nil) ] } %>
+    <% built_ins = @budget ? SavedView.ordered_rows(@budget, []).map { |slug, label, _| [ label, (slug if PlanGrid::FILTER_LABELS.key?(slug)) ] } : SavedView::BUILT_INS.map { |slug, label| [ label, (slug if PlanGrid::FILTER_LABELS.key?(slug)) ] } %>
     <% [["All", "all"], ["Overspent", "overspent"], *built_ins].each do |chip, key| %>
       <li>
         <% if key && @budget %>

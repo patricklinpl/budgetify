@@ -15,6 +15,15 @@ module Users
     end
 
     def show
+      @current_plan_month = Date.current.beginning_of_month
+      @first_plan_month = @budget.first_month
+      if params.key?(:month)
+        @snapshot_month = parse_snapshot_month
+        return head :not_found if @snapshot_month.nil? || params[:account].present?
+        load_snapshot
+        return render :month_snapshot
+      end
+
       # Selected account is shell state carried in the URL so it survives Turbo
       # navigation. Scoped to this plan; unknown ids are a 404.
       if params[:account].present?
@@ -82,7 +91,34 @@ module Users
     end
 
     private
+      # #59 VIEW-06 [engineering]: historical amounts only, not historical
+      # target settings or edit affordances. Stay within the plan month range.
+      def parse_snapshot_month
+        value = params[:month]
+        return unless value.is_a?(String) && value.match?(/\A[0-9]{4}-(0[1-9]|1[0-2])\z/)
+
+        month = Date.iso8601("#{value}-01")
+        month if month.between?(@first_plan_month, @current_plan_month.prev_month)
+      end
+
+      def load_snapshot
+        @snapshot_groups = PlanGrid.build(@budget, month: @snapshot_month).first
+        @stored_category_ids = MonthCategory.where(
+          category_id: @budget.categories.select(:id), month: @snapshot_month
+        ).pluck(:category_id).to_set
+        @snapshot_summary = %i[assigned activity available].index_with { |key| @snapshot_groups.sum { |group| group.fetch(key) } }
+        @snapshot_rta = MonthSerializer.new(@budget, @snapshot_month).as_json.fetch(:to_be_budgeted)
+      end
+
+      # This read-only URL does not rotate or prune the active edit history.
+      def document_load?
+        return false if action_name == "show" && params.key?(:month)
+
+        super
+      end
+
       def load_grid
+        @month = Date.current.beginning_of_month
         @show_hidden = params[:hidden] == "1"
         @grid, @hidden_count = PlanGrid.build(@budget, show_hidden: @show_hidden)
         @saved_views = @budget.saved_views.to_a
@@ -91,11 +127,11 @@ module Users
         @active_view = @budget.saved_views.find_by!(public_id: params[:view]) if params[:view].present?
         @plan_summary = PlanFigures.build(@budget, PlanGrid.build(@budget, show_hidden: true).first,
           view_category_ids: @active_view&.saved_view_categories&.pluck(:category_id))
-        @filter = PlanGrid::FILTERS.key?(params[:filter]) ? params[:filter] : "all"
+        @filter = PlanGrid::FILTER_LABELS.key?(params[:filter]) ? params[:filter] : "all"
         @view_hidden = 0
         @grid, @view_hidden = PlanGrid.restrict_to(@grid, @active_view.saved_view_categories.pluck(:category_id)) if @active_view
         @filtered_out = 0
-        @grid, @filtered_out = PlanGrid.filter(@grid, @filter) unless @filter == "all"
+        @grid, @filtered_out = PlanGrid.filter(@grid, @filter, month: @month) unless @filter == "all"
       end
 
       def set_budget

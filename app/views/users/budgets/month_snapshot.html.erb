@@ -1,0 +1,49 @@
+<% month_title = @snapshot_month.strftime("%B %Y") %>
+<% fmt = @budget.currency_format %>
+<% content_for :title, "#{@budget.name}: #{month_title}" %>
+<% content_for :shell_header do %>
+  <div class="shell-header shell-header--plan">
+    <div class="shell-header-row">
+      <h1 class="app-shell-page-title shell-plan-title"><%= @budget.name %></h1>
+      <%= render "layouts/app_shell/plan_month_navigation", month: @snapshot_month %>
+    </div>
+  </div>
+<% end %>
+
+<section class="budget-grid" aria-labelledby="snapshot-title">
+  <h2 id="snapshot-title"><%= month_title %> snapshot</h2>
+  <p>Budget amounts and actions are read-only here. Only this month’s note can be edited. Return to Today for budget edits. Amounts use this month's records and carryover, grouped by the plan's current visible categories. A dash means no stored activity or assignment for that category this month, not a recorded zero.</p>
+  <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <%= render "users/budgets/month_note", month: @snapshot_month %>
+  <dl class="shell-panel-list">
+    <% [["Ready to Assign", @snapshot_rta], ["Assigned", @snapshot_summary[:assigned]], ["Activity", @snapshot_summary[:activity]], ["Available", @snapshot_summary[:available]]].each do |label, amount| %>
+      <div class="shell-panel-row">
+        <dt><%= label %></dt>
+        <dd class="money"><%= grid_money(fmt, amount) %></dd>
+      </div>
+    <% end %>
+  </dl>
+  <div class="data-table-wrap">
+    <table class="data-table" aria-label="<%= month_title %> budget amounts">
+      <thead><tr>
+        <th>Category</th><th class="data-table__money">Assigned</th><th class="data-table__money">Activity</th><th class="data-table__money">Available</th>
+      </tr></thead>
+      <tbody>
+        <% @snapshot_groups.each do |group| %>
+          <% next if group[:rows].empty? %>
+          <tr class="data-table__group"><th scope="row" colspan="4"><%= group[:group].name %></th></tr>
+          <% group[:rows].each do |row| %>
+            <% category = row[:category] %>
+            <% stored = @stored_category_ids.include?(category.id) %>
+            <tr class="data-table__row" data-snapshot-category="<%= category.public_id %>">
+              <th scope="row" class="budget-grid__name"><%= category.name %></th>
+              <td class="data-table__money" data-label="Assigned"><%= stored ? grid_money(fmt, row[:assigned]) : "—" %></td>
+              <td class="data-table__money" data-label="Activity"><%= stored || row[:activity].nonzero? ? grid_money(fmt, row[:activity]) : "—" %></td>
+              <td class="data-table__money" data-label="Available"><%= stored || row[:available].nonzero? ? grid_money(fmt, row[:available]) : "—" %></td>
+            </tr>
+          <% end %>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>

@@ -32,6 +32,7 @@ Rails.application.routes.draw do
     resources :budgets, only: %i[index show create update], param: :public_id do
       post "undo", to: "undo#undo", as: :undo
       post "redo", to: "undo#redo", as: :redo
+      patch "month-note/:month", to: "plan_month_notes#update", as: :month_note
       member do
         get :settings
         post :fresh_start
@@ -68,6 +69,7 @@ Rails.application.routes.draw do
           patch "target", action: :target_update, as: :target_update
           delete "target", action: :target_destroy, as: :target_destroy
           post "target/assign", action: :target_assign, as: :target_assign
+          post "target/snooze", action: :target_snooze, as: :target_snooze
           post "cover", action: :cover_create, as: :cover_confirm
         end
       end

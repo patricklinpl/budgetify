@@ -19,6 +19,7 @@
 <section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>">
   <% if notice %><p class="plan-settings__notice" role="status"><%= money_notice %></p><% end %>
   <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
+  <%= render "users/budgets/month_note", month: Date.current.beginning_of_month %>
   <%# #59 VIEW-01: saved views narrow the grid to a set of categories. Presentation only. [engineering] The control placement is this app's own. %>
   <section class="budget-views" data-controller="dialog" aria-label="Views"<%= raw ' data-dialog-open-on-load="dlg-manage-views"' if params[:manage_views] == "1" %>>
     <% if @saved_views.any? || @active_view %>
@@ -135,7 +136,7 @@
     <p class="plan-settings__notice" role="status" data-view-notice>Some categories are hidden by your current view. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @filtered_out.to_i.positive? %>
-    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= @filter == "overspent" ? "Overspent" : "Money Available" %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
+    <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= PlanGrid::FILTER_LABELS.fetch(@filter) %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>
   <% end %>
   <% if @grid.empty? && @filter != "all" %>
     <p>No categories match this filter.</p>
@@ -165,7 +166,7 @@
           </tr>
           <% entry[:rows].each do |row| %>
             <% category = row[:category] %>
-            <% need = target_need(category, row[:assigned], fmt) %>
+            <% need = target_need(category, row[:assigned], fmt, @month) %>
             <%# Overspent wins. Otherwise a monthly target with an amount still to assign reads underfunded (as in YNAB's plan), even when Available is zero. %>
             <% pill = if row[:available].negative? then :negative elsif need && need[:remaining].positive? then :underfunded elsif row[:available].zero? then :zero else :positive end %>
             <tr class="data-table__row" data-group="<%= group.public_id %>">

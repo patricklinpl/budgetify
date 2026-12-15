@@ -18,7 +18,26 @@ module Users
         redirect_back_or_to users_budget_path(@budget.public_id), allow_other_host: false
       rescue UndoHistory::Refused => e
         flash[:undo_status] = e.message
-        redirect_back_or_to users_budget_path(@budget.public_id), allow_other_host: false
+        plan_path = users_budget_path(@budget.public_id)
+        if missing_target_referrer?(plan_path)
+          redirect_to plan_path
+        else
+          redirect_back_or_to plan_path, allow_other_host: false
+        end
+      end
+
+      # A target page left open before its category was deleted (for example,
+      # in another tab) cannot display the refusal. Return to the owning plan.
+      def missing_target_referrer?(plan_path)
+        referrer = url_from(request.referer)
+        return false unless referrer
+
+        path = URI.parse(referrer).path
+        target_path = %r{\A#{Regexp.escape(plan_path)}/categories/([^/]+)/target/?\z}
+        public_id = target_path.match(path)&.[](1)
+        public_id.present? && !@budget.categories.not_deleted.exists?(public_id: public_id, internal: false, payment_account_id: nil)
+      rescue URI::InvalidURIError
+        false
       end
   end
 end
