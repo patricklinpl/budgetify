@@ -592,6 +592,28 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     all("table[aria-label='Net worth by month'] tbody td.data-table__money").each { |cell| assert_includes cell.text, MASK }
   end
 
+  # R4 (#348 review): counts and digits in category names are not amounts,
+  # even inside a money cell.
+  test "VIEW-05 keeps transaction counts and digits in category names readable" do
+    categories = [ "401k match", "Plan 9" ].map { |name| overspend_category(name, 143_000) }
+    zero_digit_hidden_symbol!
+    hide_amounts
+
+    visit_plan
+    assert_selector ".budget-grid .status-pill", text: MASK
+    categories.each do |category|
+      button = find("button[data-testid='assigned-editor-#{category.public_id}']", visible: :all)
+      assert_includes button.text(:all), "Edit assigned for #{category.name}: #{MASK}"
+      assert_selector "label[for='assigned_#{category.public_id}']", visible: :all, exact_text: "Assigned for #{category.name}"
+    end
+
+    visit users_budget_reflect_path(@plan.public_id)
+    wait_for_shell
+    assert_selector "#reflect-total", exact_text: MASK
+    counts = all("td[data-label='Transactions']").map(&:text)
+    assert_equal [ "1" ], counts.uniq, "a transaction count was masked: #{counts.inspect}"
+  end
+
   # F3 (#348 re-review): the other two report charts and their labels.
   test "VIEW-05 masks zero-digit amounts on Spending Trends and Income v Expense" do
     zero_digit_hidden_symbol!

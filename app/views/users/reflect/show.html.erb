@@ -104,7 +104,7 @@
               <td data-label="Name"><%= link_to slice[:name], users_budget_reflect_path(@budget.public_id, request.query_parameters.merge("drill" => slice[:key])) %></td>
               <td class="data-table__money" data-label="Amount"><%= money.call(slice[:amount]) %></td>
               <td class="data-table__money" data-label="Share"><%= slice[:percent] ? "#{slice[:percent]}%" : "Refund" %></td>
-              <td class="data-table__money" data-label="Transactions"><%= slice[:count] %></td>
+              <td class="data-table__money" data-label="Transactions" data-amount-privacy-ignore><%= slice[:count] %></td>
             </tr>
           <% end %>
         </tbody>
