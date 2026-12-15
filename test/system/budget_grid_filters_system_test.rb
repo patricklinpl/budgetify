@@ -67,6 +67,47 @@ class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
     assert_equal before, [ @plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
   end
 
+  test "the Underfunded view finds a scheduled shortfall without changing Auto-Assign" do
+    travel_to Date.current.beginning_of_month + 14 do
+      month = Date.current.beginning_of_month
+      account = @plan.accounts.find_by!(name: "Checking")
+      this_payee, future_payee = [ "This month bill", "Next month bill" ].map { |name| @plan.payees.create!(name: name) }
+      future_category = @groceries.category_group.categories.create!(budget: @plan, name: "Next month only")
+      due = Date.current + 7
+      bill = @plan.scheduled_transactions.create!(account: account, category: @groceries, payee: this_payee,
+        date_first: due, date_next: due, frequency: "never", amount: -25_000)
+      later = month.next_month + 1
+      @plan.scheduled_transactions.create!(account: account, category: future_category, payee: future_payee,
+        date_first: later, date_next: later, frequency: "never", amount: -25_000)
+      MonthAssignment.set!(budget: @plan, category: @groceries, month: month, amount: 24_990, user: @user)
+      visit users_budget_path(@plan.public_id)
+      before = [ @plan.reload.knowledge, Transaction.count, ScheduledTransaction.order(:id).map(&:attributes), UndoStep.count ]
+      within(".shell-chips") { click_link "Underfunded" }
+      assert_current_path(/filter=underfunded/)
+      assert_rows %w[Groceries Loan]
+      assert_selector "[data-underfunded-scope]", text: /Auto-Assign still exclude scheduled-only shortfalls/
+      assert_selector "[aria-labelledby='shell-auto-title'] li", text: /Underfunded\s*\$30\.00/
+      refresh
+      assert_rows %w[Groceries Loan]
+      assert_equal before, [ @plan.reload.knowledge, Transaction.count, ScheduledTransaction.order(:id).map(&:attributes), UndoStep.count ]
+
+      MonthAssignment.set!(budget: @plan, category: @groceries, month: month, amount: 25_000, user: @user)
+      refresh
+      assert_rows %w[Loan]
+      visit users_budget_account_transactions_path(@plan.public_id, account.public_id)
+      within("tr.data-table__row--scheduled", text: "This month bill") { settled_click_button "Enter Now" }
+      with_input_diagnostics("Enter Now for the current-month control") do
+        assert_text "Entered the scheduled transaction."
+        assert_selector "tr.data-table__row--scheduled", text: "Next month bill", count: 1
+        assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Payee]", text: "This month bill"
+      end
+      assert bill.reload.deleted?
+      visit users_budget_path(@plan.public_id, filter: "underfunded")
+      assert_rows %w[Loan]
+      assert_selector "[aria-labelledby='shell-auto-title'] li", text: /Underfunded\s*\$30\.00/
+    end
+  end
+
   test "Overfunded keeps only the just-over target and View All restores the other rows" do
     month = Date.current.beginning_of_month
     Account.open!(budget: @plan, attributes: { "name" => "Additional synthetic cash", "type" => "checking", "balance" => 500_000 })
