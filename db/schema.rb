@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_230000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_021500) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -205,6 +205,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_230000) do
     t.index ["transfer_account_id"], name: "index_payees_on_transfer_account_id"
   end
 
+  create_table "plan_month_notes", force: :cascade do |t|
+    t.integer "budget_id", null: false
+    t.date "month", null: false
+    t.text "body", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["budget_id", "month"], name: "index_plan_month_notes_on_budget_id_and_month", unique: true
+  end
+
   create_table "saved_view_categories", force: :cascade do |t|
     t.integer "saved_view_id", null: false
     t.integer "category_id", null: false
@@ -392,6 +401,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_230000) do
   add_foreign_key "payee_locations", "payees"
   add_foreign_key "payees", "accounts", column: "transfer_account_id"
   add_foreign_key "payees", "budgets"
+  add_foreign_key "plan_month_notes", "budgets"
   add_foreign_key "saved_view_categories", "categories"
   add_foreign_key "saved_view_categories", "saved_views"
   add_foreign_key "saved_views", "budgets"
