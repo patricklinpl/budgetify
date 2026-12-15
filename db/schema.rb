@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_070157) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_230000) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -170,6 +170,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_070157) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "credit_activity", default: 0, null: false
+    t.boolean "snoozed", default: false, null: false
     t.index ["category_id", "month"], name: "index_month_categories_on_category_id_and_month", unique: true
     t.index ["category_id"], name: "index_month_categories_on_category_id"
   end
