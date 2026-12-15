@@ -55,6 +55,7 @@ Rails.application.routes.draw do
         member do
           patch :hide
           patch :unhide
+          patch :manual_category_suggestions
         end
         collection { post :combine }
       end
