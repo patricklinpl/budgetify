@@ -38,6 +38,19 @@ module Users
     def hide = set_hidden(true, "is hidden. It stays on its transactions and is no longer suggested.")
     def unhide = set_hidden(false, "is no longer hidden.")
 
+    # PAYEE-02 [reference]: this preference survives reloading the manager.
+    # This slice only changes suggestions in the new manual transaction form.
+    def manual_category_suggestions
+      payee = payees.find_by!(public_id: params[:public_id])
+      mode = params[:mode]
+      return head :unprocessable_entity unless %w[on off].include?(mode)
+
+      enabled = mode == "on"
+      payee.update!(manual_category_suggestions: enabled) if payee.manual_category_suggestions? != enabled
+      redirect_to users_budget_payees_path(@budget.public_id, anchor: "payee-#{payee.public_id}"),
+                  notice: "Category suggestions for new manual transactions are #{mode} for #{payee.name}."
+    end
+
     def combine
       ids = Array(params[:payee_ids])
       name = params[:name].to_s
