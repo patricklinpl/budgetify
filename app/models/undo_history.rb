@@ -70,7 +70,7 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "combine_payees" => "combining the payees" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
@@ -87,6 +87,7 @@ class UndoHistory
         check_scheduled!(from, live_sched)
         check_reset!(from)
         check_target!(from)
+        check_snooze!(from)
         check_accounts!(to)
         live_accts = check_reconciled!(from)
 
@@ -96,6 +97,7 @@ class UndoHistory
         restore_reset!(to)
         restore_reconciled!(to, live_accts)
         restore_target!(to)
+        restore_snooze!(to)
         @budget.transactions.where(id: tx_ids, deleted: false).find_each { |transaction| writer.effects!(transaction, +1) }
         step.update!(undone: undone)
       end
@@ -208,6 +210,31 @@ class UndoHistory
       end
     end
 
+    # A snooze step (#58 TARGET-02) guards and restores only the flag.
+    def check_snooze!(from)
+      section = from["snooze"]
+      return if section.nil?
+
+      month = Date.iso8601(section["month"])
+      section["cat"].each do |id, fields|
+        category = @budget.categories.lock.find_by(id: id.to_i)
+        raise Refused, TARGET_STALE if category.nil? || category.deleted
+        live = category.month_categories.find_by(month: month)&.snoozed? || false
+        raise Refused, TARGET_STALE if live != fields["snoozed"]
+      end
+    end
+
+    def restore_snooze!(to)
+      section = to["snooze"]
+      return if section.nil?
+
+      month = Date.iso8601(section["month"])
+      section["cat"].each do |id, fields|
+        category = @budget.categories.find(id.to_i)
+        category.month_categories.find_or_create_by!(month: month).update!(snoozed: fields["snoozed"])
+      end
+    end
+
     def restore_target!(to)
       section = to["target"]
       return if section.nil?
@@ -242,4 +269,4 @@ class UndoHistory
         end
       end
     end
-end
+  end
