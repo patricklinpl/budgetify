@@ -20,7 +20,7 @@ class PlanGrid
   # #59 VIEW-FILTER-01: Overspent and Money Available use the sign of Available.
   # #58 TARGET-02 [reference]: Snoozed shows the categories snoozed in this month.
   # Underfunded uses the app’s supported target, overspend and card needs.
-  # Scheduled-only Underfunded needs are not modeled. Overfunded is limited
+  # The Underfunded view also includes one bounded scheduled-only case. Overfunded is limited
   # to the directly verified monthly Set aside another case.
   # [engineering] Groups with no matching row are dropped, and a shown group's
   # totals are summed over the rows that are shown. Nothing is written.
@@ -45,7 +45,10 @@ class PlanGrid
   end
 
   def self.filter(rows, key, month:)
-    return restrict_to(rows, AutoAssign.underfunded_category_ids(rows, month: month)) if key == "underfunded"
+    if key == "underfunded"
+      known_needs = AutoAssign.underfunded_category_ids(rows, month: month)
+      return restrict_to(rows, known_needs + scheduled_only_underfunded_ids(rows, month))
+    end
     return restrict_to(rows, overfunded_category_ids(rows, month)) if key == "overfunded"
 
     snoozed_ids = if key == "snoozed"
@@ -64,6 +67,43 @@ class PlanGrid
     end
     restrict_to(rows, kept)
   end
+
+  # #59 VIEW-FILTER-01 [reference]: a targetless category with one $25
+  # scheduled checking outflow due later this month was shown at $24.99
+  # Available, but not at $25.00 or $25.01, or after entry at exact funding.
+  # [engineering] Only the tested shape is included. This does not change
+  # assignments, schedule entry, or Auto-Assign totals.
+  def self.scheduled_only_underfunded_ids(rows, month)
+    today = Date.current
+    return [] unless month.beginning_of_month == today.beginning_of_month
+
+    candidates = rows.reject { |entry| entry[:group].hidden }.flat_map { |entry| entry[:rows] }.filter_map do |row|
+      category = row.fetch(:category)
+      next if category.hidden || category.payment? || MonthlyTarget.any?(category)
+      next unless row[:activity].zero? && row[:available] == row[:assigned]
+
+      [ category.id, row[:available] ]
+    end.to_h
+    return [] if candidates.empty?
+
+    schedules = ScheduledTransaction.not_deleted.where(category_id: candidates.keys).includes(:account).group_by(&:category_id)
+    split_children = ScheduledSubTransaction.not_deleted.joins(:scheduled_transaction).merge(ScheduledTransaction.not_deleted)
+    split_categories = split_children.where(category_id: candidates.keys).pluck(:category_id).to_set
+    split_schedules = split_children.where(scheduled_transaction_id: schedules.values.flatten.map(&:id)).pluck(:scheduled_transaction_id).to_set
+
+    schedules.filter_map do |id, list|
+      next unless list.one? && !split_categories.include?(id)
+
+      schedule = list.first
+      account = schedule.account
+      next unless account.on_budget? && !account.closed? && !account.deleted? && account.type == "checking"
+      next unless schedule.frequency == "never" && schedule.transfer_account_id.nil? && !split_schedules.include?(schedule.id)
+      next unless schedule.date_next > today && schedule.date_next <= month.end_of_month && schedule.amount.negative?
+
+      id if candidates.fetch(id) < -schedule.amount
+    end
+  end
+  private_class_method :scheduled_only_underfunded_ids
 
   # #59 VIEW-FILTER-01 [reference]: a $100 monthly Set aside another target
   # appeared only at $100.01 assigned (not $99.99 or $100); a targetless row
