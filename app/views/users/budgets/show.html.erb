@@ -178,8 +178,8 @@
                     <%# The meter is decorative (raw milliunits would be read out); the sentence beside it is the accessible content. %>
                     <span class="budget-grid__need">
                       <meter class="budget-grid__meter" aria-hidden="true" min="0" max="<%= need[:target] %>" value="<%= need[:shown] %>"></meter>
-                      <span class="budget-grid__need-text"><%= need[:text] %></span>
-                      <% if need[:more] %><span class="budget-grid__more"><%= need[:more] %></span><% end %>
+                      <span class="budget-grid__need-text money"><%= need[:text] %></span>
+                      <% if need[:more] %><span class="budget-grid__more money"><%= need[:more] %></span><% end %>
                     </span>
                   <% end %>
                   <span class="budget-grid__actions">

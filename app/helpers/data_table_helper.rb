@@ -57,28 +57,38 @@ module DataTableHelper
 
   # Budget grid amount in the plan's currency format. When the stored value is
   # finer than the display digits (possible through the API), the exact value is
-  # printed next to it so rounding never hides money.
+  # printed next to it so rounding never hides money. The amount is a money
+  # element (#59 VIEW-05), so Hide Amounts masks it in any currency format,
+  # including a symbol-less one and the sub-cent exact figure.
   def grid_money(format, milliunits)
     text = format.format_milliunits(milliunits)
     scale = 10**(3 - format.decimal_digits.to_i.clamp(0, 3))
-    return text if (milliunits % scale).zero?
-
-    sign = milliunits.negative? ? "-" : ""
-    whole, fraction = milliunits.abs.divmod(1000)
-    exact = "#{sign}#{whole}.#{fraction.to_s.rjust(3, '0')}"
-    safe_join([ text, tag.span("exact #{exact}", class: "budget-grid__exact") ], " ")
+    content = if (milliunits % scale).zero?
+      text
+    else
+      sign = milliunits.negative? ? "-" : ""
+      whole, fraction = milliunits.abs.divmod(1000)
+      exact = "#{sign}#{whole}.#{fraction.to_s.rjust(3, '0')}"
+      safe_join([ text, tag.span("exact #{exact}", class: "budget-grid__exact") ], " ")
+    end
+    tag.span(content, class: "money")
   end
 
-  # Plain-text amount for confirmations: the plan-format text, plus the exact
+  # Amount for confirmations and prose: the plan-format text, plus the exact
   # value when it is finer than the display digits, so the amount a confirm
-  # button commits is never only shown rounded.
-  def money_with_exact(format, milliunits)
+  # button commits is never only shown rounded. A money element by default, so
+  # Hide Amounts masks it; pass element: false where the caller builds a plain
+  # string (flash text, an <option>, an interpolated sentence).
+  def money_with_exact(format, milliunits, element: true)
     text = format.format_milliunits(milliunits)
     scale = 10**(3 - format.decimal_digits.to_i.clamp(0, 3))
-    return text if (milliunits % scale).zero?
-
-    sign = milliunits.negative? ? "-" : ""
-    whole, fraction = milliunits.abs.divmod(1000)
-    "#{text} (exact #{sign}#{whole}.#{fraction.to_s.rjust(3, '0')})"
+    plain = if (milliunits % scale).zero?
+      text
+    else
+      sign = milliunits.negative? ? "-" : ""
+      whole, fraction = milliunits.abs.divmod(1000)
+      "#{text} (exact #{sign}#{whole}.#{fraction.to_s.rjust(3, '0')})"
+    end
+    element ? tag.span(plain, class: "money") : plain
   end
 end

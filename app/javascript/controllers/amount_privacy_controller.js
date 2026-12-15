@@ -16,7 +16,7 @@ import { Controller } from "@hotwired/stimulus"
 // the original text is kept in memory only and restored on Unhide.
 export const KEY = "budgetify.hideAmounts"
 export const MASK = "•••••"
-const SCOPE = ".money, .data-table__money, .shell-pill-amount, .status-pill"
+const SCOPE = ".money, .data-table__money, .shell-pill-amount, .status-pill, .budget-grid__exact"
 const SKIP = "script, style, textarea, noscript, [contenteditable], [data-amount-privacy-ignore]"
 const MONEY_INPUTS = "input.field__input--money, .data-table__money input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit])"
 const ATTRS = [ "title", "aria-label" ]
@@ -33,19 +33,45 @@ export default class extends Controller {
     this.attrs = new Map()
     this.observer = new MutationObserver((records) => this.observe(records))
     this.beforeCache = () => this.coverAndRestore()
+    this.onStorage = (event) => { if (event.key === KEY || event.key === null) this.syncFromStorage() }
     document.addEventListener("turbo:before-cache", this.beforeCache)
-    if (this.hidden) this.start()
+    window.addEventListener("storage", this.onStorage)
+    this.syncFromStorage()
     this.syncToggles()
   }
 
   disconnect() {
     document.removeEventListener("turbo:before-cache", this.beforeCache)
+    window.removeEventListener("storage", this.onStorage)
     this.stop()
   }
 
   toggleTargetConnected() { this.syncToggles() }
 
   get hidden() { return document.documentElement.getAttribute("data-hide-amounts") === "on" }
+
+  // localStorage is the shared choice across this browser's tabs. The head
+  // script applies it before first paint on a full load; Turbo keeps <html>
+  // across visits, so an already-open tab re-reads it here on every connect and
+  // whenever another tab writes it (the window "storage" event). The plan menu's
+  // Hide/Unhide label follows the same state.
+  syncFromStorage() {
+    let stored
+    try { stored = window.localStorage.getItem(KEY) === "on" } catch (e) { stored = this.hidden }
+    if (stored === this.hidden) {
+      if (stored) this.start()
+      return
+    }
+    if (stored) {
+      document.documentElement.setAttribute("data-hide-amounts", "on")
+      this.start()
+    } else {
+      document.documentElement.removeAttribute("data-hide-amounts")
+      this.stop()
+    }
+    this.syncToggles()
+    this.announce(stored ? "Amounts hidden." : "Amounts shown.")
+  }
 
   // Plan menu item: Hide Amounts opens the warning (the item carries
   // data-dialog-id="hide-amounts-dialog"); Unhide Amounts acts at once.
@@ -97,10 +123,14 @@ export default class extends Controller {
     // Not part of a longer number, and never a percentage (shares stay readable).
     const amount = `(?<![\\w.,])(?:${placeholder}|${plan})(?![\\d%]|[.,]\\d|\\s%)`
     this.amountPattern = new RegExp(amount, "gu")
-    // Inside an element marked as money, any other decimal number is masked
-    // too (a symbol-less amount, or the exact sub-cent value); whole counts
-    // and percentages are not amounts.
-    this.scopePattern = new RegExp(`${amount}|(?<![\\d.,])${sign}\\d[\\d.,'\\u00a0\\u202f]*[.,]\\d+(?![\\d%]|\\s%)`, "gu")
+    // Inside an element marked as money, any other number is masked too: a
+    // symbol-less amount, a plain integer in a zero-decimal currency, or the
+    // exact sub-cent value. Counts and percentages are not amounts, and no
+    // element marked as money holds a date (dates stay readable).
+    const decimalNumber = `${sign}\\d[\\d.,'\\u00a0\\u202f]*[.,]\\d+`
+    const integer = `${sign}\\d+`
+    this.scopePattern = new RegExp(
+      `${amount}|(?<![\\d.,])(?:exact\\s+)?${decimalNumber}(?![\\d%]|\\s%)|(?<![\\d.,])(?:exact\\s+)?${integer}(?![\\d.,%]|\\s%)`, "gu")
   }
 
   start() {

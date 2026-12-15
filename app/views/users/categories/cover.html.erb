@@ -26,7 +26,7 @@
           <label class="field__label" for="cover_source">Cover from (Available amount shown)</label>
           <select class="field__input" id="cover_source" name="source_id" required>
             <% @sources.each do |source| %>
-              <option value="<%= source.public_id %>"><%= source.name %>, <%= money_with_exact(fmt, CoverOverspending.available(@budget, source, Date.current.beginning_of_month)) %></option>
+              <option value="<%= source.public_id %>" class="money"><%= source.name %>, <%= money_with_exact(fmt, CoverOverspending.available(@budget, source, Date.current.beginning_of_month), element: false) %></option>
             <% end %>
           </select>
         </div>

@@ -133,7 +133,7 @@ module Users
     def target_assign
       expected = params[:expected_remaining].to_s.match?(/\A\d{1,15}\z/) ? params[:expected_remaining].to_i : nil
       amount = MonthlyTarget.assign_remaining!(budget: @budget, category: @category, month: cover_month, user: Current.user, expected_remaining: expected)
-      redirect_to users_budget_path(@budget.public_id), notice: "#{@category.name} assigned #{helpers.money_with_exact(@budget.currency_format, amount)} more to meet its target."
+      redirect_to users_budget_path(@budget.public_id), notice: "#{@category.name} assigned #{helpers.money_with_exact(@budget.currency_format, amount, element: false)} more to meet its target."
     rescue MonthlyTarget::Refused => e
       render_target_error(e.message)
     end

@@ -361,4 +361,103 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_text date
     assert_text "Cinema"
   end
+
+  # F1 (#348 review): the choice is shared through localStorage, so a tab that
+  # was already open must follow it on its next Turbo visit even though <html>
+  # kept the attribute it had when it loaded.
+  test "VIEW-05 Hide Amounts reaches a tab that was already open" do
+    tab_a = current_window
+    tab_b = open_new_window
+    switch_to_window(tab_b)
+    visit_plan
+    assert_amounts_visible
+
+    switch_to_window(tab_a)
+    visit_plan
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_equal "on", root_attr("data-hide-amounts")
+
+    switch_to_window(tab_b)
+    within(".app-shell-nav") { settled_click_link "Reflect" }
+    assert_current_path users_budget_reflect_path(@plan.public_id)
+    wait_for_shell
+    assert_text MASK
+    within(".app-shell-nav") { settled_click_link "Plan" }
+    assert_current_path users_budget_path(@plan.public_id)
+    wait_for_shell
+    assert_amounts_masked
+    assert_selector "#plan-menu button", text: "Unhide Amounts", visible: :all
+
+    switch_to_window(tab_a)
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Unhide Amounts") { page.document.has_no_selector?("html[data-hide-amounts]", wait: 0) }
+    end
+
+    switch_to_window(tab_b)
+    within(".app-shell-nav") { settled_click_link "Reflect" }
+    assert_current_path users_budget_reflect_path(@plan.public_id)
+    wait_for_shell
+    assert_text "$12.34"
+    within(".app-shell-nav") { settled_click_link "Plan" }
+    assert_current_path users_budget_path(@plan.public_id)
+    wait_for_shell
+    assert_amounts_visible
+    assert_selector "#plan-menu button", text: "Hide Amounts", visible: :all
+  end
+
+  # F2 (#348 review): sub-cent values are legal through the API, and their
+  # "exact N.NNN" text is not in the plan's display precision. It must be masked
+  # on the grid and on the Cover overspending page.
+  test "VIEW-05 masks sub-cent exact values on the plan grid and the Cover page" do
+    MonthAssignment.set!(budget: @plan, category: @groceries, month: Date.current.beginning_of_month, amount: 143_215, user: @user)
+    group = @plan.category_groups.create!(name: "Extra")
+    overspent = group.categories.create!(budget: @plan, name: "Big spend")
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => @cash.public_id, "date" => Date.current.iso8601, "amount" => -143_215,
+      "payee_name" => "Big spend", "category_id" => overspent.public_id, "cleared" => "uncleared"))
+
+    visit_plan
+    assert_selector ".budget-grid__exact", text: "exact 143.215"
+    page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
+    visit_plan
+    assert_text MASK
+    assert_selector ".budget-grid__exact", text: MASK
+    within(".budget-grid") { assert_no_text "143" }
+
+    visit cover_users_budget_category_path(@plan.public_id, overspent.public_id)
+    wait_for_shell
+    assert_text MASK
+    assert_selector "button.btn--primary", text: MASK
+    [ "143.215", "143.22" ].each { |amount| assert_no_text amount }
+  end
+
+  # F3 (#348 review): a plan can hide the symbol and show zero decimal digits
+  # (JPY-style). Amounts are then plain integers, which are still amounts.
+  test "VIEW-05 masks zero-digit symbol-less amounts on the grid and in the register" do
+    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge(
+      "iso_code" => "JPY", "decimal_digits" => 0, "currency_symbol" => "¥", "display_symbol" => false))
+    visit_plan
+    assert_text "assigned of 400 monthly target"
+    page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
+    visit_plan
+    need_text = find(".budget-grid__need-text").text
+    assert_includes need_text, "assigned of"
+    assert_no_match(/\d/, need_text, "the target hint kept an amount: #{need_text.inspect}")
+    within(".budget-grid") do
+      all(".data-table__money, .status-pill").each do |cell|
+        assert_no_match(/\d/, cell.text, "a grid amount stayed visible: #{cell.text.inspect}")
+      end
+    end
+
+    visit users_budget_account_transactions_path(@plan.public_id, @cash.public_id)
+    wait_for_shell
+    assert_text "Cinema"
+    all(".data-table__money").each do |cell|
+      assert_no_match(/\d/, cell.text, "a register amount stayed visible: #{cell.text.inspect}")
+    end
+  end
 end
