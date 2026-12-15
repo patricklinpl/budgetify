@@ -113,7 +113,55 @@ class TransactionPayeeAutofillSystemTest < ApplicationSystemTestCase
     assert_select "Category", selected: "No category"
   end
 
+  test "a failed Save retains suggestion provenance so changing to an ambiguous payee cannot save a stale category" do
+    visit new_form
+    assert_selector "[data-field-ready=true]", minimum: 2
+    baseline = snapshot
+    fill_in "Payee", with: "Cafe"
+    find_field("Payee").send_keys(:tab)
+    assert_select "Category", selected: "Groceries fixture"
+    reject_two_amounts
+    assert_select "Category", selected: "Groceries fixture"
+    assert_equal baseline, snapshot
+
+    fill_in "Payee", with: "Mixed"
+    find_field("Payee").send_keys(:tab)
+    assert_select "Category", selected: "No category"
+    find_field("Inflow").send_keys([ :control, "a" ], :backspace, :tab)
+    assert_field "Inflow", with: ""
+    assert_difference -> { @plan.transactions.count }, 1 do
+      click_button "Save", exact: true
+      assert_text "Transaction saved."
+    end
+    row = @checking.transactions.order(:id).last
+    assert_equal "Mixed", row.payee.name
+    assert_nil row.category_id
+    assert_equal(-5_000, row.amount)
+  end
+
+  test "after a failed Save, a manual category and an explicit clear both survive a payee change" do
+    [ "Dining fixture", "No category" ].each do |choice|
+      visit new_form
+      assert_selector "[data-field-ready=true]", minimum: 2
+      select "Dining fixture", from: "Category"
+      select "No category", from: "Category" if choice == "No category"
+      fill_in "Payee", with: "Mixed"
+      reject_two_amounts
+      fill_in "Payee", with: "Cafe"
+      find_field("Payee").send_keys(:tab)
+      assert_select "Category", selected: choice
+    end
+  end
+
   private
+    def reject_two_amounts
+      fill_in "Outflow", with: "5"
+      fill_in "Inflow", with: "2"
+      click_button "Save", exact: true
+      assert_text "Enter an outflow or an inflow, not both."
+      assert_selector "[data-field-ready=true]", minimum: 2
+    end
+
     def snapshot = [ @plan.transactions.count, @plan.payees.count, @checking.reload.balance, @plan.reload.knowledge ]
 
     def new_form = new_users_budget_account_transaction_path(@plan.public_id, @checking.public_id)
