@@ -31,7 +31,12 @@
     <% [["All", "all"], *overspent, *built_ins].each do |chip, key| %>
       <li>
         <% if key && @budget %>
-          <%= link_to chip, users_budget_path(@budget.public_id, { filter: (key unless key == "all"), hidden: (1 if @show_hidden), view: @active_view&.public_id }.compact), class: "shell-chip#{' shell-chip--active' if active == key}", "aria-current": (active == key ? "true" : nil) %>
+          <% kind = (@overspent_chip_kind if key == "overspent") %>
+          <% description = { cash: "Includes cash overspending", credit: "Credit overspending only" }[kind] %>
+          <%= link_to users_budget_path(@budget.public_id, { filter: (key unless key == "all"), hidden: (1 if @show_hidden), view: @active_view&.public_id }.compact), class: class_names("shell-chip", "shell-chip--active": active == key, "shell-chip--overspent-#{kind}": kind), "aria-current": (active == key ? "true" : nil), "aria-describedby": ("overspent-chip-status" if description) do %>
+            <%= chip %><% if description %><span aria-hidden="true" class="shell-chip__overspent-cue" data-cue="<%= kind == :cash ? 'Includes cash' : 'Credit only' %>"></span><% end %>
+          <% end %>
+          <% if description %><span id="overspent-chip-status" hidden><%= description %></span><% end %>
         <% else %>
           <button type="button" class="shell-chip<%= ' shell-chip--active' if key == "all" %>" disabled><%= chip %></button>
         <% end %>

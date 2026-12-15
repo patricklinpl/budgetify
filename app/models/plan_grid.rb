@@ -44,8 +44,34 @@ class PlanGrid
     [ kept, hidden ]
   end
 
-  def self.overspent_count(rows)
-    rows.sum { |entry| entry[:rows].count { |line| overspent?(line) } }
+  # [reference] The standard Overspent chip is red with any cash overspending
+  # and yellow only for credit overspending. Reuse the accounting split; a
+  # purchase on a card with a positive balance can be cash, not new debt.
+  def self.overspent_chip(rows, budget:, month:)
+    overspent = rows.flat_map { |entry| entry[:rows].select { |line| overspent?(line) } }
+    return [ 0, nil ] if overspent.empty?
+
+    category_ids = overspent.filter_map { |line| line[:category].id unless line[:category].payment? }
+    credit_by_category = CreditCardLedger.new(budget).category_credit_activity_for_month(category_ids, month)
+    credit_only = true
+    overspent.each do |line|
+      category = line.fetch(:category)
+      if category.payment?
+        # Preserve the neutral chip when derived payment rows are the only
+        # unresolved kind. This presentation slice covers ordinary categories.
+        credit_only = false
+        next
+      end
+
+      credit_activity = credit_by_category[category.id]
+      cash, credit = MonthCategory.overspend_split(line.fetch(:available), line.fetch(:activity), credit_activity)
+      return [ overspent.size, :cash ] if cash.positive?
+
+      # A negative Available can also come from moving out assigned money.
+      # Don't label an unexplained shortfall as credit overspending.
+      credit_only &&= credit.positive? && credit <= -credit_activity
+    end
+    [ overspent.size, (:credit if credit_only) ]
   end
 
   def self.overspent?(line)

@@ -782,6 +782,23 @@ a.shell-chip { text-decoration: none; }
   background: var(--color-accent-subtle);
 }
 
+/* #59 VIEW-FILTER-01: use the app's status palette, paired with text so
+   cash versus credit is readable without color. Keep the active outline. */
+.shell-chip--overspent-cash {
+  background: var(--color-pill-negative-bg);
+  color: var(--color-pill-negative-text);
+}
+
+.shell-chip--overspent-credit {
+  background: var(--color-chip-attention-bg);
+  color: var(--color-chip-attention-text);
+}
+
+.shell-chip__overspent-cue::before {
+  content: attr(data-cue);
+  margin-inline-start: var(--space-2);
+}
+
 .shell-toolbar {
   align-content: flex-start;
 }

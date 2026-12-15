@@ -15,11 +15,12 @@ class CreditCardLedger
     -entries.fetch(transaction.id, {}).fetch(:new_debt, -amount)
   end
 
-  def sub_credit_amount(sub)
+  def sub_credit_amount(sub, parts: nil)
     return sub.amount if sub.amount >= 0
 
     remaining = entries.fetch(sub.transaction_id, {}).fetch(:new_debt, 0)
-    sub.parent_transaction.sub_transactions.not_deleted.order(:created_at, :id).each do |part|
+    parts ||= sub.parent_transaction.sub_transactions.not_deleted.order(:created_at, :id)
+    parts.each do |part|
       next unless part.amount.negative?
       portion = [ -part.amount, remaining ].min
       return -portion if part.id == sub.id
@@ -41,6 +42,29 @@ class CreditCardLedger
       end
     end
     total
+  end
+
+  # Read-only bulk lookup for the plan header. Use the same ledger amounts
+  # and split order as the single-category lookup, but use the associations
+  # already preloaded by #transactions instead of re-querying each split.
+  def category_credit_activity_for_month(category_ids, month)
+    ids = category_ids.to_set
+    totals = Hash.new(0)
+    return totals if ids.empty?
+
+    transactions.each do |transaction|
+      next unless transaction.month == month
+
+      parts = transaction.sub_transactions.reject(&:deleted?).sort_by { |part| [ part.created_at, part.id ] }
+      if parts.empty?
+        totals[transaction.category_id] += credit_amount(transaction) if ids.include?(transaction.category_id)
+      else
+        parts.each do |part|
+          totals[part.category_id] += sub_credit_amount(part, parts: parts) if ids.include?(part.category_id)
+        end
+      end
+    end
+    totals
   end
 
   def debt_inflow_through(month)
