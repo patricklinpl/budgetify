@@ -221,6 +221,11 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_no_text MASK
   end
 
+  # #342: the Assigned amount is a button until it is opened as an editor.
+  def assigned_button = find("button[data-testid='assigned-editor-#{@groceries.public_id}']")
+
+  def assigned_field = find_field("Assigned for Groceries", visible: :all)
+
   def assert_amounts_masked
     assert_text MASK
     within(".app-shell-sidebar") { assert_selector ".app-shell-account", text: /TEST Cash\s*#{MASK}/ }
@@ -228,6 +233,7 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_selector ".budget-grid .status-pill--negative", text: MASK
     assert_text "#{MASK} assigned of #{MASK} monthly target"
     %w[$1,222.22 $1,091.35 -$12.34 $143.21 $400.00 $256.79].each { |amount| assert_no_text amount }
+    assert_includes assigned_button.text(:all), MASK
     assert find_field("Assigned for Groceries", visible: :all, readonly: true)
   end
 
@@ -257,10 +263,15 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_amounts_masked
     assert_selector "#plan-menu button", text: "Unhide Amounts", visible: :all
 
-    # Amount edits are not saved: the field is locked, and submitting keeps the stored value.
-    field = find_field("Assigned for Groceries", visible: :all)
+    # Amount edits are not saved: the opened editor is locked, and Enter keeps the stored value.
+    assigned_button.click
+    field = find_field("Assigned for Groceries", readonly: true)
     field.send_keys("999")
     assert_equal "143.21", field.value
+    field.send_keys(:enter)
+    assert_text "Groceries assigned #{MASK}."
+    assert_equal 143_210, @groceries.month_category_for(Date.current.beginning_of_month).reload.budgeted
+    assert_amounts_masked
 
     # Reload, the register and Reflect stay hidden.
     visit_plan
@@ -292,13 +303,44 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_current_path users_budget_path(@plan.public_id)
     wait_for_shell
     assert_amounts_visible
-    assert_equal "143.21", find_field("Assigned for Groceries").value
-    assert_not find_field("Assigned for Groceries").readonly?
+    assert_includes assigned_button.text(:all), "$143.21"
+    assert_equal "143.21", assigned_field.value
+    assert_not assigned_field.readonly?
     assert_equal 143_210, @groceries.month_category_for(Date.current.beginning_of_month).reload.budgeted
 
     # Reload keeps amounts shown.
     visit_plan
     assert_amounts_visible
+  end
+
+  # Turbo caches a page with its real text put back, a moment before it swaps in
+  # the next one. Nothing may be paintable in that gap.
+  test "VIEW-05 a Turbo visit never shows real amounts while they are hidden" do
+    page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
+    visit_plan
+    assert_amounts_masked
+    page.execute_script(<<~JS)
+      window.__leaks = [];
+      const check = (when) => {
+        const shell = document.querySelector(".app-shell");
+        if (!shell || !shell.textContent.includes("$1,222.22")) return;
+        const style = getComputedStyle(shell);
+        if (style.visibility !== "hidden" && style.opacity !== "0") window.__leaks.push(when);
+      };
+      document.addEventListener("turbo:before-cache", () => queueMicrotask(() => check("before-cache")));
+      document.addEventListener("turbo:before-render", () => check("before-render"));
+      const frame = () => { check("frame"); requestAnimationFrame(frame); };
+      requestAnimationFrame(frame);
+    JS
+    within(".app-shell-nav") { settled_click_link "Reflect" }
+    assert_current_path users_budget_reflect_path(@plan.public_id)
+    wait_for_shell
+    assert_text MASK
+    within(".app-shell-nav") { settled_click_link "Plan" }
+    assert_current_path users_budget_path(@plan.public_id)
+    wait_for_shell
+    assert_amounts_masked
+    assert_equal [], page.evaluate_script("window.__leaks")
   end
 
   test "VIEW-05 masks amounts in the plan's own currency format and leaves dates readable" do

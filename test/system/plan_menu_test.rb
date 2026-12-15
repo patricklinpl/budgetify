@@ -89,7 +89,7 @@ class PlanMenuSystemTest < ApplicationSystemTestCase
     page.send_keys(:arrow_down)
     assert_equal "Export Plan", page.evaluate_script("document.activeElement.textContent.trim()")
     page.send_keys(:end)
-    assert_equal "Create New Plan", page.evaluate_script("document.activeElement.textContent.trim()")
+    assert_equal "Hide Amounts", page.evaluate_script("document.activeElement.textContent.trim()")
     page.send_keys(:escape)
     assert_selector "#plan-menu[hidden]", visible: :all
     assert page.evaluate_script("document.activeElement.id === 'plan-menu-trigger'"), "focus did not return to the plan name"

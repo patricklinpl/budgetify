@@ -32,7 +32,7 @@ export default class extends Controller {
     this.texts = new Map()
     this.attrs = new Map()
     this.observer = new MutationObserver((records) => this.observe(records))
-    this.beforeCache = () => this.stop()
+    this.beforeCache = () => this.coverAndRestore()
     document.addEventListener("turbo:before-cache", this.beforeCache)
     if (this.hidden) this.start()
     this.syncToggles()
@@ -107,6 +107,15 @@ export default class extends Controller {
     this.maskTree(this.element)
     this.observer.observe(this.element, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS })
     document.documentElement.setAttribute("data-amounts-masked", "")
+  }
+
+  // Turbo caches this page a tick after before-cache and shows the next one
+  // later still, so the cache needs the real text back while this page is
+  // still in the document. Cover the shell first (display_options.css) so that
+  // text is never painted; the next page's controller lifts the cover.
+  coverAndRestore() {
+    document.documentElement.removeAttribute("data-amounts-masked")
+    this.stop()
   }
 
   // Restore every node and attribute this controller masked, and unlock the fields.

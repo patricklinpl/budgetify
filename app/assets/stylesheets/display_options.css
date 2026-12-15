@@ -106,8 +106,9 @@
 @supports not (-webkit-text-security: disc) {
   :root[data-hide-amounts="on"] input[data-amount-privacy-locked] { color: transparent; text-shadow: 0 0 0.5em var(--color-text-primary); }
 }
-/* Until the controller has masked the first page, a reload with amounts hidden
-   paints nothing of the shell. If scripts never run, the page still appears
-   after a short delay rather than staying blank. [engineering] */
-:root[data-hide-amounts="on"]:not([data-amounts-masked]) .app-shell { visibility: hidden; animation: amount-privacy-reveal 0s linear 2s forwards; }
+/* While amounts are hidden but the page holds real text (before the controller
+   has masked a reload, and while Turbo caches a page it is leaving) nothing of
+   the shell is painted. If scripts never run, the page still appears after a
+   delay rather than staying blank. [engineering] */
+:root[data-hide-amounts="on"]:not([data-amounts-masked]) .app-shell { visibility: hidden; animation: amount-privacy-reveal 0s linear 10s forwards; }
 @keyframes amount-privacy-reveal { to { visibility: visible; } }
