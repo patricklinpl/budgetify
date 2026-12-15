@@ -41,12 +41,49 @@ class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
     assert_current_path(/filter=money_available/)
     assert_rows %w[Dining]
     assert_text "2 categories hidden by the Money Available filter"
-    click_link "Overspent"
+    within(".shell-chips") { click_link "1 Overspent", exact: true }
     assert_current_path(/filter=overspent/)
     assert_rows %w[Loan]
     click_link "All"
     assert_no_current_path(/filter=/)
     assert_rows %w[Dining Groceries Loan]
+  end
+
+  test "Overspent counts visible overspent rows and disappears after the last one is covered" do
+    account = @plan.accounts.find_by!(name: "Checking")
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601, "amount" => -5_000,
+      "payee_name" => "Grocer", "category_id" => @groceries.public_id, "cleared" => "uncleared"))
+    dining = @plan.categories.find_by!(name: "Dining")
+    MonthAssignment.set!(budget: @plan, category: dining, month: Date.current.beginning_of_month, amount: 45_000, user: @user)
+    visit users_budget_path(@plan.public_id)
+    within(".shell-chips") { click_link "2 Overspent", exact: true }
+    assert_current_path(/filter=overspent/)
+    assert_rows %w[Groceries Loan]
+    assert_selector ".shell-chip[aria-current=true]", exact_text: "2 Overspent"
+    refresh
+    assert_rows %w[Groceries Loan]
+
+    find("a[aria-label='Cover overspending for Groceries']").click
+    assert_text "Groceries is overspent by $5.00"
+    settled_click_button "Cover $5.00"
+    assert_text "Groceries overspending of $5.00 covered from Dining."
+    within(".shell-chips") { click_link "1 Overspent", exact: true }
+    assert_rows %w[Loan]
+
+    find("a[aria-label='Cover overspending for Loan']").click
+    assert_text "Loan is overspent by $30.00"
+    settled_click_button "Cover $30.00"
+    assert_text "Loan overspending of $30.00 covered from Dining."
+    assert_no_selector ".shell-chip", text: /Overspent/
+    assert_rows %w[Dining Groceries Loan]
+
+    visit users_budget_path(@plan.public_id, filter: "overspent")
+    assert_text "No categories match this filter."
+    assert_no_selector ".shell-chip", text: /Overspent/
+    within(".shell-chips") { click_link "All", exact: true }
+    assert_rows %w[Dining Groceries Loan]
+    assert_no_current_path(/filter=/)
   end
 
   test "Underfunded shows the target and overspent row, then All restores the grid" do
