@@ -32,12 +32,12 @@ class PlanHeaderControlsTest < ApplicationSystemTestCase
     assert_equal 44, moves["h"], "Recent Moves box is #{moves['w']}x#{moves['h']}"
   end
 
-  test "disabled controls stay disabled and the All, Overspent and Money Available chips stay real links" do
+  test "disabled controls stay disabled and the enabled filter chips stay real links" do
     visit users_budget_path(@plan.public_id)
     disabled = page.evaluate_script("[...document.querySelectorAll('.shell-header--plan .shell-chip')].filter(function(e){return e.disabled}).map(function(e){return e.textContent.trim()})")
-    assert_equal %w[Underfunded Overfunded Snoozed], disabled
+    assert_equal %w[Underfunded Overfunded], disabled
     links = page.evaluate_script("[...document.querySelectorAll('.shell-header--plan a.shell-chip')].map(function(e){return e.textContent.trim()})")
-    assert_equal [ "All", "Overspent", "Money Available" ], links
+    assert_equal [ "All", "Overspent", "Money Available", "Snoozed" ], links
     assert_equal "true", page.evaluate_script("document.querySelector('a.shell-chip--active').getAttribute('aria-current')")
     assert_selector ".shell-header--plan .shell-chip--active", text: "All"
     assert_selector ".shell-header--plan .shell-button[disabled]", text: "Add Category Group"
@@ -59,7 +59,7 @@ class PlanHeaderControlsTest < ApplicationSystemTestCase
         })()
       JS
       rows = page.evaluate_script(js)
-      assert_equal 3, rows.size
+      assert_equal 4, rows.size
       rows.each do |r|
         assert_equal 1, r["alpha"], "#{r['t']} background is not opaque, ratio would be unreliable"
         assert_operator r["ratio"], :>=, 4.5, "#{r['t']} contrast #{r['ratio']}:1 in #{theme}"
