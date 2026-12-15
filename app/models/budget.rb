@@ -10,6 +10,7 @@ class Budget < ApplicationRecord
   has_many :money_movement_groups, dependent: :destroy
   has_many :transactions, dependent: :destroy
   has_many :scheduled_transactions, dependent: :destroy
+  has_many :plan_month_notes, dependent: :destroy
   has_many :saved_views, -> { order(:id) }, dependent: :destroy
 
   # YNAB's built-in internal group/category: the "Inflow: Ready to Assign"
@@ -114,4 +115,4 @@ class Budget < ApplicationRecord
       long = flag_names.to_h.select { |_color, name| name.to_s.size > FLAG_NAME_LIMIT }.keys
       errors.add(:base, "A flag name can be at most #{FLAG_NAME_LIMIT} characters.") if long.any?
     end
-end
+  end
