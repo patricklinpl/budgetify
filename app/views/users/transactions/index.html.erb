@@ -54,7 +54,7 @@
   <% if @transactions.empty? && @scheduled.empty? %>
     <p><%= @filtered && @hidden_by_filters.to_i.positive? ? "No transactions match the current filters." : (@hidden_reconciled.to_i.positive? ? "No other transactions to show." : "No transactions in this account yet.") %></p>
   <% else %>
-    <div class="data-table-wrap" data-controller="selection dialog">
+    <div class="data-table-wrap" data-controller="selection dialog" data-selection-currency-format-value="<%= fmt.storage_json.except('iso_code', 'example_format').to_json %>">
       <%# #309 [reference] selecting rows shows a bottom bar "N Transaction(s)" with More > Export N Transaction(s). Checkboxes post with the export form via the form attribute. %>
       <%= form_with url: export_selected_users_budget_account_transactions_path(@budget.public_id, @account.public_id), method: :post, id: "register-selection-form", html: { hidden: true } do %><% end %>
       <table class="data-table" aria-label="Register">
@@ -85,16 +85,20 @@
               <td><% if sched.enterable_now? %><%= button_to "Enter Now", enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), params: { expected_date: sched.date_next.iso8601 }, class: "shell-button", "aria-label": "Enter scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name} now" %> <% end %><%= link_to "Edit", edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "budget-back-link", "aria-label": "Edit scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name}" %></td>
             </tr>
           <% end %>
+          <% cash_selection_totals = @account.on_budget? && %w[checking savings cash].include?(@account.type) %>
           <% @transactions.each do |transaction| %>
             <% amount = transaction.amount.to_i %>
+            <% split = transaction.sub_transactions.any? %>
+            <%# #62 [reference] selected total for ordinary posted outflows. [engineering] Unsupported rows have no amount for this total. %>
+            <% selectable_outflow = cash_selection_totals && amount.negative? && !split && !transaction.opening_balance? && !transaction.balance_adjustment? && transaction.transfer_account_id.nil? && transaction.transfer_transaction_id.nil? && transaction.loan_kind.nil? %>
             <tr class="data-table__row">
-              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>" form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
+              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>"<% if selectable_outflow %> data-selection-outflow="<%= amount %>"<% end %> form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
               <td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td>
               <td data-label="Date"><%= transaction.date.iso8601 %></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %></td>
               <td data-label="Payee"><%= transaction.payee&.name %></td>
-              <td data-label="Category"><%= transaction.sub_transactions.any? ? "Split" : (transaction.category&.name || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
+              <td data-label="Category"><%= split ? "Split" : (transaction.category&.name || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
               <td data-label="Memo"><%= transaction.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -amount) if amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, amount) if amount.positive? %></td>
@@ -116,7 +120,12 @@
         </tbody>
       </table>
       <div class="register-selection-bar" role="region" aria-label="Selected transactions" data-selection-target="bar" hidden>
-        <span data-selection-target="count" role="status">0 Transactions</span>
+        <span class="register-selection-bar__summary" role="status" data-amount-privacy-ignore>
+          <span data-selection-target="count">0 Transactions</span>
+          <span data-selection-target="total" hidden>
+            <span class="register-selection-bar__total-amount" data-selection-target="totalAmount"></span><span class="register-selection-bar__masked-total"><%= DataTableHelper::HIDDEN_AMOUNT %></span>
+          </span>
+        </span>
         <input type="text" name="memo" form="register-selection-form" class="register-selection-bar__memo" aria-label="Memo for selected transactions" maxlength="200" placeholder="Memo" autocomplete="off">
         <% bulk_path = bulk_users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="memo" class="shell-button">Set Memo</button>
