@@ -17,9 +17,11 @@ module Users
     def show
       @current_plan_month = Date.current.beginning_of_month
       @first_plan_month = @budget.first_month
+      @last_plan_navigation_month = @current_plan_month.next_month
       if params.key?(:month)
         @snapshot_month = parse_snapshot_month
         return head :not_found if @snapshot_month.nil? || params[:account].present?
+        @snapshot_preview = @snapshot_month > @current_plan_month
         load_snapshot
         return render :month_snapshot
       end
@@ -91,14 +93,15 @@ module Users
     end
 
     private
-      # #59 VIEW-06 [engineering]: historical amounts only, not historical
-      # target settings or edit affordances. Stay within the plan month range.
+      # #59 VIEW-06 [reference]: month navigation includes the immediate next
+      # month (fixtures/undocumented/views/month_navigation). [engineering]
+      # Only the bare path opens the editable current month.
       def parse_snapshot_month
         value = params[:month]
         return unless value.is_a?(String) && value.match?(/\A[0-9]{4}-(0[1-9]|1[0-2])\z/)
 
         month = Date.iso8601("#{value}-01")
-        month if month.between?(@first_plan_month, @current_plan_month.prev_month)
+        month if month != @current_plan_month && month.between?(@first_plan_month, @last_plan_navigation_month)
       end
 
       def load_snapshot

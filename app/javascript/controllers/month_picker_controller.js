@@ -11,14 +11,13 @@ const MONTHS = [
 // The #71 menu controller owns open/close, focus and keys; this controller owns
 // the year panel: one button per month, Previous Year / Next Year steppers, and
 // the enabled range. Only months the plan can show are links (first plan month
-// through the current month); every other month renders disabled and choosing
-// it does nothing [engineering: the reference also enables the month after the
-// current one; the future-month preview slice extends `current`]. Year stepping
+// through the immediate next month); every other month renders disabled and
+// choosing it does nothing. Year stepping
 // is bounded to the years that hold an enabled month [engineering: the
 // reference does not capture a stepper limit].
 export default class extends Controller {
   static targets = [ "panel" ]
-  static values = { first: String, current: String, selected: String, url: String }
+  static values = { first: String, current: String, latest: String, selected: String, url: String }
 
   connect() {
     this.year = Number(this.selectedValue.slice(0, 4))
@@ -42,11 +41,11 @@ export default class extends Controller {
     const header = document.createElement("div")
     header.className = "shell-month-picker__year-row"
     const firstYear = Number(this.firstValue.slice(0, 4))
-    const currentYear = Number(this.currentValue.slice(0, 4))
+    const latestYear = Number(this.latestValue.slice(0, 4))
     header.append(
       this.stepper("Previous Year", this.year <= firstYear, () => this.stepYear(-1)),
       this.yearLabel(),
-      this.stepper("Next Year", this.year >= currentYear, () => this.stepYear(1))
+      this.stepper("Next Year", this.year >= latestYear, () => this.stepYear(1))
     )
     panel.append(header)
 
@@ -78,7 +77,7 @@ export default class extends Controller {
   }
 
   monthChoice(key, full, short) {
-    const enabled = key >= this.firstValue && key <= this.currentValue
+    const enabled = key >= this.firstValue && key <= this.latestValue
     const label = `${full} ${this.year}`
     if (enabled) {
       const link = document.createElement("a")

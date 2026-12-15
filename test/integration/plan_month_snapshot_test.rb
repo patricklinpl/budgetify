@@ -20,7 +20,7 @@ class PlanMonthSnapshotTest < ActionDispatch::IntegrationTest
     snapshot = users_budget_path(@budget.public_id, month: "2026-11")
     get path
     assert_select "a[aria-label='Previous month'][href=?]", snapshot
-    assert_select "button[aria-label='Next month'][disabled]"
+    assert_select "a[aria-label='Next month'][href=?]", users_budget_path(@budget.public_id, month: "2027-01")
     assert_select "form.budget-grid__assigned", minimum: 1
 
     assert_no_changes -> { [ MonthCategory.count, UndoStep.count, @budget.reload.knowledge ] } do
@@ -51,8 +51,8 @@ class PlanMonthSnapshotTest < ActionDispatch::IntegrationTest
     assert_select "[data-controller~='undo-shortcuts']"
   end
 
-  test "future, malformed and pre-plan months do not open an editable plan under that month" do
-    %w[2027-01 2026-99 nonsense 2026-10].each do |month|
+  test "unsupported future, malformed and pre-plan months do not open an editable plan under that month" do
+    %w[2027-02 2026-12 2026-99 nonsense 2026-10].each do |month|
       get users_budget_path(@budget.public_id, month: month), headers: TURBO
       assert_response :not_found
     end

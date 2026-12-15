@@ -42,7 +42,7 @@ class PlanMonthSnapshotSystemTest < ApplicationSystemTestCase
       click_link "Today"
       assert_selector "section[aria-label='Budget for December 2026']"
       assert_selector "form.budget-grid__assigned", minimum: 1, visible: :all
-      assert_selector "button[aria-label='Next month'][disabled]"
+      assert_selector "a[aria-label='Next month'][href='#{users_budget_path(plan.public_id, month: "2027-01")}']"
     end
   end
 end
