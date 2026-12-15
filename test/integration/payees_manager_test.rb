@@ -96,4 +96,29 @@ class PayeesManagerTest < ActionDispatch::IntegrationTest
     get settings_users_budget_path(@budget.public_id)
     assert_select "a[href=?]", users_budget_payees_path(@budget.public_id), text: "Manage payees"
   end
+
+  test "only valid preference values for an ordinary payee in this plan save" do
+    path = manual_category_suggestions_users_budget_payee_path(@budget.public_id, @cafe.public_id)
+    assert @cafe.manual_category_suggestions?
+    patch path, params: { mode: "unexpected" }
+    assert_response :unprocessable_entity
+    assert @cafe.reload.manual_category_suggestions?
+    other_plan = PlanLifecycle.create_plan(@user, name: "Separate plan")
+    other_payee = other_plan.payees.create!(name: @cafe.name)
+    transfer = @budget.payees.find_by!(transfer_account_id: @savings.id)
+    [ other_payee, transfer ].each do |payee|
+      patch manual_category_suggestions_users_budget_payee_path(@budget.public_id, payee.public_id), params: { mode: "off" }
+      assert_response :not_found
+      assert payee.reload.manual_category_suggestions?
+    end
+
+    patch path, params: { mode: "off" }
+    assert_response :redirect
+    assert_not @cafe.reload.manual_category_suggestions?
+    assert other_payee.reload.manual_category_suggestions?
+    assert_no_changes -> { @budget.reload.server_knowledge } do
+      patch path, params: { mode: "off" }
+      assert_response :redirect
+    end
+  end
 end
