@@ -130,6 +130,18 @@ module Users
       redirect_to target_users_budget_category_path(@budget.public_id, @category.public_id), notice: "Target saved."
     end
 
+    # #58 TARGET-02 [reference, captured 2026-12-14]: snooze treats the
+    # category as if it had no target for the grid pill and Underfunded; the
+    # panel and its Assign affordance stay live. Current month only.
+    def target_snooze
+      snoozed = params[:snoozed] == "1"
+      MonthlyTarget.snooze!(@category, month: cover_month, snoozed: snoozed, history: undo_history)
+      redirect_to target_users_budget_category_path(@budget.public_id, @category.public_id),
+        notice: snoozed ? "Target snoozed for #{cover_month.strftime("%B")}." : "Target reactivated."
+    rescue MonthlyTarget::Refused => e
+      render_target_error(e.message)
+    end
+
     def target_assign
       expected = params[:expected_remaining].to_s.match?(/\A\d{1,15}\z/) ? params[:expected_remaining].to_i : nil
       amount = MonthlyTarget.assign_remaining!(budget: @budget, category: @category, month: cover_month, user: Current.user, expected_remaining: expected)
@@ -201,6 +213,7 @@ module Users
         @month = cover_month
         @assigned = MonthlyTarget.assigned(@category, @month)
         @remaining = MonthlyTarget.remaining(@category, @month)
+        @snoozed = MonthlyTarget.snoozed?(@category, @month)
         if MonthlyTarget.weekly_on_day?(@category)
           @weekly_dates = MonthlyTarget.weekday_dates(@month, @category.goal_day)
           @weekly_need = MonthlyTarget.weekly_month_need(@category, @month)
