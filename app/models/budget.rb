@@ -115,4 +115,4 @@ class Budget < ApplicationRecord
       long = flag_names.to_h.select { |_color, name| name.to_s.size > FLAG_NAME_LIMIT }.keys
       errors.add(:base, "A flag name can be at most #{FLAG_NAME_LIMIT} characters.") if long.any?
     end
-  end
+end
