@@ -1,6 +1,6 @@
 require "test_helper"
 
-# #59 VIEW-FILTER-01, the two chips whose reference vectors are known.
+# #59 VIEW-FILTER-01 and #58 TARGET-02.
 # [reference] Only the four pinned vector observations: Money Available includes
 # a category with money available and a source category (both above zero) and
 # excludes a zero category and a negative one; Overspent lists only the negative one.
@@ -10,8 +10,8 @@ require "test_helper"
 # rows (scoped group and global sidebar totals are not re-scoped), empty groups
 # dropped, an unknown filter meaning All, hidden counts reported, the filter and
 # the hidden-categories toggle composing, nothing written, other plans not
-# reachable. Underfunded, Overfunded and Snoozed were not pinned by the audit and
-# are not built (their chips stay disabled). Synthetic data.
+# reachable. Underfunded and Overfunded stay disabled. Snoozed lists current-month snoozed
+# categories [reference]. Synthetic data.
 class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
   setup do
     @user = User.create!(email_address: "filters@example.com", password: "password123")
@@ -40,9 +40,30 @@ class BudgetGridFiltersTest < ActionDispatch::IntegrationTest
     get users_budget_path(@budget.public_id)
     assert_equal %w[Dining Groceries Loan], names.sort
     assert_select ".shell-chip--active", text: "All"
-    assert_select "a.shell-chip", count: 3
-    %w[Underfunded Overfunded Snoozed].each { |label| assert_select "button.shell-chip[disabled]", text: label }
+    assert_select "a.shell-chip", count: 4
+    %w[Underfunded Overfunded].each { |label| assert_select "button.shell-chip[disabled]", text: label }
     assert_select "p[role=status]", text: /hidden by the/, count: 0
+  end
+
+  test "Snoozed lists only current-month snoozed targets and unsnoozing removes the row" do
+    month = Date.current.beginning_of_month
+    [ @dining, @groceries, @loan ].each { |cat| cat.update!(goal_type: "NEED", goal_target: 200_000) }
+    MonthlyTarget.snooze!(@dining, month: month, snoozed: true)
+    @groceries.month_categories.create!(month: month.next_month, snoozed: true)
+    removed = @dining.category_group.categories.create!(budget: @budget, name: "No remaining target")
+    removed.month_categories.create!(month: month, snoozed: true)
+
+    assert_no_changes -> { @budget.reload.knowledge } do
+      get users_budget_path(@budget.public_id, filter: "snoozed")
+    end
+    assert_equal %w[Dining], names
+    assert_select "a.shell-chip[aria-current=true]", text: "Snoozed"
+    assert_select "p[role=status]", text: /3 categories hidden by the Snoozed filter/
+
+    MonthlyTarget.snooze!(@dining, month: month, snoozed: false)
+    get users_budget_path(@budget.public_id, filter: "snoozed")
+    assert_empty names
+    assert_select "p", text: "No categories match this filter."
   end
 
   test "Money Available lists only categories with a positive available amount" do
