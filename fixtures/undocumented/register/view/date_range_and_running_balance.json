@@ -1,0 +1,28 @@
+{
+  "feature": "Register",
+  "operation": "view",
+  "scenario": "View menu: date range preset and Show Running Balance",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "AUD Checking with 6 rows 14/12/2026, all uncleared: memo1 Grocer/Groceries 10; memo2 Grocer/Dining out 20; memo3 Cafe/Groceries 30; memo4 Cafe/Dining out 40; memo5 Grocer/Groceries 50; memo6 Cafe/Dining out 60; plus Starting Balance 1,000 reconciled-cleared. Header cleared 1,000, uncleared -210.",
+  "ui_steps": [
+    "View",
+    "Last Month",
+    "(menu closed; rows hidden, 'Some transactions are hidden by filters / View All')",
+    "View, Show Running Balance, This Month, Apply",
+    "later View, Show Running Balance off, Apply"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "View menu has presets This Month / Last Month / Latest 3 Months / This Year / Last Year / All Dates, custom month/year selects, toggles Show Reconciled Transactions, Show Running Balance, Show Flags, Show Images, and Cancel/Apply. Last Month immediately hid all December rows. Running balance column showed 790,850,900,940,970,990,1000 from newest to oldest.",
+  "survived_reload": "not checked",
+  "notes": "First attempt to click a toggle failed because the menu had closed after choosing Last Month (my driver note). The window also holds a view toggle-off at the end is OUTSIDE the marks. Whether the View choice is stored server-side is unverified.",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

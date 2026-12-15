@@ -1,0 +1,201 @@
+{
+  "feature": "Scheduled transactions",
+  "operation": "delete",
+  "scenario": "Delete a schedule and Undo",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "Top schedule 'AUD Sched daily' next date 23/06/2031 plus another schedule 21/12/2026",
+  "ui_steps": [
+    "select the schedule row",
+    "toolbar More: the menu offered Duplicate, Memo..., Move to Account, Delete (no Skip entry)",
+    "Delete",
+    "Undo"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/v1/catalog",
+    "query": null,
+    "operation_name": "syncBudgetData",
+    "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "body": {
+      "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+      "operation_name": "syncBudgetData",
+      "request_data": {
+        "budget_version_id": "plan_version_1",
+        "sync_type": "delta",
+        "starting_device_knowledge": 148,
+        "ending_device_knowledge": 149,
+        "device_knowledge_of_server": 491,
+        "calculated_entities_included": false,
+        "schema_version": 46,
+        "schema_version_of_knowledge": 46,
+        "changed_entities": {
+          "be_scheduled_transaction_groups": [
+            {
+              "id": "scheduled_transaction_group_3",
+              "be_scheduled_transaction": {
+                "id": "scheduled_transaction_group_3",
+                "is_tombstone": true,
+                "entities_account_id": "account_1",
+                "entities_payee_id": "payee_8",
+                "entities_subcategory_id": "category_13",
+                "date": "2029-06-23",
+                "frequency": "EveryOtherYear",
+                "amount": -10000,
+                "memo": "AUD Sched daily",
+                "flag": null,
+                "transfer_account_id": null,
+                "upcoming_instances": "<redacted-text len=12>",
+                "debt_transaction_type": null
+              },
+              "be_scheduled_subtransactions": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "error": null,
+      "current_server_knowledge": 493,
+      "server_knowledge_of_device": 149,
+      "schema_version_of_server": 46,
+      "schema_version_of_response": 46,
+      "changed_entities": {
+        "first_month": "2026-12-01",
+        "last_month": "2026-12-01",
+        "be_budget": null,
+        "be_accounts": [],
+        "be_account_calculations": [],
+        "be_monthly_account_calculations": [],
+        "be_account_mappings": [],
+        "be_master_categories": [],
+        "be_money_movements": [],
+        "be_money_movement_groups": [],
+        "be_monthly_budget_calculations": [],
+        "be_monthly_budgets": [],
+        "be_monthly_subcategory_budget_calculations": [],
+        "be_monthly_subcategory_budgets": [],
+        "be_onboarding_events": [],
+        "be_onboarding_targets": [],
+        "be_payee_locations": [],
+        "be_payee_rename_conditions": [],
+        "be_payees": [],
+        "be_scheduled_subtransactions": [],
+        "be_scheduled_transactions": [],
+        "be_settings": [],
+        "be_expected_income": null,
+        "be_subcategories": [],
+        "be_subtransactions": [],
+        "be_transactions": [],
+        "be_transaction_images": []
+      }
+    }
+  },
+  "changed_entity_types": {
+    "request": [
+      "be_scheduled_transaction_groups"
+    ],
+    "response": []
+  },
+  "other_exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncBudgetData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncBudgetData",
+          "request_data": {
+            "budget_version_id": "plan_version_1",
+            "sync_type": "delta",
+            "starting_device_knowledge": 149,
+            "ending_device_knowledge": 150,
+            "device_knowledge_of_server": 493,
+            "calculated_entities_included": false,
+            "schema_version": 46,
+            "schema_version_of_knowledge": 46,
+            "changed_entities": {
+              "be_scheduled_transaction_groups": [
+                {
+                  "id": "scheduled_transaction_group_3",
+                  "be_scheduled_transaction": {
+                    "id": "scheduled_transaction_group_3",
+                    "is_tombstone": false,
+                    "entities_account_id": "account_1",
+                    "entities_payee_id": "payee_8",
+                    "entities_subcategory_id": "category_13",
+                    "date": "2029-06-23",
+                    "frequency": "EveryOtherYear",
+                    "amount": -10000,
+                    "memo": "AUD Sched daily",
+                    "flag": null,
+                    "transfer_account_id": null,
+                    "upcoming_instances": "<redacted-text len=12>",
+                    "debt_transaction_type": null
+                  },
+                  "be_scheduled_subtransactions": null
+                }
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "error": null,
+          "current_server_knowledge": 495,
+          "server_knowledge_of_device": 150,
+          "schema_version_of_server": 46,
+          "schema_version_of_response": 46,
+          "changed_entities": {
+            "first_month": "2026-12-01",
+            "last_month": "2026-12-01",
+            "be_budget": null,
+            "be_accounts": [],
+            "be_account_calculations": [],
+            "be_monthly_account_calculations": [],
+            "be_account_mappings": [],
+            "be_master_categories": [],
+            "be_money_movements": [],
+            "be_money_movement_groups": [],
+            "be_monthly_budget_calculations": [],
+            "be_monthly_budgets": [],
+            "be_monthly_subcategory_budget_calculations": [],
+            "be_monthly_subcategory_budgets": [],
+            "be_onboarding_events": [],
+            "be_onboarding_targets": [],
+            "be_payee_locations": [],
+            "be_payee_rename_conditions": [],
+            "be_payees": [],
+            "be_scheduled_subtransactions": [],
+            "be_scheduled_transactions": [],
+            "be_settings": [],
+            "be_expected_income": null,
+            "be_subcategories": [],
+            "be_subtransactions": [],
+            "be_transactions": [],
+            "be_transaction_images": []
+          }
+        }
+      },
+      "failed": null
+    }
+  ],
+  "observed_result": "Delete removed the schedule row at once without confirmation. Undo restored it with date 23/06/2031 and memo 'AUD Sched daily'. Balance effect none (future rows not counted).",
+  "survived_reload": "not checked",
+  "notes": "SCHED-02. Skip / skip next occurrence is NOT offered in the More menu (uncaptured via UI: no control found).",
+  "public_api_related": null,
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"free_text\": 2, \"uuid\": 12}"
+}

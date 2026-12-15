@@ -1,0 +1,27 @@
+{
+  "feature": "Transactions",
+  "operation": "split",
+  "scenario": "Edit one split line so the lines no longer add up to the parent",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-15",
+  "starting_state": "Split parent 30.00 with Groceries 10, Dining out 15, Vacation 5; Working 1,000.00",
+  "ui_steps": [
+    "select split parent via checkbox",
+    "Enter to edit",
+    "Dining out line 15 to 10",
+    "Save"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Instead of saving, an inline message appeared: 'The total is -30.00, but the splits add up to -25.00. How would you like to handle the unassigned -5.00?' with buttons Auto-Distribute, Update Total, Adjust Manually. A line 'Amount remaining to assign: 5.00' showed in the editor. Nothing saved yet.",
+  "survived_reload": "n/a",
+  "notes": "TX-SPLIT-01 mismatch (total30/children25/remainder5). Auto-Distribute and Adjust Manually not exercised.",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

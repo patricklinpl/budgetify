@@ -1,0 +1,24 @@
+{
+  "feature": "Assignments",
+  "operation": "recent_moves",
+  "scenario": "Recent Moves: Assigned tab",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "Panel closed; Undo/Redo disabled",
+  "ui_steps": [
+    "click tab Assigned"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Assigned tab listed 32 entries (assigned and removed lines); no 'moved' lines.",
+  "survived_reload": "Undo/Redo toolbar buttons were disabled after reload (undo stack is session-only); history list persisted.",
+  "notes": "MONEY-03 (T/O): exact tab predicates stay unverified. No first-party request recorded in the window (observation only). Individual entries could not be undone from the panel (entries are plain buttons that jump to the category).",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

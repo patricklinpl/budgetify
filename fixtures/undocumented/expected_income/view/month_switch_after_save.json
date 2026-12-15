@@ -1,0 +1,25 @@
+{
+  "feature": "Expected Income",
+  "operation": "view",
+  "scenario": "Switch to Jan 2027 and back (navigation preview only)",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "Expected Income $1,800.00 saved in Dec 2026.",
+  "ui_steps": [
+    "next month budget",
+    "previous month budget"
+  ],
+  "request": null,
+  "response": null,
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [],
+  "observed_result": "Jan 2027 shows no Cost to Be Me block or expected income; back in Dec 2026 it shows $1,800.00.",
+  "survived_reload": "Not reloaded in this scenario.",
+  "notes": "Navigation preview only; not a real month rollover. Ready to Assign stayed $1,000.00, AUD Checking $1,000.00, AUD Car Loan -$500.00, 2 transactions in All Accounts (checked on screen; transaction count re-checked after the first save and after the final restore). No first-party request was captured in the window.",
+  "public_api_related": null,
+  "no_request_observed": true,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {}"
+}

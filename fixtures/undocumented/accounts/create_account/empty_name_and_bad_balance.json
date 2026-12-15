@@ -1,0 +1,403 @@
+{
+  "feature": "Accounts",
+  "operation": "create_account",
+  "scenario": "Add account validation: empty name, non-numeric balance",
+  "source": "ynab_web_undocumented",
+  "capture_date": "2026-12-14",
+  "starting_state": "Main plan, Dec 2026; AUD Checking $1,000.00, AUD Car Loan -$500.00, two cards $0.00, RTA $1,000.00.",
+  "ui_steps": [
+    "Add Account",
+    "Add an Unlinked Account",
+    "Select account type... > Savings",
+    "balance 'abc' (Next stays disabled while nickname empty)",
+    "nickname AUD Savings",
+    "balance 'abc' again",
+    "Next",
+    "Done"
+  ],
+  "request": {
+    "method": "POST",
+    "host": "app.ynab.com",
+    "path_template": "/api/direct_import/budgets/{id}/accounts",
+    "query": null,
+    "operation_name": null,
+    "content_type": "application/json",
+    "body": {
+      "name": "AUD Savings",
+      "type": "Savings",
+      "balance": 0,
+      "starting_balance_date": "2026-12-14",
+      "debt_interest_rates": "{\"2026-12-01\": 0}",
+      "debt_minimum_payments": "{\"2026-12-01\": 0}",
+      "debt_escrow_amounts": null,
+      "paired_sub_category": null,
+      "is_migrating_to_debt_account": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "content_type": "application/json",
+    "body": {
+      "id": "account_7",
+      "account_name": "AUD Savings",
+      "account_type": "Savings",
+      "balance_millicents": 0,
+      "budget_id": "plan_version_1"
+    }
+  },
+  "changed_entity_types": {
+    "request": [],
+    "response": []
+  },
+  "other_exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/direct_import/authorizations",
+        "query": null,
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": "<omitted: account-level user/family data from /api/direct_import/authorizations, out of scope for this audit>"
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/direct_import/budgets/{id}/accounts",
+        "query": null,
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": [
+          {
+            "id": "account_2",
+            "account_name": "AUD Car Loan",
+            "account_type": "AutoLoan",
+            "balance_millicents": -500000,
+            "budget_id": "plan_version_1"
+          },
+          {
+            "id": "account_1",
+            "account_name": "AUD Checking",
+            "account_type": "Checking",
+            "balance_millicents": 1000000,
+            "budget_id": "plan_version_1"
+          },
+          {
+            "id": "account_4",
+            "account_name": "AUD Mastercard",
+            "account_type": "CreditCard",
+            "balance_millicents": 0,
+            "budget_id": "plan_version_1"
+          },
+          {
+            "id": "account_3",
+            "account_name": "AUD Visa",
+            "account_type": "CreditCard",
+            "balance_millicents": 0,
+            "budget_id": "plan_version_1"
+          }
+        ]
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "GET",
+        "host": "app.ynab.com",
+        "path_template": "/api/direct_import/institutions",
+        "query": {
+          "include_apple": "true",
+          "popular": "true"
+        },
+        "operation_name": null,
+        "content_type": "application/json",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": "<omitted: account-level user/family data from /api/direct_import/institutions, out of scope for this audit>"
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncCatalogData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncCatalogData",
+          "request_data": "<omitted: account-level family/sharing data>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": "<omitted: account-level user/family data from syncCatalogData, out of scope for this audit>"
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncFamilyData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncFamilyData",
+          "request_data": "<omitted: account-level family/sharing data>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": "<omitted: account-level user/family data from syncFamilyData, out of scope for this audit>"
+      },
+      "failed": null
+    },
+    {
+      "request": {
+        "method": "POST",
+        "host": "app.ynab.com",
+        "path_template": "/api/v1/catalog",
+        "query": null,
+        "operation_name": "syncBudgetData",
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "body": {
+          "_encoding": "application/x-www-form-urlencoded; request_data is a JSON string, shown parsed",
+          "operation_name": "syncBudgetData",
+          "request_data": {
+            "budget_version_id": "plan_version_1",
+            "sync_type": "delta",
+            "starting_device_knowledge": 0,
+            "ending_device_knowledge": 0,
+            "device_knowledge_of_server": 87,
+            "calculated_entities_included": false,
+            "schema_version": 46,
+            "schema_version_of_knowledge": 46,
+            "changed_entities": {}
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/json",
+        "body": {
+          "error": null,
+          "current_server_knowledge": 89,
+          "server_knowledge_of_device": 0,
+          "schema_version_of_server": 46,
+          "schema_version_of_response": 46,
+          "changed_entities": {
+            "first_month": "2026-12-01",
+            "last_month": "2027-01-01",
+            "be_budget": null,
+            "be_accounts": [
+              {
+                "id": "account_7",
+                "note": null,
+                "is_closed": false,
+                "on_budget": true,
+                "is_favorite": false,
+                "account_name": "AUD Savings",
+                "account_type": "Savings",
+                "is_tombstone": false,
+                "sortable_index": 4,
+                "debt_start_date": null,
+                "debt_asset_values": null,
+                "last_reconciled_at": null,
+                "debt_escrow_amounts": null,
+                "debt_interest_rates": null,
+                "direct_import_status": null,
+                "debt_minimum_payments": null,
+                "debt_original_balance": null,
+                "direct_import_balance": null,
+                "last_payment_payee_id": null,
+                "sortable_favorite_index": 0,
+                "direct_import_account_name": null,
+                "direct_import_aggregated_at": null,
+                "debt_migrated_from_account_id": null,
+                "direct_import_institution_name": null,
+                "direct_import_available_balance": null
+              }
+            ],
+            "be_account_calculations": [
+              {
+                "id": "ac/account_7",
+                "entities_account_id": "account_7",
+                "is_tombstone": false,
+                "cleared_balance": 0,
+                "uncleared_balance": 0,
+                "info_count": 0,
+                "warning_count": 0,
+                "error_count": 0,
+                "transaction_count": 1,
+                "debt_last_payment_date": null,
+                "debt_payments": null
+              }
+            ],
+            "be_monthly_account_calculations": [
+              {
+                "id": "mac/2026-12/account_7",
+                "entities_account_id": "account_7",
+                "is_tombstone": false,
+                "month": "2026-12-01",
+                "cleared_balance": 0,
+                "uncleared_balance": 0,
+                "rolling_balance": 0,
+                "info_count": 0,
+                "warning_count": 0,
+                "error_count": 0,
+                "transaction_count": 1,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              },
+              {
+                "id": "mac/2027-01/account_7",
+                "entities_account_id": "account_7",
+                "is_tombstone": false,
+                "month": "2027-01-01",
+                "cleared_balance": 0,
+                "uncleared_balance": 0,
+                "rolling_balance": 0,
+                "info_count": 0,
+                "warning_count": 0,
+                "error_count": 0,
+                "transaction_count": 0,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              },
+              {
+                "id": "mac/2027-02/account_7",
+                "entities_account_id": "account_7",
+                "is_tombstone": false,
+                "month": "2027-02-01",
+                "cleared_balance": 0,
+                "uncleared_balance": 0,
+                "rolling_balance": 0,
+                "info_count": 0,
+                "warning_count": 0,
+                "error_count": 0,
+                "transaction_count": 0,
+                "debt_interest_due": null,
+                "debt_interest_paid": null,
+                "debt_escrow_paid": null,
+                "debt_last_payment_date": null,
+                "debt_payments": null,
+                "debt_estimated_interest_paid": null,
+                "debt_estimated_escrow_paid": null
+              }
+            ],
+            "be_account_mappings": [],
+            "be_master_categories": [],
+            "be_money_movements": [],
+            "be_money_movement_groups": [],
+            "be_monthly_budget_calculations": [],
+            "be_monthly_budgets": [],
+            "be_monthly_subcategory_budget_calculations": [],
+            "be_monthly_subcategory_budgets": [],
+            "be_onboarding_events": [],
+            "be_onboarding_targets": [],
+            "be_payee_locations": [],
+            "be_payee_rename_conditions": [],
+            "be_payees": [
+              {
+                "id": "payee_22",
+                "is_tombstone": false,
+                "entities_account_id": "account_7",
+                "enabled": true,
+                "auto_fill_subcategory_id": null,
+                "auto_fill_user_defined_subcategory_id": null,
+                "auto_fill_memo": null,
+                "auto_fill_amount": null,
+                "name": "<redacted-text len=22>",
+                "internal_name": null,
+                "auto_fill_subcategory_enabled": true,
+                "auto_fill_amount_enabled": false,
+                "auto_fill_memo_enabled": false,
+                "rename_on_import_enabled": false
+              }
+            ],
+            "be_scheduled_subtransactions": [],
+            "be_scheduled_transactions": [],
+            "be_settings": [],
+            "be_expected_income": null,
+            "be_subcategories": [],
+            "be_subtransactions": [],
+            "be_transactions": [
+              {
+                "id": "transaction_10",
+                "ynab_id": null,
+                "is_tombstone": false,
+                "source": null,
+                "entities_account_id": "account_7",
+                "entities_payee_id": "payee_3",
+                "entities_subcategory_id": "category_1",
+                "entities_scheduled_transaction_id": null,
+                "imported_payee": null,
+                "original_imported_payee": null,
+                "provider_cleansed_payee": null,
+                "date": "2026-12-14",
+                "imported_date": null,
+                "date_entered_from_schedule": null,
+                "amount": 0,
+                "cash_amount": 0,
+                "credit_amount": 0,
+                "credit_amount_adjusted": 0,
+                "subcategory_credit_amount_preceding": 0,
+                "memo": null,
+                "cleared": "Cleared",
+                "accepted": true,
+                "check_number": null,
+                "flag": null,
+                "transfer_account_id": null,
+                "transfer_transaction_id": null,
+                "transfer_subtransaction_id": null,
+                "matched_transaction_id": null,
+                "debt_transaction_type": null
+              }
+            ],
+            "be_transaction_images": []
+          }
+        }
+      },
+      "failed": null
+    }
+  ],
+  "observed_result": "With empty nickname Next was disabled. With nickname and balance 'abc' Next was enabled and the account was created with $0.00 (Starting Balance inflow $0.00), no error shown. RTA unchanged $1,000.00.",
+  "survived_reload": "AUD Savings $0.00 present after reload.",
+  "notes": "ACCT-VALID-01. The non-numeric balance was silently saved as 0.00. The window also covers the cancel-free creation POST.",
+  "public_api_related": "POST /plans/{plan_id}/accounts",
+  "no_request_observed": false,
+  "redaction_note": "Captured passively in a local browser on a synthetic test plan, then sanitized locally. Headers and cookies were never stored. UUIDs (also inside composite ids) are replaced with consistent synthetic ids; emails, credential/identity keys and any free text that was not a known synthetic value or YNAB template name are replaced; lists over 40 items are truncated. Empty background syncs in the window were omitted (0). Counts: {\"account_level_data_omitted\": 4, \"free_text\": 1, \"json_string_walked\": 2, \"uuid\": 28}"
+}
