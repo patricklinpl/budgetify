@@ -19,11 +19,12 @@ class PlanGrid
 
   # #59 VIEW-FILTER-01: Overspent and Money Available use the sign of Available.
   # #58 TARGET-02 [reference]: Snoozed shows the categories snoozed in this month.
-  # Underfunded and Overfunded remain unbuilt.
+  # Underfunded uses the app’s supported target, overspend and card needs.
+  # Scheduled-only needs and the Overfunded view remain unbuilt.
   # [engineering] Groups with no matching row are dropped, and a shown group's
   # totals are summed over the rows that are shown. Nothing is written.
   FILTER_LABELS = {
-    "overspent" => "Overspent", "money_available" => "Money Available", "snoozed" => "Snoozed"
+    "overspent" => "Overspent", "money_available" => "Money Available", "underfunded" => "Underfunded", "snoozed" => "Snoozed"
   }.freeze
 
   # #59 VIEW-01: keep only the categories a saved view holds. Same shape and the
@@ -43,6 +44,8 @@ class PlanGrid
   end
 
   def self.filter(rows, key, month:)
+    return restrict_to(rows, AutoAssign.underfunded_category_ids(rows, month: month)) if key == "underfunded"
+
     snoozed_ids = if key == "snoozed"
       ids = rows.flat_map { |entry| entry[:rows].filter_map { |line| line[:category].id if MonthlyTarget.any?(line[:category]) } }
       MonthCategory.where(category_id: ids, month: month.beginning_of_month, snoozed: true).pluck(:category_id).to_set

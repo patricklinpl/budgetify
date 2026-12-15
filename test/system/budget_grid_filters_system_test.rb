@@ -26,7 +26,7 @@ class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
     visit users_budget_path(@plan.public_id)
   end
 
-  def rows = all("tr.data-table__row .budget-grid__name").map { |cell| cell.text.sub(/\s*Edit\s*Target\s*\z/, "").strip }
+  def rows = all("tr.data-table__row .budget-grid__label").map { |cell| cell.text.strip }
 
   teardown { page.driver.browser.manage.window.resize_to(1400, 1400) }
 
@@ -47,6 +47,24 @@ class BudgetGridFiltersSystemTest < ApplicationSystemTestCase
     click_link "All"
     assert_no_current_path(/filter=/)
     assert_rows %w[Dining Groceries Loan]
+  end
+
+  test "Underfunded shows the target and overspent row, then All restores the grid" do
+    MonthlyTarget.set!(@groceries, 200_000, month: Date.current.beginning_of_month)
+    before = [ @plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
+    assert_rows %w[Dining Groceries Loan]
+    within ".shell-chips" do
+      click_link "Underfunded"
+    end
+    assert_current_path(/filter=underfunded/)
+    assert_rows %w[Groceries Loan]
+    assert_text "1 category hidden by the Underfunded filter"
+    refresh
+    assert_rows %w[Groceries Loan]
+    click_link "View All"
+    assert_no_current_path(/filter=/)
+    assert_rows %w[Dining Groceries Loan]
+    assert_equal before, [ @plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), MoneyMovement.count, UndoStep.count ]
   end
 
   test "Snoozed filters to the snoozed target and All restores the grid" do

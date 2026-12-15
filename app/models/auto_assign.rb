@@ -86,9 +86,23 @@ class AutoAssign
   # plan page reuses the figures it already computed instead of reading every
   # category again; the same rows are left out as in rows_for.
   def self.underfunded_total(budget, month: Date.current.beginning_of_month, grid: nil)
-    rows = grid ? rows_from_grid(grid) : rows_for(budget, month)
-    payment = grid ? payment_needs_from_grid(grid) : payment_needs(budget, month)
-    (underfunded_needs(rows, month) + payment).sum { |row, amount| amount }
+    needs = if grid
+      underfunded_grid_needs(grid, month)
+    else
+      underfunded_needs(rows_for(budget, month), month) + payment_needs(budget, month)
+    end
+    needs.sum { |_, amount| amount }
+  end
+
+  # #59 VIEW-FILTER-01: a view shows membership, independent of how much
+  # Ready to Assign could actually fund. Reuse the same known needs as the
+  # summary; do not trigger assigning money or add unmodeled scheduled needs.
+  def self.underfunded_category_ids(grid, month:)
+    underfunded_grid_needs(grid, month).map { |row, _| row.fetch(:category).id }
+  end
+
+  def self.underfunded_grid_needs(grid, month)
+    underfunded_needs(rows_from_grid(grid), month) + payment_needs_from_grid(grid)
   end
 
   def self.rows_from_grid(grid)
@@ -196,5 +210,5 @@ class AutoAssign
     cats = lines.each_with_object({}) { |l, all| all.merge!(UndoSnapshot.reset_image(l.category, month)["cat"]) }
     { "month" => month.iso8601, "cat" => cats }
   end
-  private_class_method :rows_from_grid, :rows_for, :underfunded_needs, :payment_needs_from_grid, :payment_needs, :card_shortfall, :fund, :line, :images
+  private_class_method :underfunded_grid_needs, :rows_from_grid, :rows_for, :underfunded_needs, :payment_needs_from_grid, :payment_needs, :card_shortfall, :fund, :line, :images
 end
