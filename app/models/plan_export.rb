@@ -81,12 +81,9 @@ class PlanExport
     ([ quote_row(REGISTER_HEADER) ] + rows.map { |line| register_row(line) }).join("\r\n")
   end
 
-  # [reference] the capture's sanitized name reads "Selected Transactions for
-  #  as of YYYY-MM-DD HH-MM.csv"; the blank is where the account name was
-  # stripped, so the account name fills it [engineering].
-  def selected_register_filename(account_name)
-    "Selected Transactions for #{safe_name(account_name)} as of #{stamp}.csv"
-  end
+  # [reference] The sanitized selected-export fixture uses the plan name
+  # in the filename. Account names stay in the Account column of the CSV.
+  def selected_register_filename = "Selected Transactions for #{base_name}.csv"
 
   private
     def safe_name(name) = name.to_s.gsub(%r{[\\/:*?"<>|]}, "-") # [unverified] special characters in the reference
