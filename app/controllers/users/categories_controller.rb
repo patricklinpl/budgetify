@@ -205,7 +205,7 @@ module Users
       def render_assign_error(text, message)
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)
-        @overspent_chip_count = PlanGrid.overspent_count(@grid)
+        @overspent_chip_count, @overspent_chip_kind = PlanGrid.overspent_chip(@grid, budget: @budget, month: Date.current.beginning_of_month)
         @view_rows = SavedView.ordered_rows(@budget)
         @saved_views = @view_rows.filter_map(&:third)
         response.set_header("X-Budgetify-Assignment-Rejected", "true")
