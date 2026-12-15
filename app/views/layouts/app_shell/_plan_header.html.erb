@@ -23,7 +23,7 @@
   <ul class="shell-chips" aria-label="Filters">
     <% active = (@filter || "all") %>
     <%# #59 VIEW-05: the built-in views follow the order saved in Manage Views. %>
-    <% built_ins = @budget ? SavedView.ordered_rows(@budget, []).map { |slug, label, _| [ label, (slug == "money_available" ? "money_available" : nil) ] } : SavedView::BUILT_INS.map { |slug, label| [ label, (slug == "money_available" ? "money_available" : nil) ] } %>
+    <% built_ins = @budget ? SavedView.ordered_rows(@budget, []).map { |slug, label, _| [ label, (slug if PlanGrid::FILTER_LABELS.key?(slug)) ] } : SavedView::BUILT_INS.map { |slug, label| [ label, (slug if PlanGrid::FILTER_LABELS.key?(slug)) ] } %>
     <% [["All", "all"], ["Overspent", "overspent"], *built_ins].each do |chip, key| %>
       <li>
         <% if key && @budget %>
