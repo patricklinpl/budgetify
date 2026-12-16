@@ -121,7 +121,7 @@ class ScheduledEntry
     # Scheduled Transactions when entered; Undo restored it]. Soft-deleting
     # keeps the row for Undo, which restores every guarded field.
     def post!(scheduled, date, following, extra = {})
-      writer = TransactionWriter.new(@plan)
+      writer = @writer = TransactionWriter.new(@plan)
       transaction = writer.persist_new!(writer.build(attributes(scheduled, date).merge(extra)))
       following ? scheduled.update!(date_next: following) : scheduled.update!(deleted: true)
       transaction
@@ -169,14 +169,15 @@ class ScheduledEntry
     def record!(kind, transaction, scheduled, before_sched)
       return if @history.nil?
 
-      writer = TransactionWriter.new(@plan)
-      # A transfer to a loan posts with its interest and escrow rows (#402).
-      ids = writer.loan_rows_for(transaction).reduce(UndoSnapshot.reachable(transaction)) { |memo, row| memo | UndoSnapshot.reachable(row) }
+      ids = UndoSnapshot.reachable(transaction)
       # Entering leaves the lines alone; they are in both images so that
       # changing them later makes this step refuse.
       lines = UndoSnapshot.lines_image([ scheduled.id ])
       after = UndoSnapshot.take(@plan, ids).merge("sched" => sched_image(scheduled.reload), UndoSnapshot::LINES_KEY => lines)
-      before = UndoSnapshot.blank_new_rows(UndoSnapshot.take(@plan, UndoSnapshot::Ids.new([], [])), after).merge("sched" => before_sched, UndoSnapshot::LINES_KEY => lines)
+      before = UndoSnapshot.take(@plan, UndoSnapshot::Ids.new([], []))
+      # A transfer to a loan posts with its interest and escrow rows (#402).
+      @writer.loan_step.add_to!(before, after)
+      before = UndoSnapshot.blank_new_rows(before, after).merge("sched" => before_sched, UndoSnapshot::LINES_KEY => lines)
       @history.record!(kind: kind, before: before, after: after)
     end
 end

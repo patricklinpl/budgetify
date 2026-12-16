@@ -38,7 +38,12 @@ class TransactionWriter
   def initialize(plan, history: nil)
     @plan = plan
     @history = history
+    @loan_step = LoanStep.new(plan)
   end
+
+  # The loan months this writer's writes touched, for a caller that records
+  # its own Undo step (ScheduledEntry).
+  attr_reader :loan_step
 
   # An unsaved transaction from permitted attributes, with unsaved split
   # children. Nothing is written.
@@ -66,8 +71,8 @@ class TransactionWriter
   # step with their effects reversed (recording actual interest supersedes
   # the month's estimated rows). No API caller passes either.
   def persist_new!(transaction, extra_rows: [], replacing: [])
-    loan_rows = []
-    track(:create, nil, extra: extra_rows + replacing, created: loan_rows) do
+    track(:create, nil, extra: extra_rows + replacing) do
+      [ transaction, *extra_rows, *replacing ].each { |row| note_loan_months!(row) }
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       sync_transfer!(transaction)
@@ -82,7 +87,8 @@ class TransactionWriter
         apply_all_amounts!(row, -1)
         row.update!(deleted: true)
       end
-      loan_rows.concat(sync_loan_rows!(transaction, nil, []))
+      sync_loan_rows!(transaction, nil, [])
+      settle_interest_rows!(transaction, *extra_rows)
       transaction
     end
   end
@@ -104,10 +110,13 @@ class TransactionWriter
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
 
-    old_payment = loan_payment_of(transaction)
-    old_rows = loan_rows_for(transaction)
-    loan_rows = []
-    track(:edit, transaction, extra: old_rows, created: loan_rows) do
+    track(:edit, transaction) do
+      note_loan_months!(transaction)
+      transaction.reload # noting may have given the payment its request id
+      old_payment = loan_payment_of(transaction)
+      old_rows = loan_rows_for(transaction)
+      @loan_step.watch(old_rows)
+      old_interest_month = interest_month(transaction)
       apply_all_amounts!(transaction, -1)
       if move_to_account
         raise Invalid, "The account_id is not valid." unless @plan.accounts.not_deleted.exists?(move_to_account.id)
@@ -115,6 +124,7 @@ class TransactionWriter
         transaction.account = move_to_account
       end
       assign(transaction, attributes)
+      note_loan_months!(transaction)
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       rebuild_sub_transactions(transaction, attributes["subtransactions"]) if rebuild_subs
@@ -122,7 +132,11 @@ class TransactionWriter
       sync_transfer!(transaction)
       sync_sub_transfers!(transaction)
       apply_all_amounts!(transaction, +1)
-      loan_rows.concat(sync_loan_rows!(transaction, old_payment, old_rows))
+      sync_loan_rows!(transaction, old_payment, old_rows)
+      new_interest_month = interest_month(transaction)
+      if old_interest_month&.key != new_interest_month&.key
+        [ old_interest_month, new_interest_month ].compact.sort_by(&:month).each { |month| settle!(month) }
+      end
       transaction
     end
   end
@@ -131,13 +145,20 @@ class TransactionWriter
   # escrow rows in the same step.
   def destroy!(transaction)
     refuse_counterpart!(transaction)
-    rows = loan_rows_for(transaction)
-    track(:delete, transaction, extra: rows) do
+    track(:delete, transaction) do
+      note_loan_months!(transaction)
+      transaction.reload # noting may have given the payment its request id
+      payment = loan_payment_of(transaction)
+      rows = loan_rows_for(transaction)
+      @loan_step.watch(rows)
+      months = [ interest_month(transaction), (LoanMonth.of(payment.loan.id, payment.loan_side.date) if payment) ].compact
       apply_all_amounts!(transaction, -1)
       remove_loan_rows!(rows)
       transaction.transfer_transaction&.update!(deleted: true)
       sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
       transaction.update!(deleted: true)
+      months.each { |month| settle!(month) }
+      transaction
     end
   end
 
@@ -407,51 +428,99 @@ class TransactionWriter
         basis: [ loan.id, source.account_id, loan_side.amount.to_i, loan_side.date ].freeze)
     end
 
+    # Notes the loan months this row is, or is about to be, a payment or
+    # recorded interest in, before anything in them changes.
+    def note_loan_months!(row)
+      accounts = if row.loan_kind == "interest"
+        [ row.account ]
+      elsif row.loan_kind.nil? && (row.transfer_account_id || row.transfer_transaction_id)
+        [ row.account, row.transfer_account, row.transfer_transaction&.account ]
+      else
+        []
+      end
+      accounts.compact.select(&:loan?).uniq.each { |loan| @loan_step.note(LoanMonth.of(loan.id, row.date)) }
+    end
+
+    # The loan month a recorded Interest row is in, or nil.
+    def interest_month(row)
+      LoanMonth.of(row.account_id, row.date) if row.loan_kind == "interest"
+    end
+
+    def settle_interest_rows!(*rows)
+      rows.filter_map { |row| interest_month(row) }.uniq(&:key).each { |month| settle!(month) }
+    end
+
     # Brings the loan's rows in step with a payment that was just written.
     # `before` and `old_rows` describe it as it was (nil and [] for a new
-    # row). Returns the rows it created, for the Undo step.
+    # row).
     #
     # [engineering] the rows are derived again only when the payment's amount,
     # date or accounts changed, so a memo-only edit changes no balance, also
     # for an older transfer that never had rows. Otherwise they only take the
     # loan side's cleared state [reference for uncleared:
     # fixtures/undocumented/loans/payoff/transfer_full_balance.json].
+    #
+    # A payment that stays in its loan and month starts from the rows it has;
+    # any other loses them. Then each month it left or entered is settled, the
+    # earlier one first, since it moves the later one's starting balance. A
+    # later month that was not touched is not derived again (#436).
     def sync_loan_rows!(transaction, before, old_rows)
       payment = loan_payment_of(transaction.reload)
       if before&.basis == payment&.basis
         old_rows.each { |row| follow_cleared!(row, payment.loan_side) } if payment
-        return []
+        return
       end
 
-      # Derived while the old rows are still live: the revision backs them out.
-      rows = payment ? derive_loan_rows(payment, before, old_rows) : []
-      remove_loan_rows!(old_rows)
-      return [] if payment.nil?
+      old_month = LoanMonth.of(before.loan.id, before.basis.last) if before
+      new_month = LoanMonth.of(payment.loan.id, payment.loan_side.date) if payment
+      kept = old_rows.select { |row| new_month && row.account_id == new_month.loan_id && new_month.month.all_month.cover?(row.date) }
+      kept = [] unless old_month&.key == new_month&.key
+      remove_loan_rows!(old_rows - kept)
 
-      rows.each do |row|
-        row.cleared = payment.loan_side.cleared
-        raise Invalid, row.errors.full_messages.to_sentence unless row.save
-
-        apply_all_amounts!(row, +1)
+      held_rows = payment && old_rows.any? { |row| row.account_id == payment.loan.id }
+      [ old_month, new_month ].compact.uniq(&:key).sort_by(&:month).each do |month|
+        if month.key == new_month&.key
+          settle!(month, written: payment.loan_side.id, written_held_rows: held_rows)
+        else
+          settle!(month)
+        end
       end
-      disarm_transient_payoff!(payment.loan)
-      rows
+      disarm_transient_payoff!(payment.loan) if payment
     end
 
-    def derive_loan_rows(payment, before, old_rows)
-      loan = @plan.accounts.find(payment.loan.id)
-      # [engineering] a closed loan accrues nothing new; a payment that
-      # already held rows on it keeps being derived.
-      return [] if loan.closed? && old_rows.none? { |row| row.account_id == loan.id }
+    # Restores the month rule in one loan month, changing as few rows as it
+    # can (LoanMonth#plan).
+    def settle!(month, written: nil, written_held_rows: false)
+      @loan_step.note(month)
+      month.plan(written: written, written_held_rows: written_held_rows).each do |side, amounts|
+        rows = month.rows_of(side)
+        { "interest_estimated" => amounts[:interest], "escrow" => amounts[:escrow] }.each do |kind, amount|
+          set_side_rows!(side, rows.select { |row| row.loan_kind == kind }, kind, amount, written: side.id == written)
+        end
+      end
+    end
 
-      # The rows are found again by this id, so a payment that has none (an
-      # older transfer, or any new one but Record Payment's) gets one first.
-      source = payment.source
+    def set_side_rows!(side, rows, kind, amount, written:)
+      if -rows.sum(&:amount) == amount && (!written || rows.all? { |row| row.date == side.date })
+        rows.each { |row| follow_cleared!(row, side) } if written
+        return
+      end
+
+      # A row that changes is replaced; the old one stays soft-deleted.
+      remove_loan_rows!(rows)
+      return if amount.zero?
+
+      # The rows are found again by the paying row's id, so a payment that
+      # has none (an older transfer, or any new one but Record Payment's)
+      # gets one first.
+      source = side.transfer_transaction
       source.update!(loan_request_id: SecureRandom.uuid) if source.loan_request_id.blank?
-      amount, date = payment.loan_side.amount.to_i, payment.loan_side.date
-      return loan.revised_loan_payment_side_rows(source, amount, date).last if before&.loan&.id == loan.id
+      cleared = written || rows.empty? ? side.cleared : rows.first.cleared
+      row = side.account.build_loan_payment_side_row(kind, amount, side.date, source.loan_request_id, cleared)
+      raise Invalid, row.errors.full_messages.to_sentence unless row.save
 
-      loan.loan_payment_side_rows(amount, date, source.loan_request_id)
+      @loan_step.created(row)
+      apply_all_amounts!(row, +1)
     end
 
     def remove_loan_rows!(rows)
@@ -462,6 +531,7 @@ class TransactionWriter
     end
 
     def follow_cleared!(row, loan_side)
+      return if row.deleted
       return if row.cleared == loan_side.cleared
 
       apply_all_amounts!(row, -1)
@@ -480,13 +550,13 @@ class TransactionWriter
     end
 
     # Records an Undo step around a browser write. Runs inside the caller's
-    # database transaction, so a failed record rolls the write back too.
-    # `created` is filled by the block with rows it adds besides the
-    # transaction and its pair.
-    def track(kind, transaction, extra: [], created: [])
+    # database transaction, so a failed record rolls the write back too. A
+    # loan's held-back rows the block changes join the step through loan_step.
+    def track(kind, transaction, extra: [])
       @step_started_at = Time.current
       return yield if @history.nil?
 
+      @loan_step = LoanStep.new(@plan)
       # extra rows join the step's snapshots so one Undo reverts the whole
       # operation; unsaved rows contribute no ids until after the yield.
       extra_before = extra.reduce(UndoSnapshot::Ids.new([], [])) { |memo, row| memo | UndoSnapshot.reachable(row) }
@@ -495,9 +565,10 @@ class TransactionWriter
       before = UndoSnapshot.take(@plan, before_ids)
       result = yield
       ids = before_ids | UndoSnapshot.reachable(result.is_a?(Transaction) ? result : transaction)
-      ids = (extra + created).reduce(ids) { |memo, row| memo | UndoSnapshot.reachable(row) }
+      ids = extra.reduce(ids) { |memo, row| memo | UndoSnapshot.reachable(row) }
       ids = UndoSnapshot::Ids.new(ids.tx.compact, ids.sub.compact)
       after = UndoSnapshot.take(@plan, ids)
+      @loan_step.add_to!(before, after)
       @history.record!(kind: kind, before: UndoSnapshot.blank_new_rows(before, after), after: after)
       result
     end

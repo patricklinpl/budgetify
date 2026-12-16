@@ -1,0 +1,588 @@
+require "test_helper"
+
+# #436 A month's estimated loan interest is held back exactly once while the
+# loan has a payment in that month, however the payments were entered, edited,
+# deleted or undone [inferred: YNAB computes it on the server]. Which payment
+# carries it, the Undo refusals and the repair of old rows are [engineering].
+#
+# A loan at -500.00 and 5% has 2.08 of interest a month.
+class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
+  NOVEMBER = Date.new(2026, 11, 20)
+  DECEMBER = Date.new(2026, 12, 10)
+
+  setup do
+    Rails.cache.clear
+    travel_to Date.new(2026, 12, 16)
+    @user = User.create!(email_address: "loan436@example.test", password: "password123")
+    sign_in_as(@user)
+    @plan = PlanLifecycle.create_plan(@user, name: "Loan plan")
+    @checking = open_account("Checking", "checking", 2_000_000)
+    @savings = open_account("Savings", "savings", 2_000_000)
+    @loan = open_account("Auto Loan", "autoLoan", -500_000, "interest_rate" => 5)
+    @other = open_account("Other Loan", "autoLoan", -1_200_000, "interest_rate" => 5)
+    @mortgage = open_account("Mortgage", "mortgage", -1_000_000, "interest_rate" => 5, "escrow" => 20_000)
+    token = @user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test").generate_api_token!
+    @api = { "Authorization" => "Bearer #{token}" }
+  end
+
+  teardown do
+    travel_back
+    Rails.cache.clear
+  end
+
+  def open_account(name, type, balance, extra = {})
+    Account.open!(budget: @plan, attributes: { "name" => name, "type" => type, "balance" => balance }.merge(extra))
+  end
+
+  def history(token = "model") = UndoHistory.new(user: @user, budget: @plan, session_key: "test", token: token)
+
+  def writer(token = "model") = TransactionWriter.new(@plan.reload, history: token && history(token))
+
+  def pay(amount, date: DECEMBER, loan: @loan, from: @checking, token: "model")
+    Transaction.transaction do
+      w = writer(token)
+      w.persist_new!(w.build("account_id" => from.public_id, "date" => date.iso8601, "amount" => -amount,
+        "payee_id" => loan.transfer_payee.public_id, "cleared" => "cleared"))
+    end
+  end
+
+  def edit(row, attributes, move_to: nil, token: "model")
+    Transaction.transaction { writer(token).update!(row.reload, attributes, rebuild_subs: false, move_to_account: move_to) }
+  end
+
+  def remove(row, token: "model")
+    Transaction.transaction { writer(token).destroy!(row.reload) }
+  end
+
+  def record_interest(amount = 2_000, date: DECEMBER, loan: @loan)
+    loan.reload.record_loan_activity!(kind: "interest", amount: amount, date: date, history: history)
+  end
+
+  def undo(token = "model") = history(token).undo!
+  def redo_step(token = "model") = history(token).redo!
+
+  def assert_refused(token = "model", direction: :undo)
+    state = snapshot
+    error = assert_raises(UndoHistory::Refused) { direction == :undo ? undo(token) : redo_step(token) }
+    assert_equal UndoHistory::STALE, error.message
+    assert_equal state, snapshot, "a refused step changed something"
+  end
+
+  def snapshot
+    rows = @plan.transactions.not_deleted.order(:id).map { |row| row.attributes.slice(*UndoSnapshot::TX_FIELDS).merge("id" => row.id, "loan_kind" => row.loan_kind) }
+    [ rows, @plan.accounts.order(:id).pluck(:id, :balance, :cleared_balance, :uncleared_balance) ]
+  end
+
+  def assert_balance(expected, loan = @loan)
+    assert_equal expected, loan.reload.balance
+    assert_equal loan.transactions.not_deleted.sum(:amount), loan.balance, "balance is not the sum of the rows"
+  end
+
+  def held(kind = "interest_estimated", loan = @loan)
+    loan.transactions.not_deleted.where(loan_kind: kind).order(:date, :id).pluck(:amount)
+  end
+
+  def held_by(source, loan = @loan)
+    -loan.loan_payment_side_rows_for(source.reload).where(loan_kind: "interest_estimated").sum(:amount)
+  end
+
+  def assert_step(before, after, loan: @loan)
+    assert_balance before, loan
+    yield
+    assert_balance after, loan
+    undo
+    assert_balance before, loan
+    redo_step
+    assert_balance after, loan
+  end
+
+  def month_of(date = DECEMBER, loan = @loan) = LoanMonth.of(loan.id, date)
+
+  # ---- the two cases of the issue ----
+
+  test "case 1: deleting the first of two payments leaves -452.08" do
+    first = pay(50_000, date: DECEMBER)
+    second = pay(50_000, date: DECEMBER + 1)
+    assert_step(-402_080, -452_080) { remove(first) }
+    assert_equal 2_080, held_by(second)
+  end
+
+  test "case 2: Undo of a delete is refused once another session's payment holds the interest" do
+    first = pay(50_000)
+    remove(first)
+    assert_balance(-500_000)
+    second = pay(50_000, token: "elsewhere")
+    assert_refused
+    assert_balance(-452_080)
+    assert_equal 2_080, held_by(second)
+  end
+
+  test "case 2 through the browser: the refusal says why" do
+    post users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: form(50_000)
+    row = @checking.transactions.not_deleted.where.not(transfer_account_id: nil).sole
+    delete users_budget_account_transaction_path(@plan.public_id, @checking.public_id, row.public_id)
+    elsewhere = open_session
+    elsewhere.post session_path, params: { email_address: @user.email_address, password: "password123" }
+    elsewhere.post users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: form(50_000)
+    assert_balance(-452_080)
+    post users_budget_undo_path(@plan.public_id)
+    assert_equal UndoHistory::STALE, flash[:undo_status]
+    assert_balance(-452_080)
+  end
+
+  def form(amount)
+    { transaction: { date: DECEMBER.iso8601, payee: "Payment: Auto Loan", category_id: "", memo: "",
+                     outflow: format("%.2f", amount / 1000.0), inflow: "" } }
+  end
+
+  test "two payments of 50.00 leave -402.08" do
+    pay(50_000)
+    assert_step(-452_080, -402_080) { pay(50_000) }
+    assert_equal [ -2_080 ], held
+  end
+
+  # ---- which payment carries it ----
+
+  test "a payment smaller than the interest holds what it can and the next the rest" do
+    small = pay(1_000, date: DECEMBER)
+    large = pay(50_000, date: DECEMBER + 1)
+    assert_balance(-451_080)
+    assert_equal [ 1_000, 1_080 ], [ held_by(small), held_by(large) ]
+    assert_step(-451_080, -452_080) { remove(small) }
+    assert_equal 2_080, held_by(large)
+  end
+
+  test "three payments: missing interest goes to the earliest with room, by date then id" do
+    a = pay(50_000, date: DECEMBER)
+    b = pay(1_500, date: DECEMBER - 5)
+    c = pay(50_000, date: DECEMBER - 5)
+    assert_equal [ 2_080, 0, 0 ], [ held_by(a), held_by(b), held_by(c) ]
+    remove(a)
+    assert_equal [ 1_500, 580 ], [ held_by(b), held_by(c) ]
+    assert_balance(-500_000 + 51_500 - 2_080)
+  end
+
+  test "rows that already add up are not touched" do
+    pay(50_000, date: DECEMBER)
+    ids = month_of.side_rows.ids
+    pay(50_000, date: DECEMBER - 5)
+    assert_equal ids, month_of.side_rows.ids
+  end
+
+  test "too much is taken from the latest payment first" do
+    a = pay(50_000, date: DECEMBER - 5)
+    b = pay(50_000, date: DECEMBER)
+    Transaction.transaction do
+      row = @loan.reload.build_loan_payment_side_row("interest_estimated", 1_000, b.date, b.reload.loan_request_id || "seed", "cleared")
+      b.update!(loan_request_id: "seed") if b.loan_request_id.blank?
+      row.save!
+      row.apply_amounts!(+1)
+    end
+    c = pay(50_000, date: DECEMBER + 2)
+    assert_equal [ 2_080, 0, 0 ], [ held_by(a), held_by(b), held_by(c) ]
+    assert_balance(-352_080)
+  end
+
+  [ [ 0, 1, 2 ], [ 0, 2, 1 ], [ 1, 0, 2 ], [ 1, 2, 0 ], [ 2, 0, 1 ], [ 2, 1, 0 ] ].each do |order|
+    test "deleting three payments in the order #{order.join(', ')} keeps the rule and undoes exactly" do
+      rows = [ pay(1_500, date: DECEMBER - 2), pay(50_000, date: DECEMBER - 1), pay(30_000, date: DECEMBER) ]
+      states = [ snapshot ]
+      order.each do |index|
+        remove(rows[index])
+        assert month_of.settled?
+        states << snapshot
+      end
+      assert_balance(-500_000)
+      assert_empty held
+      states.reverse.drop(1).each do |state|
+        undo
+        assert_equal state, snapshot
+      end
+      states.drop(1).each do |state|
+        redo_step
+        assert_equal state, snapshot
+      end
+    end
+  end
+
+  # ---- edits ----
+
+  test "an edit of the carrying payment's amount below the interest moves the rest to the next" do
+    first = pay(50_000, date: DECEMBER)
+    second = pay(50_000, date: DECEMBER + 1)
+    assert_step(-402_080, -451_080) { edit(first, { "amount" => -1_000 }) }
+    assert_equal [ 1_000, 1_080 ], [ held_by(first), held_by(second) ]
+  end
+
+  test "an edit of an amount that leaves the sum right keeps the rows" do
+    first = pay(50_000)
+    ids = month_of.side_rows.ids
+    assert_step(-452_080, -402_080) { edit(first, { "amount" => -100_000 }) }
+    assert_equal ids, month_of.side_rows.ids
+  end
+
+  test "moving the carrying payment to another month and back settles both months" do
+    first = pay(50_000, date: DECEMBER)
+    second = pay(50_000, date: DECEMBER + 1)
+    edit(first, { "date" => NOVEMBER.iso8601 })
+    assert month_of(NOVEMBER).settled?
+    assert month_of.settled?
+    assert_equal 1_880, held_by(second), "December starts from November's new balance"
+    assert_equal 2_080, held_by(first)
+    away = snapshot
+    edit(first, { "date" => DECEMBER.iso8601 })
+    assert month_of(NOVEMBER).settled?
+    assert month_of.settled?
+    assert_equal [ 200, 1_880 ], [ held_by(first), held_by(second) ], "only what was missing is added"
+    assert_balance(-402_080)
+    undo
+    assert_equal away, snapshot
+    undo
+    assert_balance(-402_080)
+    assert_equal [ 2_080, 0 ], [ held_by(first), held_by(second) ]
+  end
+
+  test "a source account change keeps the interest where it is" do
+    first = pay(50_000)
+    pay(50_000, date: DECEMBER + 1)
+    ids = month_of.side_rows.ids
+    assert_step(-402_080, -402_080) { edit(first, {}, move_to: @savings) }
+    assert_equal ids, month_of.side_rows.ids
+  end
+
+  test "moving the carrying payment to another loan settles both loans" do
+    first = pay(50_000, date: DECEMBER)
+    second = pay(50_000, date: DECEMBER + 1)
+    assert_step(-402_080, -452_080) { edit(first, { "payee_id" => @other.transfer_payee.public_id }) }
+    assert_equal 2_080, held_by(second)
+    assert_balance(-1_155_000, @other)
+    assert_equal [ -5_000 ], held("interest_estimated", @other)
+  end
+
+  test "a memo, flag or cleared change changes no balance and derives nothing" do
+    first = pay(50_000)
+    pay(50_000, date: DECEMBER + 1)
+    ids = month_of.side_rows.ids
+    edit(first, { "memo" => "rent", "flag_color" => "red" })
+    edit(first, { "cleared" => "uncleared" })
+    assert_equal ids, month_of.side_rows.ids
+    assert_balance(-402_080)
+  end
+
+  test "a memo change of an older transfer without rows gives it none" do
+    row = legacy_payment
+    edit(row, { "memo" => "december" })
+    assert_balance(-450_000)
+    assert_empty held
+  end
+
+  test "a change in an earlier month does not derive a later month again [engineering]" do
+    pay(50_000, date: DECEMBER)
+    ids = month_of.side_rows.ids
+    pay(100_000, date: NOVEMBER)
+    assert_equal ids, month_of.side_rows.ids
+  end
+
+  test "a closed loan's other payment gets nothing new" do
+    first = pay(50_000, date: DECEMBER)
+    second = pay(50_000, date: DECEMBER + 1)
+    @loan.reload.close!
+    remove(first)
+    assert_equal 0, held_by(second)
+    assert_empty held
+  end
+
+  # ---- recorded interest ----
+
+  test "recording actual interest between payments removes the estimate, deleting it restores it" do
+    first = pay(50_000, date: DECEMBER - 3)
+    interest = record_interest(2_000)
+    assert_balance(-452_000)
+    assert_empty held
+    pay(50_000, date: DECEMBER + 1)
+    assert_balance(-402_000)
+    assert_empty held
+    assert_step(-402_000, -402_080) { remove(interest) }
+    assert_equal 2_080, held_by(first)
+    assert_equal [ -2_080 ], held
+  end
+
+  test "Undo and Redo of recording interest [engineering]" do
+    pay(50_000)
+    assert_step(-452_080, -452_000) { record_interest(2_000) }
+  end
+
+  test "moving recorded interest to another month settles both months" do
+    pay(50_000, date: DECEMBER)
+    interest = record_interest(2_000)
+    edit(interest, { "date" => NOVEMBER.iso8601 })
+    assert_equal 1, held.size
+    assert month_of.settled?
+    edit(interest, { "date" => DECEMBER.iso8601 })
+    assert_empty held
+  end
+
+  # ---- escrow ----
+
+  test "a mortgage keeps escrow per payment while the interest moves" do
+    first = pay(120_000, date: DECEMBER, loan: @mortgage)
+    second = pay(22_000, date: DECEMBER + 1, loan: @mortgage)
+    assert_equal [ -4_170 ], held("interest_estimated", @mortgage)
+    assert_equal [ -20_000, -20_000 ], held("escrow", @mortgage)
+    before = @mortgage.reload.balance
+    assert_step(before, -1_000_000 + 22_000 - 4_170 - 17_830, loan: @mortgage) { remove(first) }
+    assert_equal 4_170, held_by(second, @mortgage)
+    assert_equal [ -17_830 ], held("escrow", @mortgage)
+  end
+
+  test "escrow grows back when the interest leaves a payment whose room limited it" do
+    pay(22_000, date: DECEMBER + 1, loan: @mortgage)
+    assert_equal [ -17_830 ], held("escrow", @mortgage)
+    pay(120_000, date: DECEMBER, loan: @mortgage)
+    interest = record_interest(4_000, loan: @mortgage)
+    assert_empty held("interest_estimated", @mortgage)
+    remove(interest)
+    assert_equal [ -4_170 ], held("interest_estimated", @mortgage)
+    assert month_of(DECEMBER, @mortgage).settled?
+  end
+
+  # ---- other writers between a step and its Undo ----
+
+  test "a posted schedule between a delete and its Undo makes the Undo refuse" do
+    first = pay(50_000)
+    remove(first)
+    @plan.scheduled_transactions.create!(account: @checking, date_first: Date.current, date_next: Date.current, frequency: "monthly",
+      amount: -50_000, payee: @loan.transfer_payee, transfer_account: @loan)
+    ScheduledPosting.run!
+    assert_balance(-452_080)
+    assert_refused
+  end
+
+  test "a v1 payment that holds nothing between a payment and its Undo makes the Undo refuse" do
+    first = pay(50_000)
+    post "/v1/plans/#{@plan.public_id}/transactions", headers: @api, as: :json,
+      params: { transaction: { account_id: @checking.public_id, date: DECEMBER.iso8601, amount: -50_000, payee_id: @loan.transfer_payee.public_id } }
+    assert_response :created
+    assert_equal 2_080, held_by(first)
+    assert_refused
+    assert_balance(-402_080)
+  end
+
+  test "a v1 payment that holds nothing between a delete and its Redo makes the Redo refuse" do
+    pay(50_000, token: "elsewhere")
+    second = pay(50_000, date: DECEMBER + 1)
+    remove(second)
+    undo
+    api = @plan.transactions.not_deleted.where(account_id: @checking.id).where.not(transfer_account_id: nil).order(:id).first
+    delete "/v1/plans/#{@plan.public_id}/transactions/#{api.public_id}", headers: @api
+    assert_response :ok
+    assert_refused(direction: :redo)
+  end
+
+  test "a v1 write in another month leaves the Undo alone" do
+    first = pay(50_000)
+    remove(first)
+    pay(50_000, date: NOVEMBER, token: nil)
+    undo
+    assert month_of(NOVEMBER).settled?
+    assert_equal 2_080, held_by(first)
+  end
+
+  test "Undo of Enter Now restores rows of another payment that the posting settled" do
+    first = legacy_payment
+    scheduled = @plan.scheduled_transactions.create!(account: @checking, date_first: Date.current + 3, date_next: Date.current + 3, frequency: "monthly",
+      amount: -50_000, payee: @loan.transfer_payee, transfer_account: @loan)
+    before = snapshot
+    ScheduledEntry.new(@plan.reload, history: history).enter_now!(scheduled)
+    assert_balance(-402_080)
+    assert_equal 2_080, held_by(first)
+    undo
+    assert_equal before, snapshot
+  end
+
+  # ---- steps recorded before the images existed ----
+
+  def forget_images
+    UndoStep.find_each do |step|
+      step.update!(before_json: step.before.except(LoanStep::KEY).to_json, after_json: step.after.except(LoanStep::KEY).to_json)
+    end
+  end
+
+  test "an old step without an image still undoes and redoes" do
+    pay(50_000)
+    forget_images
+    undo
+    assert_balance(-500_000)
+    redo_step
+    assert_balance(-452_080)
+  end
+
+  test "an old step without an image refuses when it would hold the interest twice" do
+    first = pay(50_000)
+    remove(first)
+    forget_images
+    pay(50_000, token: nil)
+    assert_refused
+    assert_balance(-452_080)
+  end
+
+  test "an old step without an image refuses when it would leave the interest out" do
+    pay(50_000)
+    forget_images
+    pay(50_000, token: nil)
+    assert_refused
+    assert_balance(-402_080)
+  end
+
+  # ---- old rows without a link (copied from the shape edits made before #434 left) ----
+
+  def legacy_payment(date: DECEMBER, amount: 50_000)
+    source = @plan.transactions.create!(account: @checking, date: date, amount: -amount,
+      payee: @loan.transfer_payee, transfer_account: @loan, cleared: "cleared")
+    mirror = @plan.transactions.create!(account: @loan, date: date, amount: amount,
+      payee: @checking.transfer_payee, transfer_account: @checking, transfer_transaction: source, cleared: "cleared")
+    source.update!(transfer_transaction: mirror)
+    [ source, mirror ].each { |row| row.reload.apply_amounts!(+1) }
+    source.reload
+  end
+
+  def unlinked_row(date: DECEMBER, amount: 2_080, kind: "interest_estimated")
+    row = @plan.transactions.create!(account: @loan.reload, date: date, amount: -amount, cleared: "cleared", approved: true, loan_kind: kind)
+    row.apply_amounts!(+1)
+    row
+  end
+
+  test "an old row on a date with one payment is linked, so an amount edit does not add a second" do
+    payment = legacy_payment
+    row = unlinked_row
+    assert_step(-452_080, -402_080) { edit(payment, { "amount" => -100_000 }) }
+    assert_equal [ -2_080 ], held
+    assert_equal payment.reload.loan_request_id, row.reload.loan_request_id.split("#").first
+  end
+
+  test "an old row on a date with one payment leaves with the payment" do
+    payment = legacy_payment
+    unlinked_row
+    assert_step(-452_080, -500_000) { remove(payment) }
+    assert_empty held
+  end
+
+  test "an old escrow row on a date with one payment leaves with the payment" do
+    payment = legacy_payment
+    unlinked_row(kind: "escrow", amount: 5_000)
+    remove(payment)
+    assert_balance(-500_000)
+  end
+
+  test "an old row on a date with no payment stays and counts as held interest" do
+    row = unlinked_row(date: DECEMBER - 4)
+    payment = pay(50_000)
+    assert_balance(-452_080)
+    assert_equal [ -2_080 ], held
+    remove(payment)
+    assert_nil row.reload.loan_request_id
+    assert_not row.deleted
+  end
+
+  test "an old row on a date with two payments stays and counts as held interest" do
+    first = legacy_payment
+    legacy_payment
+    row = unlinked_row
+    edit(first, { "amount" => -60_000 })
+    assert_nil row.reload.loan_request_id
+    assert_not row.deleted
+    assert_equal [ -2_080 ], held
+    assert_balance(-500_000 + 110_000 - 2_080)
+  end
+
+  # ---- generated histories ----
+
+  # Seeded histories of payments, edits, deletes and recorded interest in
+  # November and December on two loans. After every step the rule holds in
+  # each month the step touched; then every step is undone back to the first
+  # state and redone to the last. They come in four tests, so the parallel
+  # runner spreads them over its workers. Server knowledge and the query log
+  # are not under test and would take much of the time, so both are off.
+  4.times do |part|
+    test "seeded histories #{part * 60} to #{part * 60 + 59} keep the rule and undo and redo exactly" do
+      run_histories((part * 60)...(part * 60 + 60))
+    end
+  end
+
+  def run_histories(seeds)
+    RubyVM::YJIT.enable if defined?(RubyVM::YJIT.enable)
+    stubbed = [ Account, Transaction ].index_with { |model| model.instance_method(:assign_knowledge) }
+    stubbed.each_key { |model| model.define_method(:assign_knowledge) { } }
+    original = Budget.instance_method(:next_knowledge!)
+    Budget.define_method(:next_knowledge!) { 0 }
+    ActiveRecord::Base.logger.silence(Logger::ERROR) do
+      seeds.each do |seed|
+        Transaction.transaction(requires_new: true) do
+          run_history(Random.new(seed), "seed#{seed}", seed)
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+  ensure
+    Budget.define_method(:next_knowledge!, original) if original
+    stubbed&.each do |model, method|
+      model.define_method(:assign_knowledge, method)
+      model.send(:private, :assign_knowledge)
+    end
+  end
+
+  def run_history(random, token, seed)
+    states = [ snapshot ]
+    payments = []
+    interests = []
+    loans = [ @loan, @mortgage ]
+    dates = [ NOVEMBER, NOVEMBER + 3, DECEMBER, DECEMBER + 3 ]
+    amounts = [ 1_000, 1_500, 3_000, 22_000, 50_000 ]
+    random.rand(2..3).times do
+      touched = []
+      roll = random.rand(10)
+      if payments.empty? || roll < 4
+        loan, date = loans.sample(random: random), dates.sample(random: random)
+        payments << pay(amounts.sample(random: random), date: date, loan: loan, token: token)
+        touched << month_of(date, loan)
+      elsif roll < 7
+        row = payments.sample(random: random).reload
+        side = row.transfer_transaction
+        touched << month_of(side.date, side.account)
+        change = case random.rand(3)
+        when 0 then { "amount" => -(amounts - [ -row.amount ]).sample(random: random) }
+        when 1 then { "date" => (dates - [ row.date ]).sample(random: random).iso8601 }
+        else { "payee_id" => (loans - [ side.account ]).first.transfer_payee.public_id }
+        end
+        edit(row, change, token: token)
+        side = row.reload.transfer_transaction
+        touched << month_of(side.date, side.account)
+      elsif roll < 9
+        row = payments.delete(payments.sample(random: random)).reload
+        touched << month_of(row.transfer_transaction.date, row.transfer_transaction.account)
+        remove(row, token: token)
+      elsif interests.any? && random.rand(2).zero?
+        row = interests.delete(interests.sample(random: random)).reload
+        touched << month_of(row.date, row.account)
+        Transaction.transaction { writer(token).destroy!(row) }
+      else
+        loan, date = loans.sample(random: random), dates.sample(random: random)
+        interests << loan.reload.record_loan_activity!(kind: "interest", amount: 2_000, date: date, history: history(token))
+        touched << month_of(date, loan)
+      end
+      touched.each do |month|
+        assert month.settled?, "seed #{seed}: #{month.key} holds #{month.held}, expected #{month.target}"
+      end
+      states << snapshot
+    end
+
+    states.reverse.drop(1).each do |state|
+      undo(token)
+      assert_equal state, snapshot, "seed #{seed}: Undo"
+    end
+    states.drop(1).each do |state|
+      redo_step(token)
+      assert_equal state, snapshot, "seed #{seed}: Redo"
+    end
+  end
+end

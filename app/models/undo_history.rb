@@ -92,6 +92,7 @@ class UndoHistory
         check_snooze!(from)
         check_accounts!(to)
         live_accts = check_reconciled!(from)
+        loan_months = check_loan_months!(from, to)
 
         live.values.reject(&:deleted).each { |transaction| writer.effects!(transaction, -1) }
         restore!(to, live, live_subs)
@@ -102,8 +103,32 @@ class UndoHistory
         restore_target!(to)
         restore_snooze!(to)
         @budget.transactions.where(id: tx_ids, deleted: false).find_each { |transaction| writer.effects!(transaction, +1) }
+        # A step that would leave a loan month without its interest, or with
+        # it twice, is refused; raising rolls the whole step back (#436).
+        raise Refused, STALE unless loan_months.all?(&:settled?)
         step.update!(undone: undone)
       end
+    end
+
+    # A step that touched a loan's payment holds that loan month's held-back
+    # rows, and refuses once they changed (#436). Returns the months whose
+    # rule must still hold after the step: those with other payments or
+    # interest than the step left, and, for a step recorded before the images
+    # existed, every month its rows are in. A month that did not hold the rule
+    # to begin with is not one of them.
+    def check_loan_months!(from, to)
+      section = from[LoanStep::KEY]
+      months = if section
+        section.filter_map do |key, image|
+          month = LoanMonth.parse(key)
+          live = month.image
+          raise Refused, STALE unless live["rows"] == image["rows"]
+          month unless live["basis"] == image["basis"]
+        end
+      else
+        LoanStep.months_of(@budget, from, to)
+      end
+      months.select(&:settled?)
     end
 
     # Combining payees (#65 PAYEE-03) moves rows between payees and changes no
