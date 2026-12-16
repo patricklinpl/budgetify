@@ -362,6 +362,8 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
 
   test "a failure while posting rolls back the schedule, the payee and the Undo step" do
     original = TransactionWriter.instance_method(:persist_new!)
+    # Another test file prepends a module to TransactionWriter; restore the class's own method.
+    original = original.super_method until original.owner == TransactionWriter
     TransactionWriter.define_method(:persist_new!) { |*, **| raise TransactionWriter::Invalid, "forced failure" }
     begin
       assert_no_difference [ -> { Payee.count }, -> { ScheduledTransaction.count }, -> { UndoStep.count } ] do
