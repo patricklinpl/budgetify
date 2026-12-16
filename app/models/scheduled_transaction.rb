@@ -91,7 +91,7 @@ class ScheduledTransaction < ApplicationRecord
   # the listing already guarantees. [engineering] presentation of the entry
   # point; the engine remains the authority.
   def enterable_now?
-    !transfer_account&.deleted &&
+    !transfer_account&.deleted && !account.closed? && !transfer_account&.closed? &&
       scheduled_sub_transactions.not_deleted.none? && date_next.present?
   end
 

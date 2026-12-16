@@ -1,12 +1,15 @@
 # Posts one occurrence of a scheduled transaction: Enter Now (#61) and, through
 # ScheduledPosting, the automatic posting of a schedule whose date has come
-# (#398). The posting is cleared on a
+# (#398), and a new or edited schedule saved with a date of today or earlier
+# (#406). The posting is cleared on a
 # cash account and uncleared otherwise [reference: YNAB support doc
 # "Scheduled Transactions: A Guide" - entered scheduled transactions are
 # uncleared, except cash accounts, which are auto-cleared]. Scope is what the audit
 # observed (SCHED-01, SCHED-BOUNDARY-01/02, [reference T]): a repeating
 # schedule (all frequencies, including twiceAMonth, step the cadence anchored
-# on date_first). Entering creates ONE uncleared transaction dated the day of entry,
+# on date_first). Enter Now rows are approved [reference: every recording in
+# fixtures/undocumented/scheduled/enter_now/ has accepted: true]; rows posted
+# for a date that has come are not. Entering creates ONE uncleared transaction dated the day of entry,
 # with the schedule's signed amount, payee, category and memo, and advances
 # the retained schedule to its next date. Both changes, and the Undo step that
 # reverses them together, commit or roll back as one.
@@ -19,14 +22,16 @@
 #   the pair and restores the schedule.
 #
 # Not grounded by the audit, so refused rather than guessed ([engineering]
-# refusals, not reference behavior): split schedules and a transfer whose
-# other account was deleted.
+# refusals, not reference behavior): split schedules, a transfer whose other
+# account was deleted, and a schedule whose account or transfer account is
+# closed (as the posting job).
 #
 # A schedule that is due today or overdue can be entered too, so none is ever
 # stuck if the posting job has not run yet [engineering]. That posting is the
 # one the job would write: dated date_next instead of the day of entry, and
 # the schedule moves to its first date after today (see ScheduledPosting for
-# the missed-dates rule). Only Enter Now records an Undo step.
+# the missed-dates rule). Enter Now and a save in the schedule editor record
+# an Undo step; the posting job does not.
 class ScheduledEntry
   class Unsupported < StandardError; end
 
@@ -53,8 +58,8 @@ class ScheduledEntry
       check_supported!(scheduled)
       check_expected!(scheduled, expected)
       before_sched = sched_image(scheduled)
-      transaction = scheduled.date_next > on ? post!(scheduled, on, scheduled.next_date_after_entry) : post_due!(scheduled, on: on)
-      record!(transaction, scheduled, before_sched)
+      transaction = scheduled.date_next > on ? post!(scheduled, on, scheduled.next_date_after_entry, "approved" => true) : post_due!(scheduled, on: on, approved: true)
+      record!(:enter, transaction, scheduled, before_sched)
       transaction
     end
   rescue StandardError
@@ -65,28 +70,26 @@ class ScheduledEntry
   end
 
   # Posts the row for a schedule with date_next <= `on`, dated date_next and
-  # unapproved [reference: scheduled/validation/past_date_no_amount.json], and
-  # moves the schedule to its first date after `on`. The caller holds the row
-  # lock and the database transaction, and has checked that it is still due.
-  def post_due!(scheduled, on: Date.current)
+  # moves the schedule to its first date after `on`. The row is unapproved
+  # [reference: scheduled/validation/past_date_no_amount.json] unless Enter Now
+  # asks for an approved one. The caller holds the row lock and the database
+  # transaction, and has checked that it is still due.
+  def post_due!(scheduled, on: Date.current, approved: false)
     following = ScheduledTransaction.step_after(scheduled.frequency, scheduled.date_first, on)
-    post!(scheduled, scheduled.date_next, following, "approved" => false)
+    post!(scheduled, scheduled.date_next, following, "approved" => approved)
   end
 
-  # Saving an edit that moves a schedule to a past date enters that one
-  # occurrence at once, dated the schedule date, and advances one step
-  # [reference, observed 2026-11-29: a Monthly schedule edited to Nov 25 posted
-  # one uncleared transaction dated Nov 25 and moved to Dec 25]. Only called
-  # for a schedule whose single step lands after `on`; one Undo step.
-  def enter_past_dated!(scheduled, before_sched, on: Date.current)
-    due = scheduled.date_next
-    following = scheduled.next_date_after_entry
-    raise Unsupported, "That date is too far in the past to enter yet." if due >= on || following.nil? || following <= on
-
-    writer = TransactionWriter.new(@plan)
-    transaction = writer.persist_new!(writer.build(attributes(scheduled, due)))
-    scheduled.update!(date_next: following)
-    record!(transaction, scheduled, before_sched)
+  # Saving a new schedule, or an edit, whose chosen date is today or earlier
+  # posts that one occurrence at once, by the same rule as the posting job
+  # [reference for a past date: a Monthly schedule first dated Nov 1 and saved
+  # on Dec 15 has one Nov 1 row and a next date of Jan 1; engineering for
+  # today]. The caller has saved the schedule with date_next on that date and
+  # holds the database transaction; `before_sched` is the schedule's image
+  # from before the save, so one Undo step reverses the save and the row.
+  def post_saved!(scheduled, before_sched, kind:, on: Date.current)
+    check_supported!(scheduled)
+    transaction = post_due!(scheduled, on: on)
+    record!(kind, transaction, scheduled, before_sched)
     transaction
   end
 
@@ -108,6 +111,8 @@ class ScheduledEntry
       raise Unsupported, ALREADY_GONE if scheduled.deleted
       raise Unsupported, "Split scheduled transactions cannot be entered yet." if scheduled.scheduled_sub_transactions.not_deleted.exists?
       raise Unsupported, "The transfer account of that schedule was deleted, so it cannot be entered." if scheduled.transfer_account&.deleted
+      raise Unsupported, "The account of that schedule is closed, so it cannot be entered." if scheduled.account.closed?
+      raise Unsupported, "The transfer account of that schedule is closed, so it cannot be entered." if scheduled.transfer_account&.closed?
     end
 
     def check_expected!(scheduled, expected)
@@ -130,12 +135,12 @@ class ScheduledEntry
 
     def sched_image(scheduled) = { scheduled.id.to_s => scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json }
 
-    def record!(transaction, scheduled, before_sched)
+    def record!(kind, transaction, scheduled, before_sched)
       return if @history.nil?
 
       ids = UndoSnapshot.reachable(transaction)
       after = UndoSnapshot.take(@plan, ids).merge("sched" => sched_image(scheduled.reload))
       before = UndoSnapshot.blank_new_rows(UndoSnapshot.take(@plan, UndoSnapshot::Ids.new([], [])), after).merge("sched" => before_sched)
-      @history.record!(kind: :enter, before: before, after: after)
+      @history.record!(kind: kind, before: before, after: after)
     end
 end

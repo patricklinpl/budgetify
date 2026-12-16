@@ -1,10 +1,12 @@
 module Users
   # Scheduled transaction editor (#61): create, edit and delete with Undo of
   # each; the rows list at the top of the account register. Writes follow the
-  # JSON API's semantics: the date is the next occurrence and must be in the
-  # future (at most five years ahead), payee text finds or creates one payee,
-  # and saving recomputes date_next from the date. A scheduled row has no
-  # balance or activity effect until it is entered (SCHED-01). Payee text
+  # JSON API's semantics: the date is the next occurrence (at most five years
+  # ahead) and payee text finds or creates one payee. Unlike the API, a date of
+  # today or earlier is accepted and posts that occurrence at once (#406). An
+  # edit that changes neither the date nor the frequency keeps the schedule's
+  # dates (#427). A future scheduled row has no balance or activity effect
+  # until it is entered (SCHED-01). Payee text
   # "To/From <account>" records a transfer schedule (same convention as the
   # ordinary transaction editor; the API's transfer_account semantics). Split
   # schedules are not in this editor: the API refuses to create them, and
@@ -38,19 +40,34 @@ module Users
       @field_errors = {}
     end
 
+    # [engineering] submission_id is the form's one-time id and becomes the
+    # schedule's public id, so the same form posted twice saves (and, for a
+    # date that has come, posts) once.
     def create
       @form = form_from_params
       @errors = validate(@form)
       return render_form(:new) if @errors.any? || @field_errors.any?
 
-      @scheduled = @budget.scheduled_transactions.new(account: @account)
+      @scheduled = @budget.scheduled_transactions.new(account: @account, public_id: submission_id)
       ScheduledTransaction.transaction do
+        if @scheduled.public_id && @budget.scheduled_transactions.exists?(public_id: @scheduled.public_id)
+          redirect_to register_path, notice: "Scheduled transaction saved."
+          return
+        end
         return render_form(:new) unless assign_and_save(@scheduled)
 
-        record_step(:create_scheduled, absent_image(@scheduled), sched_image(@scheduled))
+        if @date > Date.current
+          record_step(:create_scheduled, absent_image(@scheduled), sched_image(@scheduled))
+        else
+          post_saved!(absent_image(@scheduled), :create_scheduled)
+        end
       end
       announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction saved."
+    rescue ScheduledEntry::Unsupported, TransactionWriter::Invalid => e
+      @scheduled = nil
+      @errors = [ e.message ]
+      render_form(:new)
     end
 
     def edit
@@ -72,28 +89,38 @@ module Users
         redirect_to register_path, alert: "Split scheduled transactions can't be edited here."
         return
       end
-      past = @date < Date.current
       ScheduledTransaction.transaction do
-        # Lock and re-judge on the database row. A past-date edit enters an
-        # occurrence, so a replayed identical PATCH (double submit, second tab)
-        # must find the date the form was loaded with no longer current and
-        # change nothing: one request, one occurrence, one balance effect.
+        # Re-judge on the database row. A past-date edit enters an occurrence,
+        # so a replayed identical PATCH (double submit, second tab) must find
+        # the date the form was loaded with no longer current and change
+        # nothing: one request, one occurrence, one balance effect. An
+        # untouched date from a form that is now stale is refused too, or it
+        # would move the schedule back onto an occurrence already entered.
         @scheduled.lock!
-        if past && params[:expected_date].to_s != @scheduled.date_next.iso8601
+        keep_dates = @date == @scheduled.date_next && @form[:frequency] == @scheduled.frequency
+        due = !keep_dates && @date <= Date.current
+        expected = params[:expected_date].to_s
+        stale = expected != @scheduled.date_next.iso8601 && (due || expected == @date.iso8601)
+        if stale
           redirect_to register_path, alert: "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
           return
         end
         before = sched_image(@scheduled)
-        return render_form(:edit) unless assign_and_save(@scheduled)
+        return render_form(:edit) unless assign_and_save(@scheduled, keep_dates: keep_dates)
 
-        if past
-          ScheduledEntry.new(@budget, history: undo_history).enter_past_dated!(@scheduled, before)
+        if due
+          post_saved!(before, :edit_scheduled)
         else
           record_step(:edit_scheduled, before, sched_image(@scheduled.reload))
         end
       end
       announce_undo_notice
       redirect_to register_path, notice: "Scheduled transaction saved."
+    rescue ScheduledEntry::Unsupported, TransactionWriter::Invalid => e
+      # The rollback leaves the assigned values on the object; the form needs the saved row.
+      @scheduled.reload
+      @errors = [ e.message ]
+      render_form(:edit)
     end
 
     # SCHED-02: deleting removes the row and changes no balance; Undo restores
@@ -144,6 +171,16 @@ module Users
         @scheduled = @budget.scheduled_transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
       end
 
+      def post_saved!(before, kind)
+        ScheduledEntry.new(@budget, history: undo_history).post_saved!(@scheduled, before, kind: kind)
+      end
+
+      def submission_id
+        id = params[:submission_id].to_s
+        # Scoped to the plan, so a sent id can never name another plan's schedule.
+        Digest::UUID.uuid_v5(Digest::UUID::OID_NAMESPACE, "#{@budget.id}/#{id}") if id.present?
+      end
+
       def register_path
         users_budget_account_transactions_path(@budget.public_id, @account.public_id)
       end
@@ -153,7 +190,7 @@ module Users
       end
 
       def blank_form
-        # A scheduled date must be in the future, so the editor starts tomorrow.
+        # A date of today or earlier posts at once, so the editor starts tomorrow.
         { date: Date.current.tomorrow.iso8601, frequency: "monthly", payee: "", category_id: "", memo: "", outflow: "", inflow: "" }
       end
 
@@ -178,19 +215,6 @@ module Users
 
       # Field-level errors stay in @field_errors by key; the returned list is
       # for everything else. Nothing is saved while either has an entry.
-      # SCHED-04 [reference, observed 2026-11-29]: editing a schedule to a past
-      # date enters that occurrence at once. Only the observed shape is allowed:
-      # an edit (not a new schedule), a plain repeating schedule, a date before
-      # today whose next step lands after today. Everything else keeps the
-      # future-date rule.
-      def enterable_past_date?(form, date)
-        return false unless @scheduled&.persisted? && date < Date.current
-        return false if form[:payee].to_s.downcase.start_with?(TRANSFER_PREFIX.downcase)
-
-        following = ScheduledTransaction.step_after(form[:frequency], date, date) if ScheduledTransaction::FREQUENCIES.include?(form[:frequency])
-        following.present? && following > Date.current
-      end
-
       def validate(form)
         @field_errors = {}
         errors = []
@@ -205,8 +229,8 @@ module Users
           end
           if @date.nil?
             errors << "The date is not valid; use ISO format (e.g. 2016-12-01)."
-          elsif @date > Date.current.advance(years: 5) || (@date <= Date.current && !enterable_past_date?(form, @date))
-            errors << "The date must be in the future and no more than five years ahead."
+          elsif @date > Date.current.advance(years: 5)
+            errors << "The date must be no more than five years ahead."
           end
         end
         @amounts = {}
@@ -241,9 +265,11 @@ module Users
       # transaction (write + Undo step in one commit), and a plain joined
       # transaction would let the Rollback bubble to the outer block, which
       # commits, orphaning the payee and reporting "saved".
-      def assign_and_save(scheduled)
+      def assign_and_save(scheduled, keep_dates: false)
         ScheduledTransaction.transaction(requires_new: true) do
-          scheduled.date_first = @date
+          # #427: the form shows date_next, so writing it back as date_first
+          # would move a Jan 31 schedule to the 28th [engineering].
+          scheduled.date_first = @date unless keep_dates
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
           scheduled.memo = @form[:memo].presence
@@ -258,7 +284,7 @@ module Users
             scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_by!(name: @form[:payee], budget: @budget) : nil
             scheduled.category = @form[:category_id].present? ? category_options.find { |category| category.public_id == @form[:category_id] } : nil
           end
-          @date < Date.current ? scheduled.date_next = scheduled.date_first : scheduled.recompute_date_next!
+          scheduled.date_next = @date unless keep_dates
           unless scheduled.save
             @errors = [ scheduled.errors.full_messages.to_sentence ]
             raise ActiveRecord::Rollback
