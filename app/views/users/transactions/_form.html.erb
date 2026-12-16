@@ -36,6 +36,7 @@
       <select class="field__input" id="transaction_category_id" name="transaction[category_id]" data-transfer-payee-target="category"<%= ' data-payee-category-target="category" data-action="change->payee-category#choose"'.html_safe unless transaction %><%= " disabled" if current_transfer %>>
         <option value="">No category</option>
         <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
+        <%# #397 [engineering] "Inflow: Ready to Assign", when offered, is first in the list. %>
         <% category_options.each do |category| %>
           <option value="<%= category.public_id %>"<%= " selected" if category.public_id == @form[:category_id] && !current_transfer %>><%= category.name %></option>
         <% end %>

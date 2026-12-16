@@ -622,7 +622,18 @@ module Users
       helper_method :transfer_accounts
 
       def category_options
-        @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+        @category_options ||= begin
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          inflow = inflow_category_option
+          inflow ? ([ inflow ] + options) : options
+        end
+      end
+
+      # #397 the rule lives in Account#inflow_category_option; a row that already
+      # carries the category keeps it as an option so saving another field
+      # does not drop it.
+      def inflow_category_option
+        @inflow_category_option ||= @account.inflow_category_option(keeping: @transaction&.category)
       end
       helper_method :category_options
 

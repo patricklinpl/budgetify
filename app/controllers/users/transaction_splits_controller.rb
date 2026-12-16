@@ -145,7 +145,49 @@ module Users
           row[:field_errors] = errors
           (@row_errors[index] ||= []) << errors.values.first if errors.any?
         end
+        refuse_added_inflow_lines
       end
+
+      # #397 [engineering] Lines are rebuilt on save, so on an account that does
+      # not offer "Inflow: Ready to Assign" the rule is a count: no more lines
+      # may carry it than the stored live lines do. New card money must not
+      # reach Ready to Assign through this editor (#399).
+      def refuse_added_inflow_lines
+        return if account_offers_inflow? || inflow_category_option.nil?
+
+        carrying = @rows.each_index.select { |index| @rows[index][:category_id] == inflow_category_option.public_id }
+        return if carrying.size <= stored_inflow_line_indexes.size
+
+        (carrying - stored_inflow_line_indexes).each do |index|
+          (@row_errors[index] ||= []) << "Choose a category from the list."
+        end
+      end
+
+      def account_offers_inflow?
+        return @account_offers_inflow if defined?(@account_offers_inflow)
+
+        @account_offers_inflow = @account.inflow_category_option.present?
+      end
+
+      # Positions of the stored live lines that carry the category, in the order
+      # the editor lists them.
+      def stored_inflow_line_indexes
+        @stored_inflow_line_indexes ||= stored_lines.each_index.select { |index| stored_lines[index].category_id == inflow_category_option&.id }
+      end
+
+      def stored_lines
+        @stored_lines ||= @transaction.sub_transactions.not_deleted.includes(:category).order(:id).to_a
+      end
+
+      # On an account that does not offer the category, only a line whose stored
+      # or submitted value is that category lists it.
+      def category_options_for(row, index)
+        inflow = inflow_category_option
+        return category_options if inflow.nil? || account_offers_inflow? || row[:category_id] == inflow.public_id || stored_inflow_line_indexes.include?(index)
+
+        category_options.reject { |category| category.id == inflow.id }
+      end
+      helper_method :category_options_for
 
       # A row's payee: blank, an ordinary payee name, or "To/From <account>" for
       # a split transfer. A transfer row needs no category, so one chosen with it
@@ -264,7 +306,18 @@ module Users
       end
 
       def category_options
-        @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+        @category_options ||= begin
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          inflow = inflow_category_option
+          inflow ? ([ inflow ] + options) : options
+        end
+      end
+
+      # #397 the rule lives in Account#inflow_category_option; a row that already
+      # carries the category keeps it as an option so saving another field
+      # does not drop it.
+      def inflow_category_option
+        @inflow_category_option ||= @account.inflow_category_option(keeping: stored_lines.filter_map(&:category).find(&:internal?))
       end
       helper_method :category_options
 
