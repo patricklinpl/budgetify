@@ -41,11 +41,17 @@ class ReflectAgeOfMoneySystemTest < ApplicationSystemTestCase
     shot("populated")
   end
 
+  # #64 REPORT-05 [reference T]: below the threshold the page asks for a
+  # minimum of 10 transactions and shows no fabricated metric; the populated
+  # formula stays U.
   test "empty state under the threshold" do
     add(1_000_000, "2026-09-01")
     6.times { add(-10_000, "2026-09-27") }
     visit users_budget_reflect_age_of_money_path(@plan.public_id)
     assert_text "Spend more money!"
+    assert_text "minimum of 10 transactions"
+    assert_no_selector "#aom-days"
+    assert_no_selector ".reflect-aom__current"
     assert_no_selector "#aom-chart"
     shot("empty")
   end
