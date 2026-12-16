@@ -206,7 +206,9 @@ class UndoHistory
       live = @budget.categories.where(id: ids).lock.index_by(&:id)
       section["cat"].each do |id, fields|
         category = live[id.to_i]
-        raise Refused, TARGET_STALE if category.nil? || category.deleted || UndoSnapshot.target_image(category)["cat"][id] != fields
+        # Only the stored keys are compared: a step saved before a target
+        # field was added (goal_created_on, #401) has no key for it.
+        raise Refused, TARGET_STALE if category.nil? || category.deleted || UndoSnapshot.target_image(category)["cat"][id].slice(*fields.keys) != fields
       end
     end
 

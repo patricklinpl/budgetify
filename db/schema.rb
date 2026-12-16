@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_070000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_080000) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -83,6 +83,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_070000) do
     t.datetime "updated_at", null: false
     t.integer "payment_account_id"
     t.integer "position"
+    t.date "goal_created_on"
     t.index ["budget_id", "knowledge"], name: "index_categories_on_budget_id_and_knowledge"
     t.index ["budget_id"], name: "index_categories_on_budget_id"
     t.index ["category_group_id"], name: "index_categories_on_category_group_id"

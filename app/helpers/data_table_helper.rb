@@ -59,10 +59,11 @@ module DataTableHelper
   # day ("by the 15th") or the viewed month's last day. A monthly target's
   # row keeps the assigned-of text; its funded-state wording is not captured.
   def target_need(category, assigned, format, month)
-    return unless MonthlyTarget.monthly?(category) || MonthlyTarget.debt?(category)
+    return unless MonthlyTarget.auto_assignable?(category)
     # #58 TARGET-02 [reference]: a snoozed category is treated as if it had no
     # target, so the row shows no pill for that month.
     return if MonthlyTarget.snoozed?(category, month)
+    return weekly_or_dated_need(category, assigned, format, month) if MonthlyTarget.weekly?(category) || MonthlyTarget.dated?(category)
 
     target = category.goal_target.to_i
     remaining = [ target - assigned.to_i, 0 ].max
@@ -81,6 +82,16 @@ module DataTableHelper
     { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining,
       more: (safe_join([ grid_money(format, remaining), " more needed this month" ]) if remaining.positive?),
       text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " monthly target" ]) }
+  end
+
+  # #401: a weekly or dated target's row states the same need as Underfunded
+  # and Auto-Assign (MonthlyTarget.auto_need). [engineering] The wording is ours.
+  def weekly_or_dated_need(category, assigned, format, month)
+    remaining = MonthlyTarget.auto_need(category, month)
+    funded = [ assigned.to_i, 0 ].max
+    target = [ remaining + funded, 1 ].max
+    { target: target, shown: funded.clamp(0, target), remaining: remaining, more: nil,
+      text: remaining.positive? ? safe_join([ grid_money(format, remaining), " more needed this month" ]) : "Nothing more needed this month" }
   end
 
   # Budget grid amount in the plan's currency format. When the stored value is
