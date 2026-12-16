@@ -41,7 +41,21 @@
             <% category = row[:category] %>
             <% show_amounts = @snapshot_preview || @stored_category_ids.include?(category.id) %>
             <tr class="data-table__row" data-snapshot-category="<%= category.public_id %>">
-              <th scope="row" class="budget-grid__name"><%= category.name %></th>
+              <th scope="row" class="budget-grid__name">
+                <%= category.name %>
+                <% if @snapshot_preview && MonthlyTarget.repeating_dated?(category) %>
+                  <% carried = row[:available] - row[:activity] - row[:assigned] %>
+                  <% need = MonthlyTarget.repeating_dated_due_preview(category, month: @snapshot_month, assigned: row[:assigned], carried: carried) %>
+                  <div class="budget-grid__need-text">
+                    <% if need %>
+                      <%# The row header keeps label masking, so identify the complete amount explicitly. %>
+                      <span class="money" data-private-text="<%= DataTableHelper::HIDDEN_AMOUNT %>"><%= money_with_exact(fmt, need, element: false) %></span> needed by <%= category.goal_target_date.strftime("%b %-d %Y") %>
+                    <% else %>
+                      <%= repeating_dated_unavailable_text(category) %>
+                    <% end %>
+                  </div>
+                <% end %>
+              </th>
               <td class="data-table__money" data-label="Assigned"><%= show_amounts ? grid_money(fmt, row[:assigned]) : "—" %></td>
               <td class="data-table__money" data-label="Activity"><%= show_amounts || row[:activity].nonzero? ? grid_money(fmt, row[:activity]) : "—" %></td>
               <td class="data-table__money" data-label="Available"><%= show_amounts || row[:available].nonzero? ? grid_money(fmt, row[:available]) : "—" %></td>
