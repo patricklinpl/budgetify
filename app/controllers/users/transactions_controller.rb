@@ -621,24 +621,19 @@ module Users
       end
       helper_method :transfer_accounts
 
-      # #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json,
-      # register/file_import/csv_import.json, qfx_import.json] "Inflow: Ready to
-      # Assign" is selectable only for on-budget cash accounts (checking/savings/
-      # cash). Cards/LOC must refuse it (amount counted is wrong until #399);
-      # tracking/loan accounts keep present behavior. The category stays hidden
-      # from assignment/move surfaces elsewhere.
-      def inflow_category_option
-        return nil unless @account.on_budget? && %w[checking savings cash].include?(@account.type)
-
-        @budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
-      end
-
       def category_options
         @category_options ||= begin
           options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
           inflow = inflow_category_option
           inflow ? ([ inflow ] + options) : options
         end
+      end
+
+      # #397 the rule lives in Account#inflow_category_option; a row that already
+      # carries the category keeps it as an option so saving another field
+      # does not drop it.
+      def inflow_category_option
+        @inflow_category_option ||= @account.inflow_category_option(keeping: @transaction&.category)
       end
       helper_method :category_options, :inflow_category_option
 

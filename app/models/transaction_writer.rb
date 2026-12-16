@@ -198,18 +198,7 @@ class TransactionWriter
       # Credit Card Payment categories are system-managed; a supplied one
       # is ignored, leaving the category unchanged (spec:
       # SaveTransaction.category_id).
-      unless category.payment?
-        # #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json]
-        # "Inflow: Ready to Assign" is selectable only for on-budget cash accounts
-        # (checking/savings/cash). Cards/LOC must refuse it (wrong amount until #399);
-        # tracking/loan accounts keep present behavior. [engineering] enforce server-side.
-        if category.internal?
-          allowed = category.name == Budget::INFLOW_CATEGORY_NAME &&
-            transaction.account.on_budget? && %w[checking savings cash].include?(transaction.account.type)
-          raise Invalid, "The category_id is not valid." unless allowed
-        end
-        transaction.category = category
-      end
+      transaction.category = category unless category.payment?
     elsif attributes.key?("category_id")
       transaction.category = nil
     end
@@ -246,16 +235,7 @@ class TransactionWriter
         # Credit Card Payment categories are ignored if supplied (spec:
         # SaveSubTransaction.category_id).
         sub_category = @plan.categories.not_deleted.find_by(public_id: entry["category_id"])
-        unless sub_category&.payment?
-          # #397 [reference/inferred] same rule as parent: internal RTA only for
-          # on-budget cash accounts; refuse others server-side.
-          if sub_category&.internal?
-            allowed = sub_category.name == Budget::INFLOW_CATEGORY_NAME &&
-              transaction.account.on_budget? && %w[checking savings cash].include?(transaction.account.type)
-            raise Invalid, "The category_id is not valid." unless allowed
-          end
-          sub.category = sub_category
-        end
+        sub.category = sub_category unless sub_category&.payment?
       end
     end
   end

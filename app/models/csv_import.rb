@@ -355,9 +355,7 @@ class CsvImport
     # Ready to Assign" when the payee has no usual category. Outflows do not
     # change. [engineering] Keeping an existing payee's usual category is our
     # choice per spec.
-    inflow_category = if @account.on_budget? && %w[checking savings cash].include?(@account.type)
-      budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
-    end
+    inflow_category = @account.inflow_category_option
     named = rows.select { |row| row.payee.present? }
     if named.any?
       first_by_key = named.group_by { |row| row.payee.downcase }.transform_values(&:first)
