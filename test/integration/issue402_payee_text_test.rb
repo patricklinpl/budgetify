@@ -303,6 +303,160 @@ class Issue402PayeeTextTest < ActionDispatch::IntegrationTest
     assert_equal "Payment: Boat", scheduled.payee.name
   end
 
+  # A row that is a transfer now: "Payment:" text must lead to a loan payment.
+
+  NO_ACCOUNT = "There is no other open account with that name"
+  SHARED = "More than one open account has that name"
+
+  def edit_payee(row, payee, scope: :transaction)
+    values = { date: (scope == :transaction ? row.date : row.date_next).iso8601, payee: payee, category_id: "", memo: "", outflow: "50.00", inflow: "" }
+    if scope == :transaction
+      patch users_budget_account_transaction_path(@plan.public_id, row.account.public_id, row.public_id), params: { transaction: values }
+    else
+      patch users_budget_account_scheduled_transaction_path(@plan.public_id, row.account.public_id, row.public_id),
+        params: { scheduled_transaction: values.merge(frequency: row.frequency), expected_date: row.date_next.iso8601 }
+    end
+  end
+
+  def assert_payee_refused(row, payee, message, scope: :transaction)
+    before = state
+    edit_payee row, payee, scope: scope
+    assert_response :unprocessable_entity
+    assert_match message, response.body
+    assert_equal before, state
+  end
+
+  def payment_row(scope, cleared)
+    return schedule(transfer: @loan) if scope == :scheduled_transaction
+
+    saved_row("Payment: Auto Loan").tap { |row| row.update_columns(cleared: cleared) }
+  end
+
+  [ [ :transaction, "uncleared" ], [ :transaction, "reconciled" ], [ :scheduled_transaction, "scheduled" ] ].each do |scope, cleared|
+    test "#{cleared} payment: a typo in the loan's name is refused" do
+      assert_payee_refused payment_row(scope, cleared), "Payment: Auto Laon", NO_ACCOUNT, scope: scope
+    end
+
+    test "#{cleared} payment: a stale tab after the loan was renamed is refused" do
+      row = payment_row(scope, cleared)
+      @loan.update!(name: "Car")
+      assert_payee_refused row, "Payment: Auto Loan", NO_ACCOUNT, scope: scope
+    end
+
+    test "#{cleared} payment: a name two loans share is refused" do
+      row = payment_row(scope, cleared)
+      2.times { open_account("Boat Loan", "autoLoan", -300_000) }
+      assert_payee_refused row, "Payment: Boat Loan", SHARED, scope: scope
+    end
+  end
+
+  test "Payment: text on a transfer in a register that cannot pay a loan is refused" do
+    tracking = open_account("House", "otherAsset", 1_000_000)
+    other = open_account("Car Value", "otherAsset", 1_000_000)
+    writer = TransactionWriter.new(@plan)
+    row = writer.persist_new!(writer.build("account_id" => tracking.public_id, "date" => Date.current.iso8601, "amount" => -50_000,
+      "transfer_account_id" => other.public_id))
+    assert_payee_refused row, "Payment: Auto Loan", NO_ACCOUNT
+    assert_payee_refused row, "Payment: Nobody", NO_ACCOUNT
+  end
+
+  test "Payment: text on a scheduled transfer in a register that cannot pay a loan is refused" do
+    tracking = open_account("House", "otherAsset", 1_000_000)
+    other = open_account("Car Value", "otherAsset", 1_000_000)
+    row = @plan.scheduled_transactions.create!(account: tracking, date_first: Date.current + 5, date_next: Date.current + 5,
+      frequency: "monthly", amount: -50_000, payee: other.transfer_payee, transfer_account: other)
+    assert_payee_refused row, "Payment: Auto Loan", NO_ACCOUNT, scope: :scheduled_transaction
+  end
+
+  [ "", "Somebody else" ].each do |text|
+    test "a payment is still unlinked by the payee text #{text.inspect}" do
+      row = saved_row("Payment: Auto Loan")
+      edit_payee row, text
+      assert_response :redirect
+      assert_nil row.reload.transfer_account_id
+    end
+
+    test "a payment schedule is still unlinked by the payee text #{text.inspect}" do
+      row = schedule(transfer: @loan)
+      edit_payee row, text, scope: :scheduled_transaction
+      assert_response :redirect
+      assert_nil row.reload.transfer_account_id
+    end
+  end
+
+  # New and ordinary rows on a register that cannot pay a loan.
+
+  %w[loan tracking].product([ false, true ]).each do |kind, closed|
+    test "Payment: <#{"closed " if closed}loan> is an ordinary payee on a new or ordinary row of a #{kind} register" do
+      register = kind == "loan" ? @loan : open_account("House", "otherAsset", 1_000_000)
+      target = open_account("Boat Loan", "autoLoan", -300_000)
+      target.update_columns(closed: closed)
+      post users_budget_account_transactions_path(@plan.public_id, register.public_id),
+        params: { transaction: { date: Date.current.iso8601, payee: "Payment: Boat Loan", category_id: "", memo: "", outflow: "50.00", inflow: "" } }
+      assert_response :redirect
+      row = register.transactions.not_deleted.order(:id).last
+      assert_nil row.transfer_account_id
+      assert_equal "Payment: Boat Loan", row.payee.name
+
+      row.update_columns(payee_id: @plan.payees.create!(name: "Grocer").id)
+      edit_payee row, "Payment: Boat Loan"
+      assert_response :redirect
+      assert_nil row.reload.transfer_account_id
+      assert_equal "Payment: Boat Loan", row.payee.name
+    end
+
+    test "Payment: <#{"closed " if closed}loan> is an ordinary payee on a new or ordinary schedule of a #{kind} register" do
+      register = kind == "loan" ? @loan : open_account("House", "otherAsset", 1_000_000)
+      target = open_account("Boat Loan", "autoLoan", -300_000)
+      target.update_columns(closed: closed)
+      post users_budget_account_scheduled_transactions_path(@plan.public_id, register.public_id),
+        params: { scheduled_transaction: { date: (Date.current + 5).iso8601, frequency: "monthly", payee: "Payment: Boat Loan", category_id: "", memo: "", outflow: "50.00", inflow: "" } }
+      assert_response :redirect
+      row = @plan.scheduled_transactions.sole
+      assert_nil row.transfer_account_id
+      assert_equal "Payment: Boat Loan", row.payee.name
+
+      row.update_columns(payee_id: @plan.payees.create!(name: "Grocer").id)
+      edit_payee row, "Payment: Boat Loan", scope: :scheduled_transaction
+      assert_response :redirect
+      assert_nil row.reload.transfer_account_id
+      assert_equal "Payment: Boat Loan", row.payee.name
+    end
+  end
+
+  # The edit form of a kept transfer turns the Category field off.
+
+  [ :transaction, :scheduled_transaction ].each do |scope|
+    [ "closed", "deleted", "shared-name" ].each do |kind|
+      test "#{scope} edit form of a payment to a #{kind} loan has the loan in its labels" do
+        row = payment_row(scope, "uncleared")
+        case kind
+        when "closed" then @loan.update_columns(closed: true)
+        when "deleted" then @loan.update_columns(deleted: true)
+        else open_account("Auto Loan", "autoLoan", -300_000)
+        end
+        base = scope == :transaction ? "transactions" : "scheduled_transactions"
+        get send("edit_users_budget_account_#{base.singularize}_path", @plan.public_id, @checking.public_id, row.public_id)
+        assert_response :success
+        labels = JSON.parse(css_select("[data-transfer-payee-labels-value]").first["data-transfer-payee-labels-value"])
+        assert_includes labels.keys, "Payment: Auto Loan"
+        assert_select "##{scope}_category_id[disabled]"
+      end
+    end
+
+    test "#{scope} shared name of a kept payment is not offered to another row" do
+      payment_row(scope, "uncleared")
+      open_account("Auto Loan", "autoLoan", -300_000)
+      other = scope == :transaction ? saved_row("Grocer") : schedule(payee: @plan.payees.create!(name: "Grocer"))
+      base = scope == :transaction ? "transactions" : "scheduled_transactions"
+      get send("edit_users_budget_account_#{base.singularize}_path", @plan.public_id, @checking.public_id, other.public_id)
+      assert_response :success
+      labels = JSON.parse(css_select("[data-transfer-payee-labels-value]").first["data-transfer-payee-labels-value"])
+      refute_includes labels.keys, "Payment: Auto Loan"
+      assert_select "##{scope}_payee_options option[value=?]", "Payment: Auto Loan", count: 0
+    end
+  end
+
   # Register list
 
   test "searching the register for payment finds a loan payment" do

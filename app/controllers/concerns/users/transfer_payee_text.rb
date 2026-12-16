@@ -32,7 +32,12 @@ module Users
 
       # A transfer from this register into `target` is a loan payment.
       def payment_target?(target)
-        target.loan? && TransactionWriter::LOAN_PAYMENT_SOURCE_TYPES.include?(@account.type)
+        target.loan? && pays_loans?
+      end
+
+      # A loan or tracking register cannot make loan payments.
+      def pays_loans?
+        TransactionWriter::LOAN_PAYMENT_SOURCE_TYPES.include?(@account.type)
       end
 
       def transfer_label(target)
@@ -47,11 +52,19 @@ module Users
       # The labels that turn typed text into a transfer, with what the Category
       # field then shows. An ordinary row's own payee text is left out: saving
       # it unchanged keeps the row ordinary, so its category stays editable.
+      # A transfer row's own account is always in, even when closed, deleted
+      # or sharing its name: saving its text unchanged keeps the transfer. This
+      # is that row's form only; a shared name stays out for every other row.
       def transfer_labels
-        own = payee_record && payee_record.transfer_account.nil? ? payee_record.payee&.name.to_s.strip : nil
-        transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten
+        current = payee_record&.transfer_account
+        own = payee_record && current.nil? ? payee_record.payee&.name.to_s.strip : nil
+        labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten
           .to_h { |account| [ transfer_label(account), transfer_category_label(account) ] }
           .reject { |label, _| own&.casecmp?(label.strip) }
+        return labels unless current
+
+        kept = shown_payee(payee_record)
+        labels.reject { |label, _| label.casecmp?(kept) }.merge(kept => transfer_category_label(current))
       end
 
       def payee_prefix(text)
@@ -86,16 +99,27 @@ module Users
 
       # Why new or changed payee text cannot be saved. "To/From" must name one
       # account, and so must "Payment:" once it names a loan of this plan, open
-      # or closed. "Payment:" text that names no loan is an ordinary payee.
+      # or closed, on a register that can pay a loan; other "Payment:" text is
+      # an ordinary payee. A row that is a transfer now never becomes one this
+      # way (a typo, or a loan renamed since the form was opened): its
+      # "Payment:" text must lead to a loan payment.
       def transfer_errors(text)
         prefix = payee_prefix(text)
         return [] unless prefix
-        return [] if prefix == PAYMENT_PREFIX && @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).none? { |loan| names_account?(loan, text, prefix) }
 
-        case transfer_matches(text).size
-        when 0 then [ "There is no other open account with that name. Choose a To/From entry from the list." ]
-        when 1 then []
-        else [ "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." ]
+        linked = payee_record&.transfer_account.present?
+        if prefix == PAYMENT_PREFIX && !linked
+          return [] unless pays_loans?
+          return [] if @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).none? { |loan| names_account?(loan, text, prefix) }
+        end
+
+        matches = transfer_matches(text)
+        if matches.many?
+          [ "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." ]
+        elsif matches.empty? || (linked && !transfer_target(text))
+          [ "There is no other open account with that name. Choose a To/From entry from the list." ]
+        else
+          []
         end
       end
   end
