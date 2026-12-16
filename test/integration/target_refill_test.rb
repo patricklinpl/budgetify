@@ -162,7 +162,7 @@ class TargetRefillEditorStateTest < ActionDispatch::IntegrationTest
   test "a refused amount keeps the selected mode and cadence and the label matches the mode" do
     patch target_update_users_budget_category_path(@budget.public_id, @cat.public_id),
       params: { target: { amount: "-1", cadence: "monthly", mode: "refill" } }, headers: TURBO
-    assert_includes response.body, "Enter an amount above zero."
+    assert_includes response.body, "Targets require a positive amount."
     assert_nil @cat.reload.goal_target
     assert_select "input[name='target[mode]'][value=refill][checked]"
     assert_select "input[name='target[cadence]'][value=monthly][checked]"

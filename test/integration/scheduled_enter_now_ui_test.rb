@@ -188,9 +188,8 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     gone.update!(deleted: true)
     split = create_schedule!
     split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
-    past = create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
 
-    [ to_deleted_account, split, past ].each do |scheduled|
+    [ to_deleted_account, split ].each do |scheduled|
       date_next = scheduled.date_next
       assert_no_difference -> { Transaction.count } do
         post enter_path(scheduled), params: { expected_date: scheduled.date_next.iso8601 }, headers: TURBO
@@ -206,7 +205,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
   test "the Enter Now button shows only for rows the engine can enter" do
     enterable = create_schedule!
     never = create_schedule!(frequency: "never")
-    create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
+    past = create_schedule!(date_first: Date.current - 30, date_next: Date.current - 2)
     transfer_account = @budget.accounts.create!(name: "Savings", type: "savings")
     transfer = create_schedule!(transfer_account: transfer_account, payee: transfer_account.transfer_payee, category: nil)
     gone = @budget.accounts.create!(name: "Old savings", type: "savings")
@@ -217,8 +216,36 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
 
     get register_path
     assert_select "tr.data-table__row--scheduled", count: 6
-    [ enterable, never, transfer ].each { |scheduled| assert_select "form[action=?]", enter_path(scheduled), count: 1 }
-    assert_select "tr.data-table__row--scheduled form", count: 3
+    [ enterable, never, past, transfer ].each { |scheduled| assert_select "form[action=?]", enter_path(scheduled), count: 1 }
+    assert_select "tr.data-table__row--scheduled form", count: 4
+  end
+
+  [ 0, 2 ].each do |days|
+    test "Enter Now on a schedule #{days.zero? ? "due today" : "overdue"} posts dated its date; Undo restores it" do
+      due = Date.current - days
+      scheduled = create_schedule!(date_first: due, date_next: due, frequency: "monthly")
+      assert_difference -> { Transaction.count }, 1 do
+        post enter_path(scheduled), params: { expected_date: due.iso8601 }, headers: TURBO
+      end
+      assert_redirected_to register_path
+      assert_equal due, @budget.transactions.not_deleted.last.date
+      assert_equal due.advance(months: 1), scheduled.reload.date_next
+
+      post users_budget_undo_path(@budget.public_id), headers: TURBO
+      assert_equal due, scheduled.reload.date_next
+      assert_equal [ 0, 0, 0 ], balances
+    end
+  end
+
+  # [engineering] posting belongs to PostDueSchedulesJob; GET is read-only.
+  test "opening the register or the plan with a due schedule posts nothing" do
+    scheduled = create_schedule!(date_first: Date.current - 2, date_next: Date.current - 2)
+    assert_no_difference -> { Transaction.count } do
+      get register_path
+      assert_response :success
+      get users_budget_path(@budget.public_id)
+    end
+    assert_equal Date.current - 2, scheduled.reload.date_next
   end
 
   test "Enter Now on another plan's or account's schedule is a 404" do

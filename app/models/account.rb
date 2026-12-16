@@ -175,6 +175,23 @@ class Account < ApplicationRecord
     !on_budget?
   end
 
+  INFLOW_CATEGORY_TYPES = %w[checking savings cash].freeze
+
+  # #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json]
+  # A checking inflow can be saved as "Inflow: Ready to Assign". [engineering]
+  # The app's forms and the CSV import offer it on on-budget checking, savings
+  # and cash accounts only. The v1 API and
+  # TransactionWriter keep accepting it everywhere (#399). A row that already
+  # carries the category (API-created, card opening balance) keeps it as an
+  # option so editing another field neither fails nor drops it.
+  def inflow_category_option(keeping: nil)
+    return keeping if keeping&.internal? && keeping.name == Budget::INFLOW_CATEGORY_NAME && !keeping.deleted
+
+    return unless on_budget? && INFLOW_CATEGORY_TYPES.include?(type)
+
+    budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
+  end
+
   # Records an auditable, category-less Manual Balance Adjustment so the
   # balance equals target without rewriting history.
   # The memo on a wizard-posted adjustment [reference, captured 2026-12-02:

@@ -1,4 +1,6 @@
-# Enter Now for one scheduled transaction (#61). The posting is cleared on a
+# Posts one occurrence of a scheduled transaction: Enter Now (#61) and, through
+# ScheduledPosting, the automatic posting of a schedule whose date has come
+# (#398). The posting is cleared on a
 # cash account and uncleared otherwise [reference: YNAB support doc
 # "Scheduled Transactions: A Guide" - entered scheduled transactions are
 # uncleared, except cash accounts, which are auto-cleared]. Scope is what the audit
@@ -17,9 +19,14 @@
 #   the pair and restores the schedule.
 #
 # Not grounded by the audit, so refused rather than guessed ([engineering]
-# refusals, not reference behavior): split schedules, a transfer whose other
-# account was deleted, a schedule that is due today or past due (the T
-# vectors are future-dated only), and automatic entry (SCHED-04, [P/U]).
+# refusals, not reference behavior): split schedules and a transfer whose
+# other account was deleted.
+#
+# A schedule that is due today or overdue can be entered too, so none is ever
+# stuck if the posting job has not run yet [engineering]. That posting is the
+# one the job would write: dated date_next instead of the day of entry, and
+# the schedule moves to its first date after today (see ScheduledPosting for
+# the missed-dates rule). Only Enter Now records an Undo step.
 class ScheduledEntry
   class Unsupported < StandardError; end
 
@@ -43,12 +50,10 @@ class ScheduledEntry
       # lock! reloads the row, so every eligibility check below judges the
       # locked database state, not a copy the caller loaded earlier.
       scheduled.lock!
-      check_supported!(scheduled, on)
+      check_supported!(scheduled)
       check_expected!(scheduled, expected)
       before_sched = sched_image(scheduled)
-      writer = TransactionWriter.new(@plan)
-      transaction = writer.persist_new!(writer.build(attributes(scheduled, on)))
-      retire_or_advance!(scheduled)
+      transaction = scheduled.date_next > on ? post!(scheduled, on, scheduled.next_date_after_entry) : post_due!(scheduled, on: on)
       record!(transaction, scheduled, before_sched)
       transaction
     end
@@ -57,6 +62,15 @@ class ScheduledEntry
     # inside the block; reload so the caller never holds the advanced date.
     scheduled.reload if scheduled.persisted?
     raise
+  end
+
+  # Posts the row for a schedule with date_next <= `on`, dated date_next and
+  # unapproved [reference: scheduled/validation/past_date_no_amount.json], and
+  # moves the schedule to its first date after `on`. The caller holds the row
+  # lock and the database transaction, and has checked that it is still due.
+  def post_due!(scheduled, on: Date.current)
+    following = ScheduledTransaction.step_after(scheduled.frequency, scheduled.date_first, on)
+    post!(scheduled, scheduled.date_next, following, "approved" => false)
   end
 
   # Saving an edit that moves a schedule to a past date enters that one
@@ -77,22 +91,23 @@ class ScheduledEntry
   end
 
   private
-    def check_supported!(scheduled, on)
+    # A repeating schedule moves to `following`. A "never" schedule has no
+    # next date: its one occurrence is now posted, so it leaves the list
+    # [reference T, 2026-11-23: a future Never record disappeared from
+    # Scheduled Transactions when entered; Undo restored it]. Soft-deleting
+    # keeps the row for Undo, which restores every guarded field.
+    def post!(scheduled, date, following, extra = {})
+      writer = TransactionWriter.new(@plan)
+      transaction = writer.persist_new!(writer.build(attributes(scheduled, date).merge(extra)))
+      following ? scheduled.update!(date_next: following) : scheduled.update!(deleted: true)
+      transaction
+    end
+
+    def check_supported!(scheduled)
       raise Unsupported, "That scheduled transaction is not in this plan." unless scheduled.budget_id == @plan.id
       raise Unsupported, ALREADY_GONE if scheduled.deleted
       raise Unsupported, "Split scheduled transactions cannot be entered yet." if scheduled.scheduled_sub_transactions.not_deleted.exists?
       raise Unsupported, "The transfer account of that schedule was deleted, so it cannot be entered." if scheduled.transfer_account&.deleted
-      raise Unsupported, "Only schedules dated after today can be entered yet." unless scheduled.date_next > on
-    end
-
-    # A repeating schedule moves to its next date. A "never" schedule has
-    # none: its one occurrence is now posted, so it leaves the list
-    # [reference T, 2026-11-23: a future Never record disappeared from
-    # Scheduled Transactions when entered; Undo restored it]. Soft-deleting
-    # keeps the row for Undo, which restores every guarded field.
-    def retire_or_advance!(scheduled)
-      following = scheduled.next_date_after_entry
-      following ? scheduled.update!(date_next: following) : scheduled.update!(deleted: true)
     end
 
     def check_expected!(scheduled, expected)

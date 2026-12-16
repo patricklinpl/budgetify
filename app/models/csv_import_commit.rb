@@ -13,7 +13,9 @@
 #   IMPORT-QFX-01); the draft's bank_file setting says which. [reference] YNAB's File-Based Import help
 #   says imports clean up payees and auto-categorize by the payee's usual category;
 #   the owner asked for that (CsvImport#enrich). A new row gets the cleaned payee and,
-#   when the payee has a usual category, that category; otherwise none.
+#   when the payee has a usual category, that category. Otherwise an inflow on an
+#   account that offers "Inflow: Ready to Assign" gets that category, and any other
+#   row gets none.
 # - A match keeps the bank row as a hidden counterpart: a deleted transaction
 #   that carries the import id and the link, so balances are unchanged and a
 #   second import of the file skips the row. The manual transaction links to it

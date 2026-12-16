@@ -349,21 +349,31 @@ class CsvImport
   LOOKUP_BATCH = 500
 
   def enrich(rows)
-    rows = rows.select { |row| row.payee.present? }
-    return if rows.empty?
     budget = @account.budget
-    first_by_key = rows.group_by { |row| row.payee.downcase }.transform_values(&:first)
-    originals = first_by_key.keys
-    remembered = remembered_payees(budget, originals)
-    names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
-    payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
-    categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact)
+    # #397 [reference: fixtures/undocumented/register/file_import/csv_import.json, qfx_import.json]
+    # A new imported inflow on an on-budget cash account defaults to "Inflow:
+    # Ready to Assign" when the payee has no usual category. Outflows do not
+    # change. [engineering] An existing payee's usual category wins, and for
+    # such an inflow "Inflow: Ready to Assign" competes to be that category.
+    inflow_category = @account.inflow_category_option
+    named = rows.select { |row| row.payee.present? }
+    if named.any?
+      first_by_key = named.group_by { |row| row.payee.downcase }.transform_values(&:first)
+      originals = first_by_key.keys
+      remembered = remembered_payees(budget, originals)
+      names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
+      payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
+      categories, inflow_categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact, inflow_category)
+      named.each do |row|
+        row.payee_original = row.payee
+        name = names.fetch(row.payee.downcase)
+        payee = payees[name.downcase]
+        row.payee = payee ? payee.name : name
+        row.category = payee && (row.amount.to_i.positive? ? inflow_categories : categories)[payee.id]
+      end
+    end
     rows.each do |row|
-      row.payee_original = row.payee
-      name = names.fetch(row.payee.downcase)
-      payee = payees[name.downcase]
-      row.payee = payee ? payee.name : name
-      row.category = payee && categories[payee.id]
+      row.category ||= inflow_category if inflow_category && row.amount.to_i.positive?
     end
   end
 
@@ -403,21 +413,26 @@ class CsvImport
   # [engineering] A payee's usual category is the one used most often on its other live
   # transactions, the latest use winning a tie. A category that is deleted, hidden,
   # in a deleted or hidden group, or a Credit Card Payment category is passed over for
-  # the next candidate. Nothing when none qualifies.
-  def usual_categories(budget, payees)
+  # the next candidate. Nothing when none qualifies. Returns two maps by payee id: the
+  # usual category, and the usual category for an inflow, where inflow_category (when
+  # given, #397) is a candidate too under the same ranking.
+  def usual_categories(budget, payees, inflow_category)
     result = {}
+    inflow_result = {}
     usable = budget.categories.not_deleted.where(hidden: false, payment_account_id: nil)
       .joins(:category_group).where(category_groups: { deleted: false, hidden: false }).index_by(&:id)
     payees.map(&:id).each_slice(LOOKUP_BATCH) do |slice|
       budget.transactions.where(deleted: false, payee_id: slice).where.not(category_id: nil)
         .group(:payee_id, :category_id).pluck(:payee_id, :category_id, Arel.sql("COUNT(*)"), Arel.sql("MAX(date)"))
         .group_by(&:first).each do |payee_id, rows|
-          best = rows.sort_by { |_, category_id, count, latest| [ -count, -latest.to_s.delete("-").to_i, category_id ] }
-            .find { |_, category_id, _, _| usable.key?(category_id) }
-          result[payee_id] = usable[best[1]] if best
+          ranked = rows.sort_by { |_, category_id, count, latest| [ -count, -latest.to_s.delete("-").to_i, category_id ] }.map { |row| row[1] }
+          best = ranked.find { |id| usable.key?(id) }
+          result[payee_id] = usable[best] if best
+          best = ranked.find { |id| usable.key?(id) || id == inflow_category&.id }
+          inflow_result[payee_id] = usable[best] || inflow_category if best
         end
     end
-    result
+    [ result, inflow_result ]
   end
 
   # [reference] Issue #62 IMPORT-OFX-01: reimporting an identical FITID reports Import

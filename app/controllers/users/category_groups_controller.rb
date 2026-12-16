@@ -11,7 +11,7 @@ module Users
       name = params.dig(:category_group, :name).to_s.strip
       error = if name.empty?
         "The group name is required."
-      elsif @budget.category_groups.not_deleted.where(name: name).exists?
+      elsif NameCheck.taken?(@budget.category_groups, name)
         "This group name already exists"
       end
 

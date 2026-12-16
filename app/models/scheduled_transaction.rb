@@ -90,9 +90,9 @@ class ScheduledTransaction < ApplicationRecord
   # same eligibility ScheduledEntry enforces, minus the plan/deleted checks
   # the listing already guarantees. [engineering] presentation of the entry
   # point; the engine remains the authority.
-  def enterable_now?(on: Date.current)
+  def enterable_now?
     !transfer_account&.deleted &&
-      scheduled_sub_transactions.not_deleted.none? && date_next.present? && date_next > on
+      scheduled_sub_transactions.not_deleted.none? && date_next.present?
   end
 
   private

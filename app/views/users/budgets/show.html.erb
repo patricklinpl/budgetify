@@ -240,10 +240,10 @@
     <%= form_with url: users_budget_category_groups_path(@budget.public_id), scope: :category_group, method: :post do %>
       <div class="dialog__header"><h2 class="dialog__title" id="dlg-add-category-group-t">Add Category Group</h2></div>
       <div class="dialog__body">
-        <% if flash[:category_group_error] %><p class="field__error" role="alert"><%= flash[:category_group_error] %></p><% end %>
+        <% if flash[:category_group_error] %><p class="field__error" id="category_group_name-err" role="alert"><%= flash[:category_group_error] %></p><% end %>
         <div class="field">
           <label class="field__label" for="category_group_name">Group Name</label>
-          <input class="field__input" id="category_group_name" name="category_group[name]" value="<%= flash[:category_group_name] %>" maxlength="50"<%= ' aria-invalid="true" autofocus' if flash[:category_group_error] %>>
+          <input class="field__input" id="category_group_name" name="category_group[name]" value="<%= flash[:category_group_name] %>" maxlength="50"<%= raw(' aria-invalid="true" aria-describedby="category_group_name-err" autofocus') if flash[:category_group_error] %>>
         </div>
       </div>
       <div class="dialog__footer">
@@ -262,10 +262,10 @@
       <%= form_with url: users_budget_category_group_categories_path(@budget.public_id, group.public_id), scope: :category, method: :post do %>
         <div class="dialog__header"><h2 class="dialog__title" id="dlg-add-category-<%= group.public_id %>-t">Add Category</h2></div>
         <div class="dialog__body">
-          <% if flash[:category_error] && params[:add_category] == group.public_id %><p class="field__error" role="alert"><%= flash[:category_error] %></p><% end %>
+          <% if flash[:category_error] && params[:add_category] == group.public_id %><p class="field__error" id="category_name_<%= group.public_id %>-err" role="alert"><%= flash[:category_error] %></p><% end %>
           <div class="field">
             <label class="field__label" for="category_name_<%= group.public_id %>">Category Name</label>
-            <input class="field__input" id="category_name_<%= group.public_id %>" name="category[name]" value="<%= flash[:category_name] if params[:add_category] == group.public_id %>"<%= ' aria-invalid="true" autofocus' if flash[:category_error] && params[:add_category] == group.public_id %>>
+            <input class="field__input" id="category_name_<%= group.public_id %>" name="category[name]" value="<%= flash[:category_name] if params[:add_category] == group.public_id %>"<% if flash[:category_error] && params[:add_category] == group.public_id %> aria-invalid="true" aria-describedby="category_name_<%= group.public_id %>-err" autofocus<% end %>>
           </div>
         </div>
         <div class="dialog__footer">
