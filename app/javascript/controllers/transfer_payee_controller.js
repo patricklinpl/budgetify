@@ -30,10 +30,10 @@ export default class extends Controller {
     if (this.hasKeptValue && strip(text) === this.keptValue) return
     const typed = read(text)
     if (!typed?.name) return
-    return Object.keys(this.labelsValue).find((label) => {
-      const offered = read(label)
-      return offered?.name === typed.name && (typed.prefix === "to/from" || offered.prefix === typed.prefix)
-    })
+    const named = Object.keys(this.labelsValue).filter((label) => read(label)?.name === typed.name)
+    // A card and a loan can share a name: the label with the typed prefix wins.
+    return named.find((label) => read(label).prefix === typed.prefix) ??
+      (typed.prefix === "to/from" ? named[0] : undefined)
   }
 
   sync() {

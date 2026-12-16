@@ -9,10 +9,12 @@ module PayeesHelper
     prefix, name = PayeeText.split_payee(text.to_s.strip)
     return if name.blank?
 
-    labels.find do |label, _|
-      label_prefix, label_name = PayeeText.split_payee(label)
-      label_name&.downcase == name.downcase && (prefix == PayeeText::TRANSFER_PREFIX || label_prefix == prefix)
-    end&.last
+    named = labels.select { |label, _| PayeeText.split_payee(label)&.last&.downcase == name.downcase }
+    # A card and a loan can share a name: the label with the typed prefix wins,
+    # and only then does "To/From" name a loan offered as "Payment:".
+    match = named.find { |label, _| PayeeText.prefix(label) == prefix }
+    match ||= named.first if prefix == PayeeText::TRANSFER_PREFIX
+    match&.last
   end
 
   # Payee names offered in a payee field's suggestion list (#65 PAYEE-02):

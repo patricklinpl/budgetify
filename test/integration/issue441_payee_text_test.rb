@@ -286,6 +286,28 @@ class Issue441PayeeTextTest < ActionDispatch::IntegrationTest
     assert labels.key?("To/From #{other.name}")
   end
 
+  [ [ "creditCard", "Credit Card Payments: Car" ], [ "autoLoan", nil ] ].each do |type, text|
+    test "a stored transfer to the #{type} shows its own Category text when a card and a loan are both Car" do
+      accounts = { "creditCard" => open_account("Card", "creditCard", 0), "autoLoan" => open_account("Loan", "autoLoan", -5_000_000) }
+      accounts.each_value { |account| account.update_column(:name, "Car") }
+      target = accounts[type].reload
+      paired = target.loan? && target.paired_category
+      text ||= paired ? "#{paired.category_group.name}: #{paired.name}" : "Category not needed"
+      writer = TransactionWriter.new(@plan)
+      posted = writer.persist_new!(writer.build("date" => Date.current.iso8601, "amount" => -50_000,
+        "account_id" => @checking.public_id, "payee_id" => target.transfer_payee.public_id))
+      scheduled = @plan.scheduled_transactions.create!(account: @checking, amount: -50_000, frequency: "monthly",
+        date_first: Date.new(2027, 1, 15), date_next: Date.new(2027, 1, 15), transfer_account: target, payee: target.transfer_payee)
+
+      [ edit_users_budget_account_transaction_path(@plan.public_id, @checking.public_id, posted.public_id),
+        edit_users_budget_account_scheduled_transaction_path(@plan.public_id, @checking.public_id, scheduled.public_id) ].each do |path|
+        get path
+        assert_response :success
+        assert_select "select[disabled] option[selected][data-transfer-payee-target=replacement]", { text: text }, path
+      end
+    end
+  end
+
   def store_line(kind, payee)
     attributes = { amount: -30_000, payee: payee, category: @category }
     if kind == :transaction

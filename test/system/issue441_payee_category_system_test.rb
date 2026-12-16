@@ -102,7 +102,38 @@ class Issue441PayeeCategorySystemTest < ApplicationSystemTestCase
     assert_category_off "split_rows_0_category_id"
   end
 
+  test "a card and a loan that share a name each show their own Category text" do
+    card = open_account("Card", "creditCard", 0)
+    [ card, @loan ].each { |account| account.update_column(:name, "Car") }
+    paired = @loan.reload.paired_category
+    loan_text = paired ? "#{paired.category_group.name}: #{paired.name}" : "Category not needed"
+    card_text = "Credit Card Payments: Car"
+    assert_not_equal card_text, loan_text
+
+    writer = TransactionWriter.new(@plan)
+    to_card, to_loan = [ card.reload, @loan ].map do |target|
+      writer.persist_new!(writer.build("date" => Date.current.iso8601, "amount" => -50_000,
+        "account_id" => @checking.public_id, "payee_id" => target.transfer_payee.public_id))
+    end
+
+    visit edit_users_budget_account_transaction_path(@plan.public_id, @checking.public_id, to_loan.public_id)
+    assert_stays_off "transaction_payee", "transaction_category_id"
+    assert_category_text loan_text
+
+    visit edit_users_budget_account_transaction_path(@plan.public_id, @checking.public_id, to_card.public_id)
+    assert_stays_off "transaction_payee", "transaction_category_id"
+    assert_category_text card_text
+    type_payee "transaction_payee", "Payment: Car"
+    assert_category_text loan_text
+    type_payee "transaction_payee", "To/From Car"
+    assert_category_text card_text
+  end
+
   private
+    def assert_category_text(text)
+      settle_read { assert_selector "#transaction_category_id option[data-transfer-payee-target=replacement]", exact_text: text, visible: :all }
+    end
+
     def ordinary_row
       writer = TransactionWriter.new(@plan)
       writer.persist_new!(writer.build("date" => Date.current.iso8601, "amount" => -30_000, "account_id" => @checking.public_id))
