@@ -80,6 +80,14 @@ class SyncStampTest < ActionDispatch::IntegrationTest
     assert_includes months, Date.current.beginning_of_month.iso8601
   end
 
+  test "a month summary stamp through a stale plan puts the months in the delta" do
+    @stale.stamp_month_summaries!
+
+    internal = @plan.categories.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
+    assert_stamp internal.knowledge
+    assert_not_empty delta("months").fetch("months")
+  end
+
   test "several stamps through one stale plan keep rising" do
     stamps = Array.new(3) do |i|
       payee = Payee.create!(budget: @stale, name: "Own #{i}")
