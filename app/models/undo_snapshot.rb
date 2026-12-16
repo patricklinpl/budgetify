@@ -16,7 +16,7 @@ module UndoSnapshot
   RESET_FIELDS = %w[assigned activity available hidden internal payment_account_id deleted].freeze
   # Target configuration (#58 TARGET-03): the goal fields a target change
   # writes. Undo and Redo write exactly these back, nothing else.
-  TARGET_FIELDS = %w[goal_type goal_target goal_target_date goal_cadence goal_cadence_frequency goal_day goal_creation_month goal_needs_whole_amount].freeze
+  TARGET_FIELDS = %w[goal_type goal_target goal_target_date goal_cadence goal_cadence_frequency goal_day goal_creation_month goal_created_on goal_needs_whole_amount].freeze
   SUB_FIELDS = %w[public_id transaction_id amount memo payee_id category_id transfer_account_id transfer_transaction_id deleted].freeze
 
   Ids = Struct.new(:tx, :sub) do

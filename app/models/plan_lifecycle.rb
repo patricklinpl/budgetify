@@ -152,7 +152,7 @@ class PlanLifecycle
   end
 
   GOAL_FIELDS = %w[goal_type goal_target goal_target_date goal_cadence goal_cadence_frequency
-    goal_day goal_creation_month goal_needs_whole_amount].freeze
+    goal_day goal_creation_month goal_created_on goal_needs_whole_amount].freeze
 
   def self.copy_categories(original, fresh)
     map = {}

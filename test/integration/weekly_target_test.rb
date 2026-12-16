@@ -30,15 +30,18 @@ class WeeklyTargetTest < ActionDispatch::IntegrationTest
     @cat.reload.month_category_for(@month).budgeted.to_i
   end
 
+  # Created in an earlier month, so all four Saturdays count (#401).
   test "reference vector: weekly 200 on Saturday needs 800 in December 2026" do
+    travel_to Date.new(2026, 11, 16)
     save(amount: "200", cadence: "weekly", weekday: "6")
+    travel_to Date.new(2026, 12, 13)
     assert_redirected_to @path.call(:target)
     assert_equal({ "goal_type" => "NEED", "goal_target" => 200_000, "goal_cadence" => 2, "goal_cadence_frequency" => 1, "goal_day" => 6, "goal_target_date" => nil }, goal)
     assert_equal [ 5, 12, 19, 26 ], MonthlyTarget.weekday_dates(@month, 6).map(&:day)
     assert_equal 800_000, MonthlyTarget.weekly_month_need(@cat.reload, @month)
 
     get @path.call(:target)
-    assert_select "p", text: "Target: $200.00 every Saturday. December 2026 has 4 Saturdays (5, 12, 19, and 26): $800.00 needed this month, assigned $0.00."
+    assert_select "p", text: "Target: $200.00 every Saturday. December 2026 has 4 Saturdays (5, 12, 19, and 26): $800.00 needed this month, assigned $0.00. $800.00 more needed this month."
     assert_select "p.shell-eyebrow", text: "Weekly target"
     assert_select "input[name='target[cadence]'][value=weekly][checked]"
     assert_select "select#target_weekday option[selected][value='6']", text: "Saturday"
@@ -48,7 +51,9 @@ class WeeklyTargetTest < ActionDispatch::IntegrationTest
   end
 
   test "a five-weekday month needs five weeks" do
+    travel_to Date.new(2026, 11, 16)
     save(amount: "10", cadence: "weekly", weekday: "2") # Tuesdays: 1, 8, 15, 22, 29
+    travel_to Date.new(2026, 12, 13)
     assert_equal 50_000, MonthlyTarget.weekly_month_need(@cat.reload, @month)
     get @path.call(:target)
     assert_select "p", text: /5 Tuesdays \(1, 8, 15, 22, and 29\): \$50\.00 needed this month/

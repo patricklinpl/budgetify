@@ -26,6 +26,10 @@
   <% debt_setup = debt_target_setup(@category) if @category.loan_paired? %>
   <% if MonthlyTarget.any?(@category) && !editable %>
     <p>This category has a target that this editor does not support yet (not a plain monthly amount). It is shown only, and can be removed below. Replacing it is not built.</p>
+    <% if @auto_need %>
+      <%# #401: the same need as the grid row, Underfunded and Auto-Assign. %>
+      <p><%= @month.strftime("%B %Y") %>: <% if @auto_need.positive? %><%= money_with_exact(fmt, @auto_need) %> more needed this month.<% else %>nothing more needed this month.<% end %></p>
+    <% end %>
   <% elsif weekly %>
     <%# [reference] TARGET-03: weekly 200 on Saturday needs 800 in December
         2026, the four Saturdays 5, 12, 19 and 26. [engineering] the
@@ -33,7 +37,10 @@
         figure is the amount. No "Assign remaining" for a weekly target:
         what assigning it should do is not observed. %>
     <% day_name = Date::DAYNAMES[@category.goal_day] %>
-    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every <%= day_name %>. <%= @month.strftime("%B %Y") %> has <%= pluralize(@weekly_dates.size, day_name) %> (<%= @weekly_dates.map(&:day).to_sentence %>): <%= money_with_exact(fmt, @weekly_need) %> needed this month, assigned <%= money_with_exact(fmt, @assigned) %>.</p>
+    <%# #401: a target created during the month counts from goal_created_on. %>
+    <% since = @category.goal_created_on %>
+    <% since = nil unless since && since > @month.beginning_of_month && since <= @month.end_of_month %>
+    <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every <%= day_name %>. <%= @month.strftime("%B %Y") %> has <%= pluralize(@weekly_dates.size, day_name) %><%= " from #{since.strftime('%B')} #{since.day}" if since %><%= " (#{@weekly_dates.map(&:day).to_sentence})" if @weekly_dates.any? %>: <%= money_with_exact(fmt, @weekly_need) %> needed this month, assigned <%= money_with_exact(fmt, @assigned) %>.<% if MonthlyTarget.snoozed?(@category, @month) %> Snoozed this month.<% elsif @auto_need.positive? %> <%= money_with_exact(fmt, @auto_need) %> more needed this month.<% else %> Nothing more needed this month.<% end %></p>
   <% elsif editable %>
     <%# #66 LOAN-08 funded-state slice: the debt panel follows YNAB's inspector
         wording [reference, captured 2026-12-01]: partially funded reads

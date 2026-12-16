@@ -13,7 +13,7 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
     @month = Date.current.beginning_of_month
   end
 
-  test "credit-only and mixed overspending use the existing cash-first split without writes" do
+  test "credit-only and mixed overspending use the credit-first split without writes" do
     spend @card, @groceries, 25_000
     assert_read_only_chip "1", "credit", "Credit overspending only"
     spend @checking, @dining, 5_000
@@ -30,10 +30,13 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
     assert_read_only_chip "1", "cash", "Includes cash overspending"
   end
 
-  test "unclassified rows keep a neutral chip unless another row has real cash overspending" do
+  # [engineering] Only net card spending can make a shortfall credit, so
+  # money moved out of an empty category is cash overspending.
+  test "a shortfall with no card spending behind it counts as cash" do
     spend @card, @groceries, 25_000
+    assert_read_only_chip "1", "credit", "Credit overspending only"
     @dining.month_categories.create!(month: @month, budgeted: -5_000)
-    assert_read_only_chip "2", nil, nil
+    assert_read_only_chip "2", "cash", "Includes cash overspending"
     spend @checking, new_category("Cash test"), 5_000
     assert_read_only_chip "3", "cash", "Includes cash overspending"
   end

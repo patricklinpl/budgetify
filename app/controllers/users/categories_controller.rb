@@ -248,8 +248,11 @@ module Users
         @remaining = MonthlyTarget.remaining(@category, @month)
         @snoozed = MonthlyTarget.snoozed?(@category, @month)
         if MonthlyTarget.weekly_on_day?(@category)
-          @weekly_dates = MonthlyTarget.weekday_dates(@month, @category.goal_day)
+          @weekly_dates = MonthlyTarget.weekly_due_dates(@category, @month)
           @weekly_need = MonthlyTarget.weekly_month_need(@category, @month)
+        end
+        if MonthlyTarget.weekly?(@category) || MonthlyTarget.dated?(@category)
+          @auto_need = MonthlyTarget.auto_need(@category, @month)
         end
       end
 

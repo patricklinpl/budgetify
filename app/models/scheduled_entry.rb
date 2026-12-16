@@ -3,7 +3,8 @@
 # "Scheduled Transactions: A Guide" - entered scheduled transactions are
 # uncleared, except cash accounts, which are auto-cleared]. Scope is what the audit
 # observed (SCHED-01, SCHED-BOUNDARY-01/02, [reference T]): a repeating
-# schedule (twiceAMonth vectors; the other frequencies step the anchored cadence). Entering creates ONE uncleared transaction dated the day of entry,
+# schedule (all frequencies, including twiceAMonth, step the cadence anchored
+# on date_first). Entering creates ONE uncleared transaction dated the day of entry,
 # with the schedule's signed amount, payee, category and memo, and advances
 # the retained schedule to its next date. Both changes, and the Undo step that
 # reverses them together, commit or roll back as one.

@@ -7,6 +7,38 @@
 class MonthlyTarget
   class Refused < StandardError; end
 
+  # The fields whose change is an edit of the target (#401).
+  CONFIG_FIELDS = %w[goal_type goal_target goal_target_date goal_cadence goal_cadence_frequency goal_day goal_needs_whole_amount].freeze
+
+  # Sets goal_created_on for the unsaved target changes on the category; call
+  # it before saving. The target page and the v1 API share this rule. #401
+  # [reference] a weekly target created on Dec 14 was stored with
+  # goal_created_on 2026-12-14, other target types with the first of the month,
+  # and changing the amount reset it to the first of the month.
+  # [engineering] Switching another kind of target to weekly is an edit, and a
+  # save that changes nothing keeps the date.
+  def self.stamp_created_on(category)
+    had_target = category.persisted? && (category.goal_type_in_database.present? || !category.goal_target_in_database.nil?)
+    if !any?(category)
+      category.goal_created_on = nil
+    elsif !had_target
+      category.goal_created_on = weekly?(category) ? Date.current : Date.current.beginning_of_month
+    elsif (category.changes.keys & CONFIG_FIELDS).any?
+      category.goal_created_on = Date.current.beginning_of_month
+    end
+  end
+
+  def self.save_target!(category, attrs)
+    category.assign_attributes(attrs)
+    stamp_created_on(category)
+    category.save!
+  end
+
+  # Rounds a non-negative amount up to a whole cent (10 milliunits).
+  def self.ceil_to_cent(milliunits)
+    (milliunits + 9) / 10 * 10
+  end
+
   # Existing goal fields written through the API: a recurring NEED target with
   # cadence 1 (monthly) and no date.
   def self.monthly?(category)
@@ -133,16 +165,23 @@ class MonthlyTarget
     monthly?(category) || weekly?(category) || dated?(category) || debt?(category)
   end
 
-  # What Underfunded adds for this category's target this month.
-  # [reference] Monthly: target minus Assigned. Weekly (observed, nothing
-  # assigned): one week's amount, e.g. 10 a week needs 10 and 120 needs 120.
+  # What Underfunded adds for this category's target this month. The target
+  # page and the grid row show the same figure.
+  # [reference] Monthly: target minus Assigned. Weekly: the month's due
+  # weekdays on or after goal_created_on (weekly_month_need), less Assigned:
+  # 200 a week by Saturday, created Dec 14, 2026, needs 400 in December, 1,000
+  # in January and 800 in February. [inferred] The earlier observation "10 a
+  # week needs 10 and 120 needs 120" fits a target created when one due weekday
+  # was left in the month. [engineering] A weekly target without a day
+  # (possible through the API) needs one week's amount less Assigned.
   # Dated (observed): what is still short of the target by its date, split over
   # the months from this one through the target month, less Assigned this
   # month. 200 by Dec 1 viewed in November with nothing assigned needed 100;
   # with 90 assigned it needed 10; viewed in December with those 90 carried
   # over it needed 110.
-  # [engineering] With something already assigned this month, a weekly need is
-  # the week's amount minus Assigned, never below 0 (not observed).
+  # [reference for a yearly target, inferred for dated] A split is rounded up
+  # to a whole cent: 200 over three months is 66.67. [engineering] Weekly and
+  # dated needs never carry a fraction of a cent.
   def self.auto_need(category, month)
     # [reference] snoozed: "the category won't show as underfunded".
     return 0 if snoozed?(category, month)
@@ -153,7 +192,10 @@ class MonthlyTarget
     # To Go: carried 100 => 100 underfunded; -300 assigned => 500 underfunded.
     return to_go(category, month) if refill?(category)
     return remaining(category, month) if monthly?(category) || debt?(category)
-    return [ category.goal_target.to_i - assigned(category, month), 0 ].max if weekly?(category)
+    if weekly?(category)
+      due = weekly_on_day?(category) ? weekly_month_need(category, month) : category.goal_target.to_i
+      return ceil_to_cent([ due - assigned(category, month), 0 ].max)
+    end
     return 0 unless dated?(category)
 
     date = category.goal_target_date
@@ -161,7 +203,8 @@ class MonthlyTarget
     return 0 if months < 1
 
     short = [ category.goal_target.to_i - carried(category, month), 0 ].max
-    [ (short / months.to_f).ceil - assigned(category, month), 0 ].max
+    installment = ceil_to_cent((short + months - 1) / months)
+    ceil_to_cent([ installment - assigned(category, month), 0 ].max)
   end
 
   # Available carried into the month: earlier months' budgeted plus activity,
@@ -194,11 +237,19 @@ class MonthlyTarget
     (month.beginning_of_month..month.end_of_month).select { |date| date.wday == weekday }
   end
 
-  # [reference] TARGET-03: weekly 200 on Saturday needs 800 in December 2026
-  # (four Saturdays). This is the editor's amount for the month; Auto-Assign's
-  # Underfunded keeps its observed one-week need (auto_need).
+  # The due weekdays in the month on or after goal_created_on; all of them for
+  # a target saved before that date was stored.
+  def self.weekly_due_dates(category, month)
+    dates = weekday_dates(month, category.goal_day)
+    since = category.goal_created_on
+    since ? dates.select { |date| date >= since } : dates
+  end
+
+  # [reference] TARGET-03 and #401: weekly 200 on Saturday needs 800 in
+  # December 2026 (four Saturdays) when created in an earlier month, and 400
+  # when created on Dec 14 (the 19th and 26th). auto_need takes Assigned off.
   def self.weekly_month_need(category, month)
-    category.goal_target.to_i * weekday_dates(month, category.goal_day).size
+    category.goal_target.to_i * weekly_due_dates(category, month).size
   end
 
   def self.set!(category, amount, month:, refill: false)
@@ -216,7 +267,7 @@ class MonthlyTarget
     elsif category.goal_needs_whole_amount == false
       attrs[:goal_needs_whole_amount] = true
     end
-    category.update!(attrs)
+    save_target!(category, attrs)
   end
 
   def self.set_weekly!(category, amount, weekday:, month:)
@@ -224,7 +275,7 @@ class MonthlyTarget
     raise Refused, "Choose a day of the week." unless weekday.is_a?(Integer) && weekday.between?(0, 6)
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
-    category.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: amount,
+    save_target!(category, goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: amount,
       goal_target_date: nil, goal_day: weekday, goal_creation_month: category.goal_creation_month || month)
   end
 
@@ -254,14 +305,14 @@ class MonthlyTarget
       raise Refused, "Choose a payoff month from this month on."
     end
 
-    category.update!(goal_type: "DEBT", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
+    save_target!(category, goal_type: "DEBT", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
       goal_target_date: payoff_month&.beginning_of_month, goal_day: due_day,
       goal_creation_month: category.goal_creation_month || month)
   end
 
   def self.clear!(category)
     category.update!(goal_type: nil, goal_target: nil, goal_target_date: nil, goal_cadence: nil, goal_cadence_frequency: nil,
-      goal_day: nil, goal_creation_month: nil, goal_needs_whole_amount: nil)
+      goal_day: nil, goal_creation_month: nil, goal_created_on: nil, goal_needs_whole_amount: nil)
   end
 
   # Assigns the remaining amount, bound to the amount the page showed so a

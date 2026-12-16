@@ -82,17 +82,18 @@ class CreditCardPaymentsApiTest < ActionDispatch::IntegrationTest
     assert_equal 0, payment_category_for(card).fetch("balance"), "underfunding does not carry as payment-category debt"
   end
 
-  test "blended month: cash overspend is attributed before credit, so credit stays funded first" do
+  # [reference: month_rollover/preview/mixed_overspending.json]
+  test "blended month: cash is funded before credit, so the shortfall is credit first" do
     card = create_credit_card("Visa")
     assign_budgeted(@groceries, 20_000, month: last_month)
     post_transaction(account: @checking, amount: -25_000, category: @groceries, date: last_month)
     post_transaction(account: card, amount: -30_000, category: @groceries, date: last_month)
 
-    # shortfall 35_000; cash outflows 25_000 absorb it first, so 10_000 is
-    # credit overspending and 20_000 of the credit spending was funded.
-    assert_equal 20_000, payment_category_for(card, month: last_month).fetch("balance")
-    # RTA: no income, 20_000 assigned, 25_000 cash overspend deducted.
-    assert_equal(-45_000, month_summary.fetch("to_be_budgeted"))
+    # shortfall 35_000; net card spending 30_000 takes it first, so 5_000 is
+    # cash overspending and none of the credit spending was funded.
+    assert_equal 0, payment_category_for(card, month: last_month).fetch("balance")
+    # RTA: no income, 20_000 assigned, 5_000 cash overspend deducted.
+    assert_equal(-25_000, month_summary.fetch("to_be_budgeted"))
   end
 
   test "a payment transfer into the card spends the payment category" do

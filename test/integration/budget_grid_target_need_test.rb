@@ -45,11 +45,15 @@ class BudgetGridTargetNeedTest < ActionDispatch::IntegrationTest
     assert_equal "$60.00 assigned of $50.00 monthly target", row("Met fund").at_css(".budget-grid__need-text").text.strip
   end
 
-  test "categories without the built monthly target show neither" do
+  test "a category without a target shows no need" do
     get users_budget_path(@budget.public_id)
-    %w[Plain\ fund Weekly\ fund].each do |name|
-      assert_nil row(name).at_css(".budget-grid__need"), name
-    end
+    assert_nil row("Plain fund").at_css(".budget-grid__need")
+  end
+
+  # #401: a weekly or dated row states the Underfunded need; this API target has no day.
+  test "a weekly target without a day shows one week's amount as needed" do
+    get users_budget_path(@budget.public_id)
+    assert_equal "$50.00 more needed this month", row("Weekly fund").at_css(".budget-grid__need-text").text.strip
   end
 
   # goal_needs_whole_amount is true (Set Aside), false (Refill) or nil in the API.
@@ -114,7 +118,7 @@ class BudgetGridTargetNeedTest < ActionDispatch::IntegrationTest
     get users_budget_path(@budget.public_id)
     assert_includes pill_class("Negative fund"), "status-pill--negative"
     assert_includes pill_class("Plain fund"), "status-pill--zero"
-    assert_includes pill_class("Weekly fund"), "status-pill--zero"
+    assert_includes pill_class("Weekly fund"), "status-pill--underfunded", "a weekly need reads underfunded (#401)"
     assert_nil row("Plain fund").at_css(".budget-grid__more")
   end
 end

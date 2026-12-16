@@ -32,6 +32,7 @@ module Api
 
         category = group.categories.new(attributes.except("category_group_id").merge(budget: plan))
         apply_goal_defaults(category)
+        MonthlyTarget.stamp_created_on(category)
         return render_bad_request(category.errors.full_messages.to_sentence) unless category.save
 
         render json: { data: { category: CategorySerializer.as_json(category), server_knowledge: plan.reload.server_knowledge } }, status: :created
@@ -69,7 +70,9 @@ module Api
         end
 
         apply_goal_defaults(category, attributes)
-        return render_bad_request(category.errors.full_messages.to_sentence) unless category.update(attributes)
+        category.assign_attributes(attributes)
+        MonthlyTarget.stamp_created_on(category)
+        return render_bad_request(category.errors.full_messages.to_sentence) unless category.save
 
         render_data({ category: CategorySerializer.as_json(category) }, server_knowledge: plan.reload.server_knowledge)
       end

@@ -6,15 +6,16 @@ class MonthCategory < ApplicationRecord
 
   # Splits a negative month-end balance into its cash part (deducted from
   # next month's Ready to Assign) and its credit part (becomes credit-card
-  # payment underfunding instead). Cash is assigned first, up to the
-  # month's cash-account outflows; only the remainder is credit
-  # overspending (spec: MonthSummary.to_be_budgeted; YNAB docs: cash vs
-  # credit overspending).
+  # payment underfunding instead). The category's money covers its cash
+  # spending first, so the shortfall is credit first, up to the month's net
+  # card spending in the category; only the remainder is cash overspending
+  # [reference: month_rollover/preview/mixed_overspending.json]. A shortfall
+  # with no card spending behind it (e.g. money moved out) is all cash
+  # [engineering]. Returns [cash, credit] (spec: MonthSummary.to_be_budgeted).
   def self.overspend_split(balance, activity, credit_activity)
     overspend = -balance
-    cash_outflows = [ -(activity.to_i - credit_activity.to_i), 0 ].max
-    cash = [ overspend, cash_outflows ].min
-    [ cash, overspend - cash ]
+    credit = [ overspend, [ -credit_activity.to_i, 0 ].max ].min
+    [ overspend - credit, credit ]
   end
 
   # Assigning a month amount changes the category as far as YNAB delta
