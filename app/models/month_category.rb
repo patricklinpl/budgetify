@@ -12,7 +12,7 @@ class MonthCategory < ApplicationRecord
   # [reference: month_rollover/preview/mixed_overspending.json]. A shortfall
   # with no card spending behind it (e.g. money moved out) is all cash
   # [engineering]. Returns [cash, credit] (spec: MonthSummary.to_be_budgeted).
-  def self.overspend_split(balance, activity, credit_activity)
+  def self.overspend_split(balance, credit_activity)
     overspend = -balance
     credit = [ overspend, [ -credit_activity.to_i, 0 ].max ].min
     [ overspend - credit, credit ]

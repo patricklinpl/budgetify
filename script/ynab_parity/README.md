@@ -27,8 +27,11 @@ differed; #395, #396 and #399 together bring that to 0.
 
 - It is exhaustive only inside these bounds: one cash account, two cards, one category,
   nine kinds of event, fixed amounts, November and December 2026.
-- Histories where a card balance goes above zero are left out (#328 ROLL-04), and no two
-  events share a date (#404).
+- Histories where a card balance goes above zero are left out (#328 ROLL-04).
+- No two events share a date. Budgetify funds same-date purchases in order of the
+  transaction's public id, which is random here, and the model funds them in the order
+  its rows are given (#404). The same-date split is checked against the fixtures in
+  `test/integration/same_date_card_order_test.rb`.
 - In the model, uncategorized card spending and a card inflow that takes the balance past
   zero are [inferred], because the recording has little or no evidence of them.
 - In the model, a month whose uncategorized cash rows net to an inflow adds nothing to
