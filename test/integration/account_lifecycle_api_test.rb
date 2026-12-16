@@ -44,14 +44,18 @@ class AccountLifecycleApiTest < ActionDispatch::IntegrationTest
     assert_equal 2, account.transactions.not_deleted.count
   end
 
-  test "on-budget accounts refuse adjustment and nonzero close without writing" do
+  # [engineering] the PATCH is Budgetify's own; it follows the web app, where
+  # YNAB allows both actions (#405).
+  test "on-budget accounts take a balance adjustment and a nonzero close, both in Ready to Assign" do
     id = create("checking", 100_000)
     patch_account(id, balance: 50_000)
-    assert_response :unprocessable_entity
+    assert_response :ok
+    assert_equal 50_000, month.fetch("to_be_budgeted")
     patch_account(id, closed: true)
-    assert_response :unprocessable_entity
+    assert_response :ok
+    assert_equal 0, month.fetch("to_be_budgeted")
     account = @plan.accounts.find_by!(public_id: id)
-    assert_equal [ 100_000, false, 1 ], [ account.balance, account.closed, account.transactions.not_deleted.count ]
+    assert_equal [ 0, true, 3 ], [ account.balance, account.closed, account.transactions.not_deleted.count ]
   end
 
   test "name and note update, malformed payloads return 400 and write nothing" do

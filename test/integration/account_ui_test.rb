@@ -175,21 +175,23 @@ class AccountUiTest < ActionDispatch::IntegrationTest
 
   test "close and reopen a tracking account: zeroing adjustment, reopen at zero" do
     account = Account.open!(budget: @plan, attributes: { "name" => "Asset", "type" => "otherAsset", "balance" => 450_000 })
-    post "#{@base}/accounts/#{account.public_id}/close"
+    post "#{@base}/accounts/#{account.public_id}/close", params: { shown_balance: 450_000 }
     assert_response :redirect
     assert_equal [ true, 0, 2 ], [ account.reload.closed, account.balance, account.transactions.count ]
     post "#{@base}/accounts/#{account.public_id}/reopen"
     assert_equal [ false, 0, 2 ], [ account.reload.closed, account.balance, account.transactions.count ]
   end
 
-  test "closing an on-budget account with a balance is refused and says why" do
-    account = Account.open!(budget: @plan, attributes: { "name" => "Cash", "type" => "checking", "balance" => 10_000 })
-    get "#{@base}/accounts/#{account.public_id}/edit"
-    assert_select "button[disabled]", "Close account"
-    post "#{@base}/accounts/#{account.public_id}/close"
-    assert_response :unprocessable_entity
-    assert_select ".plan-settings__errors", /on budget/
-    assert_equal [ false, 10_000 ], [ account.reload.closed, account.balance ]
+  # [reference] close_account/nonzero_balance.json (#405).
+  test "closing an on-budget account with a balance asks first, then zeroes and closes" do
+    account = PlanLifecycle.create_plan(@user, name: "With categories")
+      .then { |plan| Account.open!(budget: plan, attributes: { "name" => "Cash", "type" => "checking", "balance" => 10_000 }) }
+    path = "/users/budgets/#{account.budget.public_id}/accounts/#{account.public_id}"
+    get "#{path}/edit"
+    assert_select "button[data-dialog-id=dlg-close-account]:not([disabled])", "Close account"
+    post "#{path}/close", params: { shown_balance: 10_000 }
+    assert_response :redirect
+    assert_equal [ true, 0 ], [ account.reload.closed, account.balance ]
   end
 
   test "delete is offered only for opening-only accounts and removes it immediately" do
@@ -257,14 +259,8 @@ class AccountUiTest < ActionDispatch::IntegrationTest
     assert_equal 1, account.transactions.not_deleted.where(opening_balance: false).count
   end
 
-  test "on-budget and closed accounts refuse the adjustment with a reason and write nothing" do
-    checking = Account.open!(budget: @plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 100_000 })
-    get "#{@base}/accounts/#{checking.public_id}/edit"
-    assert_select "input#adjustment_balance", false
-    post "#{@base}/accounts/#{checking.public_id}/adjust", params: { adjustment: { balance: "5" } }
-    assert_response :unprocessable_entity
-    assert_match(/tracking accounts/, response.body)
-    assert_equal 100_000, checking.reload.balance
+  # On-budget accounts are no longer refused (#405); closed ones still are.
+  test "closed accounts refuse the adjustment with a reason and write nothing" do
     tracked = Account.open!(budget: @plan, attributes: { "name" => "T", "type" => "otherAsset", "balance" => 1_000 })
     tracked.close!
     post "#{@base}/accounts/#{tracked.public_id}/adjust", params: { adjustment: { balance: "5" } }

@@ -162,9 +162,13 @@ class Account < ApplicationRecord
 
   class Blocked < StandardError; end
 
-  # Tracking (off-budget) accounts are the only ones with a tested
-  # adjustment/close reference (TRACK-01, TRACK-02). On-budget behavior
-  # for these actions is untested, so it is refused rather than guessed.
+  # The close form carries the balance its dialog showed; a different
+  # balance by the time it is posted writes nothing (#405, [engineering]).
+  class StaleBalance < Blocked; end
+
+  # Balance changes and closing with a zeroing adjustment work for tracking
+  # (TRACK-01, TRACK-02), loan and on-budget accounts (#405). [reference]
+  # fixtures/undocumented/accounts/{change_balance,close_account}/.
   def loan?
     LOAN_TYPES.include?(type)
   end
@@ -190,29 +194,70 @@ class Account < ApplicationRecord
     budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
   end
 
-  # Records an auditable, category-less Manual Balance Adjustment so the
-  # balance equals target without rewriting history.
   # The memo on a wizard-posted adjustment [reference, captured 2026-12-02:
   # "Entered automatically by YNAB", brand substituted].
   WIZARD_ADJUSTMENT_MEMO = "Entered automatically by Budgetify".freeze
 
-  def adjust_balance!(target, memo: ADJUSTMENT_PAYEE_NAME)
-    raise Blocked, "Only tracking and loan accounts can have their balance adjusted here." unless tracking? || loan?
-    # [reference, captured 2026-12-02] a closed loan still takes Update Balance:
-    # the adjustment posts and the loan stays closed. A closed tracking account
-    # was not captured, so it stays refused [engineering].
-    raise Blocked, "This account is closed. Reopen it before changing its balance." if closed? && !loan?
-    delta = target - balance
-    return nil if delta.zero?
+  # What a signed 64-bit amount column holds.
+  AMOUNT_RANGE = (-(2**63)..(2**63 - 1))
 
+  # Milliunits rounded to a whole cent, halves away from zero. The adjust
+  # form's prefilled amount and the server's "unchanged" check share it.
+  def self.whole_cents(milliunits)
+    cents = (milliunits.abs + 5) / 10 * 10
+    milliunits.negative? ? -cents : cents
+  end
+
+  # The same amount as plain input text, such as "-100.00".
+  def self.whole_cents_text(milliunits)
+    cents = whole_cents(milliunits)
+    units, fraction = cents.abs.divmod(1000)
+    format("%s%d.%02d", ("-" if cents.negative?), units, fraction / 10)
+  end
+
+  # Records an auditable Manual Balance Adjustment, dated today, cleared and
+  # approved, so the working balance equals target without rewriting history.
+  #
+  # An on-budget row takes "Inflow: Ready to Assign" [reference:
+  # change_balance/adjust_working_balance.json]; tracking and loan rows have no
+  # category [reference: change_balance/tracking_todays_balance.json]. The
+  # memo is empty unless one is given [reference: both recordings], except a
+  # loan's, which stays the payee name. An on-budget row is written like any
+  # added row, so a given history makes it one Undo step [engineering].
+  def adjust_balance!(target, memo: nil, history: nil)
+    memo ||= ADJUSTMENT_PAYEE_NAME if loan?
+    # The balance is read again inside the transaction, which holds the write
+    # lock: a repeated submit finds the target already reached and writes
+    # nothing [engineering].
     transaction do
+      reload
+      # [reference, captured 2026-12-02] a closed loan still takes Update Balance:
+      # the adjustment posts and the loan stays closed. Other closed accounts
+      # were not captured, so they stay refused [engineering].
+      raise Blocked, "This account is closed. Reopen it before changing its balance." if closed? && !loan?
+
+      delta = target - balance
+      next nil if delta.zero?
+      unless AMOUNT_RANGE.cover?(delta) && AMOUNT_RANGE.cover?(cleared_balance + delta)
+        raise Blocked, "The difference between the new balance and the current balance is too large to record."
+      end
+
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", ADJUSTMENT_PAYEE_NAME.downcase).first ||
         budget.payees.create!(name: ADJUSTMENT_PAYEE_NAME)
-      entry = budget.transactions.create!(account: self, payee: payee, date: Date.current,
+      entry = budget.transactions.new(account: self, payee: payee, date: Date.current,
         amount: delta, cleared: "cleared", approved: true, memo: memo)
-      entry.apply_amounts!(+1)
+      if on_budget? && !loan?
+        entry.category = budget.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
+        TransactionWriter.new(budget, history: history).persist_new!(entry)
+      else
+        entry.save!
+        entry.apply_amounts!(+1)
+      end
+      reload
       entry
     end
+  rescue TransactionWriter::Invalid => e
+    raise Blocked, e.message
   end
 
   # #66 LOAN-08 (#298): the Update Balance wizard's Yes path writes no
@@ -348,16 +393,28 @@ class Account < ApplicationRecord
     on_budget? && !credit?
   end
 
-  # Close zeroes a tracking balance with an adjustment and keeps history.
-  def close!
-    raise Blocked, "Only tracking and loan accounts with a nonzero balance can be closed with a zeroing adjustment; this account is on budget." if !(tracking? || loan?) && !balance.zero?
+  # Close zeroes the balance with an adjustment and keeps history, in one
+  # database transaction. At zero nothing is written [reference:
+  # close_account/zero_balance.json]. A card's payment category and the money
+  # in it are not touched [reference: close_account/line_of_credit_zero.json].
+  # Closing is not an Undo step; Reopen is the way back.
+  #
+  # expected_balance is the balance the confirmation showed, in milliunits; nil
+  # skips the check (the v1 API). Closing an account that is already closed
+  # does nothing, so a repeated submit writes nothing [engineering].
+  def close!(expected_balance: nil)
     transaction do
+      reload
+      next if closed? && !expected_balance.nil?
+
+      raise StaleBalance, "The balance changed after this page was loaded, so the account was not closed." if !expected_balance.nil? && expected_balance != balance
+
       # [reference, captured 2026-12-01] closing a balanced loan zeroes it via
       # an automatic adjustment ("Adjust Balance & Close"); the adjustment
       # stays after reopening.
-      # [reference, #62 export capture 2026-12-04] the closing adjustment's
-      # memo is "Closed Account".
-      adjust_balance!(0, memo: CLOSE_ADJUSTMENT_MEMO) if tracking? || loan?
+      # [reference, #62 export capture 2026-12-04; close_account/nonzero_balance.json]
+      # the closing adjustment's memo is "Closed Account".
+      adjust_balance!(0, memo: CLOSE_ADJUSTMENT_MEMO)
       unpair_closed_loan! if loan?
       # [engineering] the first close of a loan arms the celebration banner; a
       # later close does not re-arm it once dismissed (observed once in the
