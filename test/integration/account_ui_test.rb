@@ -132,7 +132,7 @@ class AccountUiTest < ActionDispatch::IntegrationTest
       { pair: "bogus" } => /how to pair/,
       { pair: "existing" } => /category to pair/,
       { pair: "existing", pair_category: other_cat.public_id } => /category to pair/,
-      { pair: "new", pair_name: "", pair_group: group.public_id } => /name for the new category/,
+      { pair: "new", pair_name: "", pair_group: group.public_id } => /The category name is required/,
       { pair: "new", pair_name: "Cat", pair_group: "" } => /category group/
     }
     cases.each do |overrides, pattern|

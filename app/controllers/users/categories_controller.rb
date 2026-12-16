@@ -22,14 +22,9 @@ module Users
       # break the one-payment-category-per-card invariant.
       raise ActiveRecord::RecordNotFound unless group.category_creation_allowed?
       name = params.dig(:category, :name).to_s.strip
-      # [reference] YNAB fixtures categories/add_category/{empty_name,duplicate_name}.json.
       error = if name.empty?
         "The category name is required."
-      # [engineering] keep existing behavior for overlong/control-char names.
-      elsif !PlanLifecycle.clean_name(name)
-        "Enter a name up to #{PlanLifecycle::MAX_NAME_LENGTH} characters."
-      # [engineering] trimmed/case-insensitive, same group, not-deleted rows only; hidden categories count.
-      elsif NameCheck.conflict?(group.categories, name: name)
+      elsif NameCheck.category_taken?(group, name)
         "A category with this name already exists in this group"
       end
 
@@ -92,12 +87,15 @@ module Users
       # own selections (a server-side invalid amount must not reset them).
       @cadence = params.dig(:target, :cadence).presence || "monthly"
       @mode_text = params.dig(:target, :mode).presence || "set_aside"
+      @weekday_text = params.dig(:target, :weekday).to_s unless @category.loan_paired?
       parsed = AssignedExpression.parse(@amount_text)
-      # [reference] YNAB fixtures targets/validation/{empty_amount,zero_amount}.json
-      # Empty, zero and negative use YNAB's message; keep parser's messages for
-      # other invalid input (non-number, too large, fraction of a cent, ...).
+      # [reference] an empty or zero amount: fixtures targets/validation/*.json
+      # (#403). [engineering] a negative amount reads the same; other input the
+      # parser refuses keeps the parser's message.
+      if @amount_text.gsub(/[$\s]/, "").empty? || (parsed.milliunits && !parsed.milliunits.positive?)
+        return render_target_error(MonthlyTarget::POSITIVE_AMOUNT_MESSAGE, field: true)
+      end
       return render_target_error(parsed.error, field: true) if parsed.error
-      return render_target_error("Targets require a positive amount.", field: true) unless parsed.milliunits.positive?
 
       begin
         if @category.loan_paired?
@@ -144,7 +142,6 @@ module Users
         else
           # #58 TARGET-03: "weekly" with a day of the week (0 = Sunday ..
           # 6 = Saturday); anything but "weekly" or "monthly" is refused.
-          @weekday_text = params.dig(:target, :weekday).to_s
           return render_target_error("Choose how often the target repeats.") unless %w[monthly weekly].include?(@cadence)
 
           if @cadence == "weekly"
@@ -205,14 +202,13 @@ module Users
     def update
       @name = params.dig(:category, :name).to_s.strip
       @errors = []
-      # [reference] YNAB fixture categories/rename_category/{empty_name,duplicate_name}.json.
+      # [reference] both messages: fixtures categories/rename_category/
+      # {empty_name,duplicate_name}.json (#403).
       if @name.empty?
         @errors << "The category name is required."
-      # [engineering] keep existing behavior for overlong/control-char names.
-      elsif !PlanLifecycle.clean_name(@name)
+      elsif @name.length > PlanLifecycle::MAX_NAME_LENGTH
         @errors << "Enter a name up to #{PlanLifecycle::MAX_NAME_LENGTH} characters."
-      # [engineering] trimmed/case-insensitive, same group, not-deleted rows only; exclude self; hidden categories count.
-      elsif NameCheck.conflict?(@category.category_group.categories, name: @name, except_id: @category.id)
+      elsif NameCheck.category_taken?(@category.category_group, @name, record: @category)
         @errors << "A category with this name already exists in this group"
       end
       hidden = params.dig(:category, :hidden)

@@ -109,7 +109,7 @@ class AccountValidationTest < ActionDispatch::IntegrationTest
       { escrow: "20.001" } => [ "account_escrow", /whole cents/ ],
       { escrow: "-2" } => [ "account_escrow", /escrow amount as a number/ ],
       { rate: "abc" } => [ "account_rate", /interest rate/ ],
-      { pair: "new", pair_name: "", pair_group: "" } => [ "account_pair_name", /name for the new category/ ]
+      { pair: "new", pair_name: "", pair_group: "" } => [ "account_pair_name", /The category name is required/ ]
     }.each do |overrides, (id, pattern)|
       assert_no_changes -> { written } do
         post "#{@base}/accounts", params: { account: base.merge(overrides) }

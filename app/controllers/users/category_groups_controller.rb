@@ -9,14 +9,9 @@ module Users
 
     def create
       name = params.dig(:category_group, :name).to_s.strip
-      # [reference] YNAB fixture categories/add_group/{empty_name,duplicate_name}.json.
       error = if name.empty?
         "The group name is required."
-      # [engineering] keep existing behavior for overlong/control-char names.
-      elsif !PlanLifecycle.clean_name(name)
-        "Enter a name up to #{PlanLifecycle::MAX_NAME_LENGTH} characters."
-      # [engineering] trimmed/case-insensitive, not-deleted groups only (rule 5 / #403).
-      elsif NameCheck.conflict?(@budget.category_groups, name: name)
+      elsif NameCheck.taken?(@budget.category_groups, name)
         "This group name already exists"
       end
 

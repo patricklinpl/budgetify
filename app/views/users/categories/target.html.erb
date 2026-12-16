@@ -129,7 +129,7 @@
         </fieldset>
         </div>
       <% end %>
-      <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
+      <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true" data-field-empty-message-value="<%= MonthlyTarget::POSITIVE_AMOUNT_MESSAGE %>">
         <label class="field__label" for="target_amount" data-target-cadence-label><%= @category.loan_paired? ? "Monthly Payment" : (cadence == "weekly" ? "Set aside every week" : (mode == "refill" ? "Refill up to each month" : "Set aside every month")) %></label>
         <input class="field__input field__input--money" id="target_amount" name="target[amount]" value="<%= @amount_text || (debt_setup ? fmt.format_milliunits(debt_setup[:amount]) : nil) %>" inputmode="decimal" autocomplete="off" required aria-describedby="target_amount-err"<%= raw(' aria-invalid="true" autofocus') if @field_error %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing"<%= raw(' data-debt-target-target="amount"') if debt_setup %>>
         <span class="field__error" id="target_amount-err" data-field-target="error" role="alert"<%= ' hidden' unless @field_error %>><%= @field_error %></span>

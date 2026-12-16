@@ -89,7 +89,7 @@ module Users
           pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
       end
       @field_errors = {}
-      @field_errors["account_name"] = account_name_error(@form[:name], except_id: @account.id)
+      @field_errors["account_name"] = account_name_error(@form[:name], record: @account)
       @field_errors["account_note"] = "The note can be up to 2000 characters." if @form[:note].length > 2000
       @field_errors.merge!(validate_loan_edit(@form)) if @account.loan?
       @errors = @field_errors.values
@@ -358,16 +358,13 @@ module Users
         @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).find_by(public_id: form[:pair_category])
       end
 
-      # [reference] same category name rules as Add/Rename Category.
-      # [engineering] checked here (form layer) so a loan setup does not create
-      # a duplicate category name inside the chosen group.
+      # A loan's "new category" is created in the chosen group, so it takes
+      # Add Category's empty and duplicate rules (#403).
       def paired_category_name_error(name, group)
         return "The category name is required." if name.to_s.strip.empty?
-        # [engineering] keep existing message for overlong/control-char names.
         return "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(name)
         return nil unless group
-        # [engineering] trimmed/case-insensitive, within the same group, not-deleted rows only.
-        return "A category with this name already exists in this group" if NameCheck.conflict?(group.categories, name: name)
+        return "A category with this name already exists in this group" if NameCheck.category_taken?(group, name)
 
         nil
       end
@@ -439,14 +436,13 @@ module Users
         format("%.2f", value / 1000.0)
       end
 
-      # [reference] YNAB fixtures accounts/rename_account/{empty_name,duplicate_name_save}.json:
-      # empty -> "The account name is required.", duplicate -> "This account name already exists."
-      def account_name_error(name, except_id: nil)
+      # [reference] both messages on rename: fixtures accounts/rename_account/
+      # {empty_name,duplicate_name_save}.json. [inferred] adding an account
+      # follows the same rule (#403).
+      def account_name_error(name, record: nil)
         return "The account name is required." if name.to_s.strip.empty?
-        # Keep existing message for other invalid names (too long/control chars). [engineering]
         return "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters." unless PlanLifecycle.clean_name(name)
-        # [engineering] Comparison is trimmed/case-insensitive against not-deleted accounts; closed accounts count.
-        return "This account name already exists." if NameCheck.conflict?(@budget.accounts, name: name, except_id: except_id)
+        return "This account name already exists." if NameCheck.taken?(@budget.accounts, name, record: record)
 
         nil
       end

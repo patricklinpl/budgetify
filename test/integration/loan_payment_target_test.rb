@@ -138,7 +138,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
   test "a debt target can be removed and rejects a zero amount" do
     patch @target_path, params: { target: { amount: "0" } }
     assert_response :unprocessable_entity
-    assert_select "#target_amount-err", text: /Enter an amount above zero/
+    assert_select "#target_amount-err", text: /Targets require a positive amount/
     assert_nil @cat.reload.goal_type
 
     patch @target_path, params: { target: { amount: "400" } }

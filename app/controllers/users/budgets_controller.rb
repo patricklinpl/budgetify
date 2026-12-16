@@ -53,7 +53,7 @@ module Users
       else
         @budgets = Current.user.budgets.order(:name)
         @new_plan_name = budget_params[:name].to_s.strip
-        @new_plan_error = budget_params[:name].to_s.strip.empty? ? empty_name_error : name_error
+        @new_plan_error = name_error(@new_plan_name)
         render :index, status: :unprocessable_entity
       end
     end
@@ -69,12 +69,7 @@ module Users
       attrs = budget_params.permit(:name, :date_format, currency_format: {})
       @form = form_from_params(attrs)
       @errors = []
-      # [reference] YNAB fixture plan_settings/rename/empty_name.json.
-      if @form[:name].to_s.strip.empty?
-        @errors << "The plan name is required."
-      elsif !PlanLifecycle.clean_name(@form[:name])
-        @errors << "Enter a plan name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters."
-      end
+      @errors << name_error(@form[:name]) unless PlanLifecycle.clean_name(@form[:name])
       @errors << "Choose a supported date format." unless PlanLifecycle::DATE_FORMATS.include?(@form[:date_format])
       format, format_errors = CurrencyFormat.build(typed_currency_values(@form[:currency_format]), base: @budget.currency_format)
       @errors.concat(format_errors)
@@ -156,12 +151,10 @@ module Users
         raw.is_a?(ActionController::Parameters) ? raw : ActionController::Parameters.new
       end
 
-      # [reference] YNAB fixture plan_settings/rename/empty_name.json.
-      def empty_name_error
-        "The plan name is required."
-      end
+      def name_error(name)
+        # [reference] fixture plan_settings/rename/empty_name.json (#403).
+        return "The plan name is required." if name.to_s.strip.empty?
 
-      def name_error
         "Enter a plan name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters."
       end
 
