@@ -148,8 +148,8 @@ class Issue397InflowReadyToAssignMoreTest < ActionDispatch::IntegrationTest
     tx.reload
     subs = tx.sub_transactions.not_deleted.order(:id)
     assert_equal 2, subs.size
-    assert_equal [@rta.id, @rent.id], subs.map(&:category_id)
-    assert_equal [60_000, 40_000], subs.map(&:amount)
+    assert_equal [ @rta.id, @rent.id ], subs.map(&:category_id)
+    assert_equal [ 60_000, 40_000 ], subs.map(&:amount)
     # RTA line increases Ready to Assign by 60.00. [reference] inflow to RTA raises RTA.
     # The 40.00 rent line is an inflow categorized to Rent (not RTA), so it does not raise RTA. [engineering/inferred]
     assert_equal 60_000, month_json.fetch("to_be_budgeted")
