@@ -19,6 +19,20 @@ class TransactionWriter
   SUB_TRANSFER_SELF = "A split row cannot transfer to the account the split is in. Nothing was changed.".freeze
   SPLIT_TRANSFER_LOCKED = "This row is the other side of a split transfer in %<account>s. Change or delete it from that split; nothing was changed.".freeze
 
+  # #402 A transfer from a cash or credit account into a loan is a loan
+  # payment, however it was entered (register, Record Payment, a posted
+  # schedule, the v1 API): the writer adds, re-derives and removes the loan's
+  # estimated-interest and escrow rows with it [reference:
+  # fixtures/undocumented/transfers/add/checking_to_car_loan.json; that the
+  # rule does not depend on the entry path is inferred]. A transfer out of a
+  # loan, or between two loans, is not a payment [unverified]. A split line
+  # cannot transfer to a loan at all (SUB_TRANSFER_SCOPE).
+  LOAN_PAYMENT_SOURCE_TYPES = (Account::LOAN_PAYMENT_SOURCES | Account::CREDIT_TYPES).freeze
+  # `basis` is what the loan's rows are derived from, read when the payment
+  # is looked up (the records change under an edit). A memo, flag, category
+  # or cleared change leaves it equal.
+  LoanPayment = Data.define(:source, :loan_side, :loan, :basis)
+
   # `history` is an UndoHistory for the browser editors. The JSON API passes
   # none, so API writes are not recorded (an Undo slice 1 limitation).
   def initialize(plan, history: nil)
@@ -45,14 +59,15 @@ class TransactionWriter
     transaction
   end
 
-  # Saves a built transaction and applies its effects. Internal-only options
-  # (#66 LOAN-08): extra_rows are additional built rows saved in the same
-  # step with their effects applied (a loan payment's estimated-interest and
-  # escrow side rows); replacing are existing rows soft-deleted in the same
+  # Saves a built transaction and applies its effects, with a loan payment's
+  # estimated-interest and escrow rows. Internal-only options (#66 LOAN-08):
+  # extra_rows are additional built rows saved in the same step with their
+  # effects applied; replacing are existing rows soft-deleted in the same
   # step with their effects reversed (recording actual interest supersedes
   # the month's estimated rows). No API caller passes either.
   def persist_new!(transaction, extra_rows: [], replacing: [])
-    track(:create, nil, extra: extra_rows + replacing) do
+    loan_rows = []
+    track(:create, nil, extra: extra_rows + replacing, created: loan_rows) do
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       sync_transfer!(transaction)
@@ -67,6 +82,7 @@ class TransactionWriter
         apply_all_amounts!(row, -1)
         row.update!(deleted: true)
       end
+      loan_rows.concat(sync_loan_rows!(transaction, nil, []))
       transaction
     end
   end
@@ -81,20 +97,18 @@ class TransactionWriter
   # same tracked Undo step. It is an internal-only option for the loan
   # payment editor (#66 LOAN-08): it takes an Account record, which no API
   # parameter can supply, so the public update path cannot move rows.
-  # extra_rows/replacing are the loan payment editor's estimated-interest
-  # and escrow side rows (#66 LOAN-08 Slice B): new rows saved with effects
-  # applied, old rows soft-deleted with effects reversed, all in this step.
-  def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, extra_rows: [], replacing: [])
+  # A loan payment's estimated-interest and escrow rows are re-derived, moved
+  # or removed in the same step (sync_loan_rows!).
+  def update!(transaction, attributes, rebuild_subs:, move_to_account: nil)
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
 
-    track(:edit, transaction, extra: extra_rows + replacing) do
+    old_payment = loan_payment_of(transaction)
+    old_rows = loan_rows_for(transaction)
+    loan_rows = []
+    track(:edit, transaction, extra: old_rows, created: loan_rows) do
       apply_all_amounts!(transaction, -1)
-      replacing.each do |row|
-        apply_all_amounts!(row, -1)
-        row.update!(deleted: true)
-      end
       if move_to_account
         raise Invalid, "The account_id is not valid." unless @plan.accounts.not_deleted.exists?(move_to_account.id)
 
@@ -107,29 +121,31 @@ class TransactionWriter
       sync_transfer!(transaction)
       sync_sub_transfers!(transaction)
       apply_all_amounts!(transaction, +1)
-      extra_rows.each do |row|
-        raise Invalid, row.errors.full_messages.to_sentence unless row.save
-
-        apply_all_amounts!(row, +1)
-      end
+      loan_rows.concat(sync_loan_rows!(transaction, old_payment, old_rows))
       transaction
     end
   end
 
-  # replacing joins the payment's estimated-interest and escrow side rows
-  # (#66 LOAN-08 Slice B) to the delete as one step.
-  def destroy!(transaction, replacing: [])
+  # Deleting either side of a loan payment deletes its estimated-interest and
+  # escrow rows in the same step.
+  def destroy!(transaction)
     refuse_counterpart!(transaction)
-    track(:delete, transaction, extra: replacing) do
+    rows = loan_rows_for(transaction)
+    track(:delete, transaction, extra: rows) do
       apply_all_amounts!(transaction, -1)
-      replacing.each do |row|
-        apply_all_amounts!(row, -1)
-        row.update!(deleted: true)
-      end
+      remove_loan_rows!(rows)
       transaction.transfer_transaction&.update!(deleted: true)
       sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
       transaction.update!(deleted: true)
     end
+  end
+
+  # The live estimated-interest and escrow rows of the loan payment this row
+  # is either side of. They are found by the paying row's loan_request_id.
+  def loan_rows_for(transaction)
+    sides = [ transaction, transaction.transfer_transaction ].compact
+    loans = (sides.map(&:account) + [ transaction.transfer_account ]).compact.select(&:loan?).uniq
+    sides.product(loans).flat_map { |row, loan| loan.loan_payment_side_rows_for(row).to_a }.uniq
   end
 
   # This transaction's own account and category effects and its non-deleted
@@ -349,9 +365,97 @@ class TransactionWriter
   end
 
   private
+    # The loan payment this row is either side of, or nil.
+    def loan_payment_of(transaction)
+      pair = transaction.transfer_transaction
+      return nil if transaction.transfer_account_id.nil? || pair.nil? || pair.deleted
+
+      loan_side, source = transaction.account.loan? ? [ transaction, pair ] : [ pair, transaction ]
+      loan = loan_side.account
+      return nil unless loan.loan? && LOAN_PAYMENT_SOURCE_TYPES.include?(source.account.type) && loan_side.amount.to_i.positive?
+
+      LoanPayment.new(source: source, loan_side: loan_side, loan: loan,
+        basis: [ loan.id, source.account_id, loan_side.amount.to_i, loan_side.date ].freeze)
+    end
+
+    # Brings the loan's rows in step with a payment that was just written.
+    # `before` and `old_rows` describe it as it was (nil and [] for a new
+    # row). Returns the rows it created, for the Undo step.
+    #
+    # [engineering] the rows are derived again only when the payment's amount,
+    # date or accounts changed, so a memo-only edit changes no balance, also
+    # for an older transfer that never had rows. Otherwise they only take the
+    # loan side's cleared state [reference for uncleared:
+    # fixtures/undocumented/loans/payoff/transfer_full_balance.json].
+    def sync_loan_rows!(transaction, before, old_rows)
+      payment = loan_payment_of(transaction.reload)
+      if before&.basis == payment&.basis
+        old_rows.each { |row| follow_cleared!(row, payment.loan_side) } if payment
+        return []
+      end
+
+      # Derived while the old rows are still live: the revision backs them out.
+      rows = payment ? derive_loan_rows(payment, before, old_rows) : []
+      remove_loan_rows!(old_rows)
+      return [] if payment.nil?
+
+      rows.each do |row|
+        row.cleared = payment.loan_side.cleared
+        raise Invalid, row.errors.full_messages.to_sentence unless row.save
+
+        apply_all_amounts!(row, +1)
+      end
+      disarm_transient_payoff!(payment.loan)
+      rows
+    end
+
+    def derive_loan_rows(payment, before, old_rows)
+      loan = @plan.accounts.find(payment.loan.id)
+      # [engineering] a closed loan accrues nothing new; a payment that
+      # already held rows on it keeps being derived.
+      return [] if loan.closed? && old_rows.none? { |row| row.account_id == loan.id }
+
+      # The rows are found again by this id, so a payment that has none (an
+      # older transfer, or any new one but Record Payment's) gets one first.
+      source = payment.source
+      source.update!(loan_request_id: SecureRandom.uuid) if source.loan_request_id.blank?
+      amount, date = payment.loan_side.amount.to_i, payment.loan_side.date
+      return loan.revised_loan_payment_side_rows(source, amount, date).last if before&.loan&.id == loan.id
+
+      loan.loan_payment_side_rows(amount, date, source.loan_request_id)
+    end
+
+    def remove_loan_rows!(rows)
+      rows.each do |row|
+        apply_all_amounts!(row, -1)
+        row.update!(deleted: true)
+      end
+    end
+
+    def follow_cleared!(row, loan_side)
+      return if row.cleared == loan_side.cleared
+
+      apply_all_amounts!(row, -1)
+      row.update!(cleared: loan_side.cleared)
+      apply_all_amounts!(row, +1)
+    end
+
+    # The payment is applied before its rows, so a transfer of exactly the
+    # amount owed passes through 0.00, which arms the payoff celebration. The
+    # loan is not paid off while it still owes the held-back interest.
+    def disarm_transient_payoff!(loan)
+      loan.reload
+      return if loan.paid_off_at.nil? || loan.paid_off_at < @step_started_at || loan.balance.zero?
+
+      loan.update!(paid_off_at: nil)
+    end
+
     # Records an Undo step around a browser write. Runs inside the caller's
     # database transaction, so a failed record rolls the write back too.
-    def track(kind, transaction, extra: [])
+    # `created` is filled by the block with rows it adds besides the
+    # transaction and its pair.
+    def track(kind, transaction, extra: [], created: [])
+      @step_started_at = Time.current
       return yield if @history.nil?
 
       # extra rows join the step's snapshots so one Undo reverts the whole
@@ -362,7 +466,7 @@ class TransactionWriter
       before = UndoSnapshot.take(@plan, before_ids)
       result = yield
       ids = before_ids | UndoSnapshot.reachable(result.is_a?(Transaction) ? result : transaction)
-      ids = extra.reduce(ids) { |memo, row| memo | UndoSnapshot.reachable(row) }
+      ids = (extra + created).reduce(ids) { |memo, row| memo | UndoSnapshot.reachable(row) }
       ids = UndoSnapshot::Ids.new(ids.tx.compact, ids.sub.compact)
       after = UndoSnapshot.take(@plan, ids)
       @history.record!(kind: kind, before: UndoSnapshot.blank_new_rows(before, after), after: after)

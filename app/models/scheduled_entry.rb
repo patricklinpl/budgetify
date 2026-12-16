@@ -138,7 +138,9 @@ class ScheduledEntry
     def record!(kind, transaction, scheduled, before_sched)
       return if @history.nil?
 
-      ids = UndoSnapshot.reachable(transaction)
+      writer = TransactionWriter.new(@plan)
+      # A transfer to a loan posts with its interest and escrow rows (#402).
+      ids = writer.loan_rows_for(transaction).reduce(UndoSnapshot.reachable(transaction)) { |memo, row| memo | UndoSnapshot.reachable(row) }
       after = UndoSnapshot.take(@plan, ids).merge("sched" => sched_image(scheduled.reload))
       before = UndoSnapshot.blank_new_rows(UndoSnapshot.take(@plan, UndoSnapshot::Ids.new([], [])), after).merge("sched" => before_sched)
       @history.record!(kind: kind, before: before, after: after)

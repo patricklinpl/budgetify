@@ -17,7 +17,7 @@
     <input class="field__input" type="date" id="transaction_date" name="transaction[date]" value="<%= @form[:date] %>" required<%= raw(' aria-describedby="transaction_date_hint"') unless transaction %>>
     <% unless transaction %><span class="field__hint" id="transaction_date_hint">A future date is saved under Scheduled Transactions until that day.</span><% end %>
   </div>
-  <% transfer_labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten.to_h { |account| [ "#{Users::TransactionsController::TRANSFER_PREFIX}#{account.name}", transfer_category_label(account) ] } %>
+  <% transfer_labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten.to_h { |account| [ transfer_label(account), transfer_category_label(account) ] } %>
   <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
   <% category_defaults = transaction ? {} : payee_last_categories %>
   <div data-controller="transfer-payee<%= ' payee-category' unless transaction %>" data-transfer-payee-labels-value="<%= transfer_labels.to_json %>">
@@ -27,11 +27,11 @@
       <input class="field__input" id="transaction_payee" name="transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off" list="transaction_payee_options" aria-describedby="transaction_payee_hint" data-transfer-payee-target="payee"<%= ' data-payee-category-target="payee"'.html_safe unless transaction %> data-action="<%= 'input->payee-category#clearStale change->payee-category#clearStale ' unless transaction %>input->transfer-payee#sync change->transfer-payee#sync<%= ' change->payee-category#fill' unless transaction %>">
       <datalist id="transaction_payee_options">
         <% transfer_labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
-        <% payee_suggestions(@budget).each do |name| %>
+        <% payee_suggestions(@budget).reject { |name| transfer_labels.keys.any? { |label| label.casecmp?(name) } }.each do |name| %>
           <%= tag.option value: name, data: { category_default: category_defaults[name.downcase] } %>
         <% end %>
       </datalist>
-      <span class="field__hint" id="transaction_payee_hint">Choose "To/From" and an account to record a transfer or card payment. It adds a matching row in that account and replaces the category.</span>
+      <span class="field__hint" id="transaction_payee_hint">Choose "To/From" and an account to record a transfer or card payment, or "Payment:" and a loan to pay it. It adds a matching row in that account and replaces the category.</span>
     </div>
     <div class="field">
       <label class="field__label" for="transaction_category_id">Category</label>

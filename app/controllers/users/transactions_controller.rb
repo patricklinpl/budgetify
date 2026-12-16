@@ -8,6 +8,10 @@ module Users
     layout "app_shell"
 
     TRANSFER_PREFIX = "To/From ".freeze
+    # #402 [reference] a transfer to a loan is shown and offered as
+    # "Payment: <loan name>". The stored transfer payee keeps its name, and
+    # "To/From <loan name>" keeps working when typed or sent.
+    PAYMENT_PREFIX = "Payment: ".freeze
     # #62 REG-DATE-01 plus the calendar-year presets seen in the reference View menu.
     # The reference Latest 3 Months preset includes the current calendar month
     # and the two before it. Custom From/To is a separate slice.
@@ -241,9 +245,7 @@ module Users
 
       begin
         Transaction.transaction do
-          attrs = attributes_for(@form).merge(unexposed_attributes)
-          replacing, side_rows = revised_loan_side_rows(attrs)
-          writer.update!(@transaction, attrs, rebuild_subs: false, extra_rows: side_rows, replacing: replacing)
+          writer.update!(@transaction, attributes_for(@form).merge(unexposed_attributes), rebuild_subs: false)
         end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
@@ -260,9 +262,10 @@ module Users
       end
 
       # [reference, captured 2026-12-02] deleting a loan payment from the source
-      # register also removes its estimated-interest and escrow lines.
+      # register also removes its estimated-interest and escrow lines; the
+      # writer does that.
       begin
-        Transaction.transaction { writer.destroy!(@transaction, replacing: loan_side_rows(@transaction)) }
+        Transaction.transaction { writer.destroy!(@transaction) }
       rescue TransactionWriter::Invalid => e
         # e.g. the other side of a split transfer (#60), which only its split can delete.
         return redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: e.message
@@ -494,30 +497,6 @@ module Users
         loan if loan&.loan? && transaction.account_id != loan.id
       end
 
-      def loan_side_rows(transaction)
-        loan = payment_loan(transaction)
-        loan ? loan.loan_payment_side_rows_for(transaction).to_a : []
-      end
-
-      # [engineering] editing a loan payment from its source register re-derives
-      # the estimated-interest and escrow lines exactly as the loan's Edit Payment
-      # does (the values only move when the amount falls below interest plus
-      # escrow or the date moves months). Moving the payment to another loan drops the
-      # old loan's lines and derives the new loan's; moving it off loans drops them.
-      def revised_loan_side_rows(attrs)
-        loan = payment_loan(@transaction)
-        return [ [], [] ] unless loan
-
-        return loan.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"])) if attrs["transfer_account_id"] == loan.public_id
-
-        # Moved to another loan: the old loan's lines go and the new loan derives
-        # its own for this amount and date. Moved off loans: they just go.
-        target = @budget.accounts.not_deleted.find_by(public_id: attrs["transfer_account_id"]) if attrs["transfer_account_id"].present?
-        return [ loan_side_rows(@transaction), [] ] unless target&.loan?
-
-        [ loan_side_rows(@transaction), target.revised_loan_payment_side_rows(@transaction, -attrs["amount"].to_i, Date.iso8601(attrs["date"])).last ]
-      end
-
       # The other side of a reconciled transfer when it is reconciled too: the
       # reference dialogs name it. [engineering] a reconciled transfer whose other
       # side is not reconciled keeps the plain transaction wording (uncaptured).
@@ -545,7 +524,7 @@ module Users
       def form_from_transaction(transaction)
         amount = transaction.amount.to_i
         {
-          date: transaction.date.iso8601, payee: transaction.transfer_account ? "#{TRANSFER_PREFIX}#{transaction.transfer_account.name}" : transaction.payee&.name.to_s, category_id: transaction.category&.public_id.to_s, memo: transaction.memo.to_s,
+          date: transaction.date.iso8601, payee: transaction.transfer_account ? transfer_label(transaction.transfer_account) : transaction.payee&.name.to_s, category_id: transaction.category&.public_id.to_s, memo: transaction.memo.to_s,
           outflow: amount.negative? ? plain_money(-amount) : "", inflow: amount.positive? ? plain_money(amount) : ""
         }
       end
@@ -625,16 +604,35 @@ module Users
 
       def transfer_matches(form)
         text = form[:payee].to_s
-        return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
+        prefix = [ TRANSFER_PREFIX, PAYMENT_PREFIX ].find { |candidate| text.downcase.start_with?(candidate.downcase) }
+        return [] unless prefix
 
-        wanted = text[TRANSFER_PREFIX.length..].strip.downcase
+        wanted = text[prefix.length..].strip.downcase
         matches = transfer_accounts.select { |account| account.name.downcase == wanted }
+        # "Payment:" names a loan only; anything else is an ordinary payee.
+        matches = matches.select { |account| payment_target?(account) } if prefix == PAYMENT_PREFIX
         # Editing keeps an existing transfer's current target valid even after
         # that account was closed; only choosing a newly closed account is refused.
         current = @transaction&.transfer_account
-        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted
+        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted && (prefix == TRANSFER_PREFIX || payment_target?(current))
         matches
       end
+
+      # A transfer from this register into `target` is a loan payment.
+      def payment_target?(target)
+        target.loan? && TransactionWriter::LOAN_PAYMENT_SOURCE_TYPES.include?(@account.type)
+      end
+
+      def transfer_label(target)
+        "#{payment_target?(target) ? PAYMENT_PREFIX : TRANSFER_PREFIX}#{target.name}"
+      end
+      helper_method :transfer_label
+
+      def register_payee_name(transaction)
+        target = transaction.transfer_account
+        target && payment_target?(target) ? transfer_label(target) : transaction.payee&.name
+      end
+      helper_method :register_payee_name
 
       # What the Category field shows for a transfer: the card's payment
       # category (from either side) or "Category not needed".
