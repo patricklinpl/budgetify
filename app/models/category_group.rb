@@ -1,10 +1,19 @@
 require "securerandom"
 
 class CategoryGroup < ApplicationRecord
+  MAX_NAME_LENGTH = 50
+
   belongs_to :budget
   has_many :categories, dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
+
+  # CAT-05 [engineering]: the web lifecycle controls must not rename, hide,
+  # or delete groups maintained by the card-account lifecycle.
+  scope :editable_in_plan, -> {
+    not_deleted.where(internal: false).where.not(name: Budget::CREDIT_CARD_PAYMENTS_GROUP_NAME)
+      .where.not(id: Category.not_deleted.where.not(payment_account_id: nil).select(:category_group_id))
+  }
 
   before_validation :assign_public_id, on: :create
   # #56 CAT-01: the plan grid's Add Category (+) is offered on ordinary groups
@@ -25,7 +34,7 @@ class CategoryGroup < ApplicationRecord
   end
   before_save :assign_knowledge
 
-  validates :name, presence: true, length: { maximum: 50 }
+  validates :name, presence: true, length: { maximum: MAX_NAME_LENGTH }
 
   private
     def assign_public_id
