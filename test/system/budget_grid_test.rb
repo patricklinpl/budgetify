@@ -300,6 +300,69 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     assert_grid_fits_with_error("That amount is too large")
   end
 
+  # #57 BUDGET-CANCEL-01 [reference T]: with $43.21 assigned, $10.00 available
+  # and Ready to Assign $0.00, typing a new amount and pressing Escape before
+  # committing keeps the saved amounts and sends no write. The marked capture
+  # (fixtures/undocumented/assignments/assign_amount/cancel_escape.json)
+  # confirms the same cancellation from a zero starting state; this test locks
+  # the issue's vector with existing saved values. Coverage only: this
+  # behavior already holds.
+  test "Escape before committing keeps the saved assignment and sends no write" do
+    account = Account.open!(budget: @plan, attributes: { "name" => "TEST Cash", "type" => "checking", "balance" => 43_210 })
+    month = Date.current.beginning_of_month
+    @category.month_category_for(month).update!(budgeted: 43_210)
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601,
+      "amount" => -33_210, "payee_name" => "Store", "category_id" => @category.public_id, "cleared" => "cleared"))
+    visit users_budget_path(@plan.public_id)
+
+    within(find("[data-testid='assigned-editor-#{@category.public_id}']", visible: :all).ancestor("tr")) do
+      assert_selector "td[data-label='Assigned']", text: "$43.21"
+      assert_selector "td[data-label='Available']", text: "$10.00"
+    end
+    assert_selector ".shell-pill-amount", text: "$0.00"
+    assert_selector ".shell-pill-label", text: "All Money Assigned"
+
+    assert_selector "[data-controller~=field][data-field-ready=true]", minimum: 1, visible: :all
+    page.execute_script(<<~JS)
+      window.__posts = 0;
+      window.__realFetch = window.fetch;
+      window.fetch = function(request, options) {
+        const method = ((options && options.method) || (request && request.method) || "GET").toUpperCase();
+        if (method !== "GET") window.__posts += 1;
+        return window.__realFetch(request, options);
+      };
+    JS
+
+    field = grid_field
+    field.set("99")
+    assert_field "Assigned for Zebra fund", with: "99"
+    movements_before = @plan.money_movements.count
+    field.send_keys(:escape)
+
+    assert_no_field "Assigned for Zebra fund"
+    assert_button "Edit assigned for Zebra fund: $43.21", exact: true
+    within(find("[data-testid='assigned-editor-#{@category.public_id}']", visible: :all).ancestor("tr")) do
+      assert_selector "td[data-label='Assigned']", text: "$43.21"
+      assert_selector "td[data-label='Available']", text: "$10.00"
+    end
+    assert_selector ".shell-pill-amount", text: "$0.00"
+    assert_equal 0, page.evaluate_script("window.__posts")
+    assert_equal movements_before, @plan.money_movements.count
+    assert_equal 43_210, assigned
+
+    # Reload: the saved values persist and the editor reopens on them.
+    visit users_budget_path(@plan.public_id)
+    assert_selector "[data-controller~=field][data-field-ready=true]", minimum: 1, visible: :all
+    within(find("[data-testid='assigned-editor-#{@category.public_id}']", visible: :all).ancestor("tr")) do
+      assert_selector "td[data-label='Assigned']", text: "$43.21"
+      assert_selector "td[data-label='Available']", text: "$10.00"
+    end
+    assert_selector ".shell-pill-amount", text: "$0.00"
+    grid_field
+    assert_field "Assigned for Zebra fund", with: "43.21"
+  end
+
   test "phone layout keeps Activity visible with 44px controls and no sideways scroll" do
     page.driver.browser.manage.window.resize_to(390, 844)
     visit users_budget_path(@plan.public_id)
