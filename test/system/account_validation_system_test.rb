@@ -63,13 +63,14 @@ class AccountValidationSystemTest < ApplicationSystemTestCase
   test "the tracking adjustment refuses a fraction of a cent beside the field, then records a whole-cent adjustment" do
     home = Account.open!(budget: @plan, attributes: { "name" => "Home", "type" => "otherAsset", "balance" => 500_000 })
     visit edit_users_budget_account_path(@plan.public_id, home.public_id)
-    assert_button "Adjust balance", disabled: true
+    # [reference] the field holds the current balance (#405).
+    assert_field "Today's Balance", with: "500.00"
 
-    field = find_field("New balance (currently $500.00)")
+    field = find_field("Today's Balance")
     field.set("450.005")
     field.send_keys(:enter)
     assert_selector "#adjustment_balance-err", text: "Use at most 2 decimal places (whole cents)"
-    assert_field "New balance (currently $500.00)", with: "450.005"
+    assert_field "Today's Balance", with: "450.005"
     assert_button "Adjust balance", disabled: true
     assert_equal 500_000, home.reload.balance
 

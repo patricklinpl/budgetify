@@ -70,12 +70,14 @@ class LoanBalanceAdjustmentTest < ActionDispatch::IntegrationTest
     assert_equal(-9_750_000, @loan.reload.balance)
   end
 
-  test "adjustment is still refused on non-loan on-budget accounts" do
-    assert_no_difference -> { Transaction.count } do
+  # [reference] change_balance/adjust_working_balance.json: refused until #405.
+  test "a non-loan on-budget adjustment is categorized to Ready to Assign, unlike a loan's" do
+    assert_difference -> { Transaction.count }, 1 do
       post "#{@base}/accounts/#{@cash.public_id}/adjust", params: { adjustment: { balance: "100" } }
     end
-    assert_response :unprocessable_entity
-    assert_includes response.body, "tracking and loan accounts"
+    assert_response :redirect
+    row = @cash.transactions.not_deleted.sole
+    assert_equal [ 100_000, Budget::INFLOW_CATEGORY_NAME, nil ], [ row.amount, row.category.name, row.memo ]
   end
 
   test "the edit page labels the field Today's Balance for loans" do

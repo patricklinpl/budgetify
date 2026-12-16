@@ -136,9 +136,19 @@ module Users
                   notice: (starred ? "Account starred." : "Account unstarred.")
     end
 
+    # #405: the form carries the balance the page showed, in milliunits. A form
+    # without it is taken to have shown zero, so it can never write an
+    # adjustment nobody confirmed; loans keep their unchecked close.
     def close
-      @account.close!
+      shown = Integer(params[:shown_balance].to_s, 10, exception: false)
+      shown ||= 0 unless @account.loan?
+      @account.close!(expected_balance: shown)
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account closed."
+    rescue Account::StaleBalance => e
+      @account.reload
+      @form = edit_form
+      @errors = [ "#{e.message} It is now #{@budget.currency_format.format_milliunits(@account.balance)}. Check the new amount and close again." ]
+      render :edit, status: :unprocessable_entity
     rescue Account::Blocked => e
       @form = edit_form
       @errors = [ e.message ]
@@ -167,9 +177,9 @@ module Users
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
     end
 
-    # Manual Balance Adjustment (TRACK-01): tracking accounts, and loans
-    # (#66 LOAN-08 Slice C2). Other on-budget adjustment has no tested
-    # reference behavior and is refused with a reason.
+    # Manual Balance Adjustment: tracking accounts (TRACK-01), loans (#66
+    # LOAN-08 Slice C2) and on-budget accounts (#405). An on-budget adjustment
+    # is an Undo step like any added row.
     def adjust
       # Accept a prefilled or pasted currency value ("$9,750.00") under the
       # shared whole-cent rules; the typed text is kept on a refusal.
@@ -189,7 +199,8 @@ module Users
       end
       target = -target if @account.loan?
 
-      @account.adjust_balance!(target)
+      @account.adjust_balance!(target, history: undo_history)
+      announce_undo_notice
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance adjusted."
     rescue Account::Blocked => e
       @form = edit_form

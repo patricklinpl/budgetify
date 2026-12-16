@@ -17,8 +17,18 @@ class AccountCloseReopenTrackingSystemTest < ApplicationSystemTestCase
       assert_no_current_path users_sign_in_path
 
       visit edit_users_budget_account_path(plan.public_id, account.public_id)
-      assert_text "A zeroing adjustment of -$450.00 is recorded today, and history is kept."
       click_button "Close account"
+      within "dialog#dlg-close-account[open]" do
+        assert_text "Before you can close this account, the balance will have to be zeroed out. An adjustment transaction will be created for -$450.00."
+        assert_no_text "The money in this account will be removed from your plan."
+        click_button "Cancel"
+      end
+      assert_no_selector "dialog#dlg-close-account[open]"
+      assert_not account.reload.closed?
+      assert_equal 1, account.transactions.not_deleted.count
+
+      click_button "Close account"
+      within("dialog#dlg-close-account[open]") { click_button "Adjust Balance & Close" }
       assert_text "Account closed."
 
       assert_predicate account.reload, :closed?
