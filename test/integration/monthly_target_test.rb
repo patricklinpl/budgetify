@@ -34,6 +34,118 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
     assert_select "button", text: /Assign remaining/, count: 0
   end
 
+  # The captured repeating save uses NEED/cadence 1/frequency 2 and false
+  # for needs-whole. Existing one-time dated targets are outside the editor.
+  test "explicit repeating by date stores the captured target fields" do
+    due = Date.current.next_month.end_of_month
+    patch @path.call(:target_update), params: { target: { amount: "200", cadence: "repeating_dated", by_date: due.iso8601, repeat_interval: "2" } }
+    assert_redirected_to @path.call(:target)
+    @cat.reload
+    assert_equal [ "NEED", 1, 2, false, due, 200_000 ], [ @cat.goal_type, @cat.goal_cadence, @cat.goal_cadence_frequency, @cat.goal_needs_whole_amount, @cat.goal_target_date, @cat.goal_target ]
+    assert_nil @cat.goal_day
+  end
+
+  test "invalid date and repeat submissions leave the target and movement history unchanged" do
+    due = Date.current.next_month.end_of_month
+    patch @path.call(:target_update), params: { target: { amount: "200" } }
+    initial = @cat.reload.attributes.slice(*MonthlyTarget::CONFIG_FIELDS)
+    cases = [
+      [ { by_date: "31/12/2026" }, /valid date/ ],
+      [ { by_date: "2026-02-30" }, /valid date/ ],
+      [ { by_date: nil }, /valid date/ ],
+      [ { by_date: Date.yesterday.iso8601 }, /today or a later date/ ],
+      [ { repeat_interval: "1" }, /months between repeats/ ],
+      [ { repeat_interval: "100" }, /months between repeats/ ],
+      [ { repeat_interval: "abc" }, /months between repeats/ ],
+      [ { cadence: "monthly" }, /Choose Repeating by date/ ],
+      [ { cadence: "weekly", weekday: "6" }, /Choose Repeating by date/ ]
+    ]
+    assert_no_difference [ "MoneyMovement.count", "UndoStep.count" ] do
+      cases.each do |overrides, error|
+        payload = { amount: "300", cadence: "repeating_dated", by_date: due.iso8601, repeat_interval: "2" }.merge(overrides)
+        patch @path.call(:target_update), params: { target: payload }
+        assert_response :unprocessable_entity
+        assert_select "[role=alert]", text: error
+        assert_equal initial, @cat.reload.attributes.slice(*MonthlyTarget::CONFIG_FIELDS)
+      end
+    end
+  end
+
+  test "legacy dated targets retain their editor limits and existing grid and Auto-Assign needs" do
+    travel_to Date.new(2026, 11, 23) do
+      nov = Date.current.beginning_of_month
+      due = Date.new(2026, 12, 31)
+      Account.open!(budget: @budget, attributes: { "name" => "TEST Cash", "type" => "checking", "balance" => 400_000, "date" => nov.iso8601 })
+      MonthAssignment.set!(budget: @budget, category: @cat, month: nov, amount: 56_790, user: @user)
+      [ [ "NEED", 0, false ], [ "TBD", nil, nil ] ].each do |type, cadence, needs_whole|
+        @cat.update!(goal_type: type, goal_cadence: cadence, goal_needs_whole_amount: needs_whole, goal_target: 200_000, goal_target_date: due)
+        assert_equal 43_210, MonthlyTarget.auto_need(@cat, nov)
+        assert_equal 143_210, MonthlyTarget.auto_need(@cat, due.beginning_of_month)
+        get @path.call(:target)
+        assert_select "p", text: /this editor does not support yet/
+        assert_select "input#target_by_date", count: 0
+        get users_budget_path(@budget.public_id)
+        assert_select ".budget-grid__need-text", text: /\$43\.21 more needed this month/
+        assert_equal 43_210, AutoAssign.underfunded_total(@budget, month: nov)
+        assert_equal 43_210, AutoAssign.build(@budget, "underfunded", month: nov).lines.find { |line| line.category == @cat }.delta
+      end
+    end
+  end
+
+  test "November installment and To Go are separate and the December due-month preview is read-only" do
+    travel_to Date.new(2026, 11, 23) do
+      nov = Date.current.beginning_of_month
+      due = Date.new(2026, 12, 31)
+      Account.open!(budget: @budget, attributes: { "name" => "TEST Cash", "type" => "checking", "balance" => 400_000, "date" => nov.iso8601 })
+      MonthAssignment.set!(budget: @budget, category: @cat, month: nov, amount: 56_790, user: @user)
+      MonthlyTarget.set_repeating_dated!(@cat, 200_000, date: due, month: nov, repeat_interval: 2)
+      get @path.call(:target)
+      assert_select "p", text: /Refill up to \$200\.00 every 2 months by Dec 31 2026/
+      assert_select "p", text: /funded \$56\.79, to go \$143\.21.*28% funded.*Assign \$43\.21 more this month/m
+      assert_select "form[action=?]", @path.call(:target_assign), count: 0
+      get users_budget_path(@budget.public_id)
+      assert_select ".budget-grid__need-text", text: /\$43\.21 more needed this month/
+      assert_equal 43_210, AutoAssign.underfunded_total(@budget, month: nov)
+      assert_no_difference [ "MonthCategory.count", "MoneyMovement.count", "UndoStep.count" ] do
+        get users_budget_path(@budget.public_id, month: "2026-12")
+        assert_response :success
+        assert_select "h2", "December 2026 preview"
+        assert_select "[data-snapshot-category='#{@cat.public_id}'] [data-label=Available]", "$56.79"
+        assert_select "[data-snapshot-category='#{@cat.public_id}'] .budget-grid__need-text", "$143.21 needed by Dec 31 2026"
+        assert_select "section.budget-grid form, section.budget-grid button", count: 0
+        get users_budget_auto_assign_path(@budget.public_id, kind: "underfunded")
+        assert_select "td", text: "+$43.21"
+      end
+      assert_equal 0, MonthlyTarget.auto_need(@cat, due.beginning_of_month), "a preview is not an assignable period"
+      digest = css_select("input[name=digest]").first["value"]
+      assert_difference -> { @budget.money_movements.count }, 1 do
+        post users_budget_auto_assign_path(@budget.public_id), params: { kind: "underfunded", digest: digest }
+        assert_redirected_to users_budget_path(@budget.public_id)
+      end
+      assert_equal 100_000, @cat.reload.month_category_for(nov).budgeted
+    end
+  end
+
+  test "past the saved due date the app shows an unavailable state and does not advance or auto assign" do
+    due = Date.new(2026, 12, 15)
+    travel_to Date.new(2026, 11, 23) do
+      MonthlyTarget.set_repeating_dated!(@cat, 200_000, date: due, month: Date.current.beginning_of_month, repeat_interval: 2)
+      MonthAssignment.set!(budget: @budget, category: @cat, month: Date.current.beginning_of_month, amount: 56_790, user: @user)
+    end
+    travel_to Date.new(2026, 12, 16) do
+      assert_no_difference [ "MoneyMovement.count", "UndoStep.count" ] do
+        get @path.call(:target)
+        assert_select "p", text: /saved due date has passed.*next repeat isn't calculated/
+        assert_select "p", text: /% funded|nothing remaining/, count: 0
+        get users_budget_path(@budget.public_id)
+        assert_select ".budget-grid__need-text", text: /saved due date has passed/
+        assert_select ".data-table__row:has([data-testid='assigned-editor-#{@cat.public_id}']) [data-label=Available] .status-pill", count: 0
+      end
+      assert_equal 0, AutoAssign.underfunded_total(@budget)
+      assert_equal [ due, 2 ], [ @cat.reload.goal_target_date, @cat.goal_cadence_frequency ]
+    end
+  end
+
   test "a stale or missing expected amount is refused and nothing changes" do
     patch @path.call(:target_update), params: { target: { amount: "200" } }
     MonthAssignment.set!(budget: @budget, category: @cat, month: @month, amount: 125_000, user: @user)
