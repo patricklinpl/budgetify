@@ -246,6 +246,29 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     assert_rta 1_050_000
   end
 
+  # [inferred] The transfer counts the 50 past zero itself, so the category
+  # moves all 150 out of the payment category.
+  test "a card payment from checking that carries an ordinary category creates no money" do
+    funded_card(-100_000)
+    post "/v1/plans/#{@plan.public_id}/transactions", headers: api_headers, as: :json,
+      params: { transaction: { account_id: @card.public_id, date: "2026-12-15", amount: 150_000,
+        payee_id: @checking.transfer_payee.public_id, category_id: @groceries.public_id } }
+    assert_response :created
+    assert_equal [ 850_000, 50_000 ], [ @checking.reload.balance, @card.reload.balance ]
+    assert_money @card, [ 950_000, 250_000, -300_000 ]
+    assert_equal 900_000, money(@card).sum
+  end
+
+  # [inferred] The mirror: the transfer counts the 30 of new debt itself, so
+  # the category moves all 80 into the payment category.
+  test "a cash advance to checking that carries an ordinary category loses no money" do
+    card = funded_card(50_000)
+    row = write card, -80_000, @groceries, payee: @checking.transfer_payee
+    assert_equal [ @groceries.id, @checking.id ], [ row.category_id, row.transfer_account_id ]
+    assert_equal [ 1_080_000, -30_000 ], [ @checking.reload.balance, card.reload.balance ]
+    assert_money card, [ 980_000, 20_000, 80_000 ]
+  end
+
   test "[engineering] the plan page's query count does not grow with the number of card rows in Ready to Assign" do
     sign_in_as(@user)
     inflow @card, 1_000

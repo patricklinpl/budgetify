@@ -62,8 +62,6 @@ class CreditCardLedger
 
       entry[:lines].sum do |line, part|
         next 0 unless internal_category_ids.include?(line.category_id)
-        # A transfer with a cash account already counts through debt_inflow.
-        next -line.amount.to_i if cash_account_ids.include?(transaction.transfer_account_id)
 
         part.cash - line.amount.to_i
       end
@@ -73,7 +71,17 @@ class CreditCardLedger
   private
     # A line's change to the account balance, divided at zero: the part
     # below it is debt and the part above it is cash. Both are signed, and
-    # they add up to the line's amount.
+    # they add up to the line's amount. Dividing a row at zero is
+    # [reference: fixtures/undocumented/month_rollover/preview/positive_card_balance.json]:
+    # a +70.00 payment on a card at -20.00 has cash_amount 50000 and
+    # credit_amount 20000. A row with a category that crosses zero is
+    # [inferred].
+    #
+    # The exception is a transfer between a card and a cash account. The
+    # transfer itself already counts its cash part (debt_inflow, from the
+    # undivided parts), so a category on the row or on its lines moves its
+    # full amount to or from the payment category: all debt, no cash
+    # [inferred]. Dividing it again would count the cash part twice.
     Parts = Struct.new(:debt, :cash) do
       def self.between(before, after)
         new([ after, 0 ].min - [ before, 0 ].min, [ after, 0 ].max - [ before, 0 ].max)
@@ -94,13 +102,15 @@ class CreditCardLedger
             before = balance
             balance += transaction.amount.to_i
             whole = Parts.between(before, balance)
+            cash_transfer = transaction.transfer_account && cash_account_ids.include?(transaction.transfer_account_id)
             inflow = 0
-            if transaction.transfer_account && cash_account_ids.include?(transaction.transfer_account_id)
+            if cash_transfer
               inflow = transaction.amount.negative? ? -whole.debt : whole.cash
             end
             result[transaction.id] = {
               month: transaction.month, debt_inflow: inflow,
-              debt: whole.debt, lines: line_parts(transaction, before)
+              debt: cash_transfer ? transaction.amount.to_i : whole.debt,
+              lines: line_parts(transaction, before, cash_transfer)
             }
           end
         end
@@ -108,14 +118,14 @@ class CreditCardLedger
       end
     end
 
-    def line_parts(transaction, before)
+    def line_parts(transaction, before, cash_transfer)
       lines = transaction.sub_transactions.reject(&:deleted?).sort_by { |line| [ line.created_at, line.id ] }
       lines = [ transaction ] if lines.empty?
       balance = before
       lines.to_h do |line|
         previous = balance
         balance += line.amount.to_i
-        [ line, Parts.between(previous, balance) ]
+        [ line, cash_transfer ? Parts.new(line.amount.to_i, 0) : Parts.between(previous, balance) ]
       end
     end
 
