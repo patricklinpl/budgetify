@@ -4,6 +4,12 @@
 # balance less its live transaction total; transaction edits therefore
 # recalculate classification rather than freezing the original effects.
 #
+# An account's rows are walked by date, created_at, id. CreditCardFunding
+# orders same-date rows by public id instead, to decide which card a
+# category funds first (#404). That order is not used here: a running
+# balance per account is a different question, and nothing was recorded
+# about it [engineering].
+#
 # An instance is for one read: it memoizes the rows and their split lines,
 # so build a new one after any transaction or split changes.
 class CreditCardLedger
