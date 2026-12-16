@@ -56,7 +56,7 @@ class PayeeCombine
     selected = self.class.manageable(@budget).where(public_id: @payee_ids).lock.to_a
     raise ActiveRecord::RecordNotFound if selected.size != @payee_ids.size
 
-    named = self.class.manageable(@budget).where("LOWER(name) = ?", @name.downcase).first
+    named = self.class.manageable(@budget).named(@name).first
     @kept = named || selected.min_by { |payee| [ payee.name.downcase, payee.id ] }
     sources = selected.reject { |payee| payee.id == @kept.id }
     raise Invalid, TOO_FEW if sources.empty?
@@ -129,7 +129,12 @@ class PayeeCombine
       # name before another payee takes it.
       def restore_payees!(payees, images, order:, kept:)
         ids = images.keys.map(&:to_i).sort_by { |id| (id == kept) == (order == :kept_first) ? 0 : 1 }
-        ids.each { |id| payees.fetch(id).update!(images.fetch(id.to_s)) }
+        ids.each do |id|
+          payee = payees.fetch(id)
+          # Existing duplicates that were combined come back side by side (#459).
+          payee.restored_with = ids
+          payee.update!(images.fetch(id.to_s))
+        end
       end
 
       def move_rows!(budget, moved, &target)

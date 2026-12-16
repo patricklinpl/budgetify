@@ -7,11 +7,28 @@ class Payee < ApplicationRecord
 
   scope :not_deleted, -> { where(deleted: false) }
 
+  # The payees whose name is +text+ by NameCheck.key (#459). [engineering]
+  # Accents count ("Cafe" is not "Café"), case does not, and the case folding
+  # makes "Straße" and "Strasse" one name. Duplicates from before #459 can
+  # match together: the exact spelling comes first, then the lowest id, so
+  # `.first` is the same payee for every caller.
+  scope :named, ->(text) {
+    key = NameCheck.key(text)
+    next none if key.empty?
+
+    where("name_key(payees.name) = ?", key)
+      .order(Arel.sql(sanitize_sql_array([ "CASE WHEN payees.name = ? THEN 0 ELSE 1 END", text.to_s ])), :id)
+  }
+
+  # Payees an Undo restores together with this one. They had their names
+  # side by side before, so they do not count as a clash.
+  attr_accessor :restored_with
+
   before_validation :assign_public_id, on: :create
   before_save :assign_knowledge
 
   validates :name, presence: true, length: { maximum: 500 }
-  validate :name_is_unique_within_plan, unless: :transfer_payee?
+  validate :name_is_unique_within_plan, unless: :transfer_payee?, if: :name_check_due?
 
   # Transfer payees are auto-created per account and managed through the
   # account; the API treats them as read-only (spec: renaming one is a 400).
@@ -29,12 +46,18 @@ class Payee < ApplicationRecord
       knowledge_will_change!
     end
 
+    # A plan can hold duplicates from before #459; saving another field of
+    # one is fine. An Undo that brings a payee back is checked again.
+    def name_check_due?
+      new_record? || name_changed? || (deleted_changed? && !deleted)
+    end
+
     # Duplicate payee names within a plan are rejected (case-insensitive);
     # soft-deleted payees do not block reuse.
     def name_is_unique_within_plan
       return if name.blank?
 
-      clash = budget.payees.not_deleted.where.not(id: id).where("LOWER(name) = ?", name.downcase)
+      clash = budget.payees.not_deleted.where.not(id: [ id, *restored_with ]).named(name)
       errors.add(:name, "has already been taken") if clash.exists?
     end
 end

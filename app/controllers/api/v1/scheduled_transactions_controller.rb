@@ -140,7 +140,7 @@ module Api
             scheduled.payee = payee
             scheduled.transfer_account = payee.transfer_account
           elsif attributes["payee_name"].present?
-            scheduled.payee = plan.payees.not_deleted.find_or_create_by!(name: attributes["payee_name"], budget: plan)
+            scheduled.payee = plan.payees.not_deleted.named(attributes["payee_name"]).first || plan.payees.create!(name: attributes["payee_name"])
             scheduled.transfer_account = nil
           elsif attributes.key?("payee_id")
             scheduled.payee = nil

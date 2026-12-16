@@ -222,8 +222,7 @@ class Issue459PayeeNamesTest < ActionDispatch::IntegrationTest
   end
 
   test "a saved view name is unique in any case of an accented letter" do
-    view = @budget.saved_views.new(name: "Été")
-    view.save!(validate: false)
+    @budget.saved_views.create!(name: "Été")
     clash = @budget.saved_views.new(name: "ÉTÉ")
     clash.valid?
     assert_includes clash.errors[:name], SavedView::NAME_TAKEN

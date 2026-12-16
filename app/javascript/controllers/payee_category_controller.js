@@ -26,7 +26,10 @@ export default class extends Controller {
   fill() {
     if (this.choiceTarget.value === "manual" || this.categoryTarget.disabled || this.categoryTarget.value !== "") return
     const payee = this.payeeKey
-    const option = Array.from(this.payeeTarget.list.options).find((option) => option.value.toLowerCase() === payee)
+    // The exact spelling first, then the payee with the lowest id, as on the server.
+    const matches = Array.from(this.payeeTarget.list.options).filter((option) => this.key(option.value) === payee)
+    const option = matches.find((option) => option.value === this.payeeTarget.value.trim()) ||
+      matches.find((option) => "payeeFirst" in option.dataset) || matches[0]
     const category = option?.dataset.categoryDefault
     if (!category) return
 
@@ -35,5 +38,10 @@ export default class extends Controller {
     this.choiceTarget.value = "suggested"
   }
 
-  get payeeKey() { return this.payeeTarget.value.trim().toLowerCase() }
+  get payeeKey() { return this.key(this.payeeTarget.value) }
+
+  // Close to NameCheck.key on the server, which checks the suggestion again on save.
+  key(text) {
+    return text.trim().normalize("NFC").toUpperCase().toLowerCase().replace(/ς/g, "σ").normalize("NFC")
+  }
 }
