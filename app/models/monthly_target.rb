@@ -173,6 +173,30 @@ class MonthlyTarget
       category.goal_needs_whole_amount == false && category.goal_target_date.present? && category.goal_target.to_i.positive?
   end
 
+  # #58 TARGET-MODE-01: the one-time Fill write from the marked capture.
+  # The older NEED/TBD dated encodings stay read-only under the existing rules.
+  def self.one_time_fill?(category)
+    category.goal_type == "NEED" && category.goal_cadence == 0 && category.goal_cadence_frequency.nil? &&
+      category.goal_needs_whole_amount == false && category.goal_day.nil? &&
+      category.goal_target_date.present? && category.goal_target.to_i.positive?
+  end
+
+  # The one-time capture starts without carry and counts Assigned despite
+  # current-month cash spending. Limit this panel readout to that shape;
+  # amounts carried in, credit activity, and negative or surplus funding need
+  # their own reference evidence. This does not change the installment math.
+  def self.one_time_fill_progress(category, month)
+    return unless one_time_fill?(category) && month == Date.current.beginning_of_month && Date.current <= category.goal_target_date
+    return unless carried(category, month).zero?
+
+    row = category.month_category_for(month)
+    funded = row.budgeted.to_i
+    goal = category.goal_target.to_i
+    return unless funded.between?(0, goal) && row.activity.to_i.between?(-funded, 0) && row.credit_activity.to_i.zero?
+
+    { funded: funded, to_go: goal - funded, percent: funded * 100 / goal }
+  end
+
   # The analysis stops at the saved date. An elapsed date never starts a
   # new cycle and future-month previews are computed separately without writes.
   def self.repeating_dated_period?(category, month)
@@ -270,7 +294,7 @@ class MonthlyTarget
 
   # Targets the target page edits and lets the user switch between.
   def self.editable?(category)
-    monthly?(category) || weekly_on_day?(category) || repeating_dated?(category)
+    monthly?(category) || weekly_on_day?(category) || repeating_dated?(category) || one_time_fill?(category)
   end
 
   # Dates in the month that fall on the weekday. [reference] TARGET-03:
@@ -327,7 +351,7 @@ class MonthlyTarget
   end
 
   # #58 TARGET-DATED-01: match the capture's repeating monthly configuration.
-  # One-time Fill targets remain read-only under the existing rules.
+  # Legacy dated targets not matching either editor shape remain read-only.
   def self.set_repeating_dated!(category, amount, date:, month:, repeat_interval:)
     raise Refused, POSITIVE_AMOUNT_MESSAGE unless amount.to_i.positive?
     raise Refused, "Choose a date." unless date.is_a?(Date)
@@ -338,6 +362,17 @@ class MonthlyTarget
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
     save_target!(category, goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: repeat_interval,
+      goal_target: amount, goal_target_date: date, goal_day: nil, goal_needs_whole_amount: false,
+      goal_creation_month: category.goal_creation_month || month)
+  end
+
+  def self.set_one_time_fill!(category, amount, date:, month:)
+    raise Refused, POSITIVE_AMOUNT_MESSAGE unless amount.to_i.positive?
+    raise Refused, "Choose a valid date in the calendar." unless date.is_a?(Date)
+    raise Refused, "Choose today or a later date." if date < Date.current
+    raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
+
+    save_target!(category, goal_type: "NEED", goal_cadence: 0, goal_cadence_frequency: nil,
       goal_target: amount, goal_target_date: date, goal_day: nil, goal_needs_whole_amount: false,
       goal_creation_month: category.goal_creation_month || month)
   end
