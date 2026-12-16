@@ -338,7 +338,7 @@ module Users
       def inflow_category_option
         @inflow_category_option ||= @account.inflow_category_option(keeping: @scheduled&.category)
       end
-      helper_method :category_options, :inflow_category_option
+      helper_method :category_options
 
       def frequency_options
         ScheduledTransaction::FREQUENCIES.map { |frequency| [ FREQUENCY_LABELS.fetch(frequency), frequency ] }

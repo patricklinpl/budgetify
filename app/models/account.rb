@@ -178,8 +178,9 @@ class Account < ApplicationRecord
   INFLOW_CATEGORY_TYPES = %w[checking savings cash].freeze
 
   # #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json]
-  # "Inflow: Ready to Assign" is offered by the app's forms and the CSV import
-  # for on-budget cash accounts only. [engineering] The v1 API and
+  # A checking inflow can be saved as "Inflow: Ready to Assign". [engineering]
+  # The app's forms and the CSV import offer it on on-budget checking, savings
+  # and cash accounts only. The v1 API and
   # TransactionWriter keep accepting it everywhere (#399). A row that already
   # carries the category (API-created, card opening balance) keeps it as an
   # option so editing another field neither fails nor drops it.

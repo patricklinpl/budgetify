@@ -73,6 +73,115 @@ class Issue397InflowScopeTest < ActionDispatch::IntegrationTest
     assert_empty tx.reload.sub_transactions
   end
 
+  def card_split
+    groceries = @budget.categories.create!(name: "Groceries", category_group: @budget.category_groups.create!(name: "Everyday"))
+    post "/v1/plans/#{@budget.public_id}/transactions",
+      params: api_tx(@card, amount: 10_000, category_id: nil, subtransactions: [ { amount: 4_000, category_id: @rta.public_id }, { amount: 6_000, category_id: groceries.public_id } ]),
+      headers: @auth, as: :json
+    assert_response :created
+    [ @budget.transactions.find_by!(public_id: response.parsed_body.dig("data", "transaction", "id")), groceries ]
+  end
+
+  def save_split(tx, *lines)
+    rows = lines.each_with_index.to_h { |(category, inflow, memo), i| [ i.to_s, { payee: "", category_id: category.public_id, memo: memo.to_s, outflow: "", inflow: inflow } ] }
+    patch users_budget_account_transaction_split_path(@budget.public_id, tx.account.public_id, tx.public_id),
+      params: { split: { outflow: "", inflow: "10.00", rows: rows }, split_action: "save" }, headers: TURBO
+  end
+
+  def live_lines(tx)
+    tx.sub_transactions.not_deleted.order(:id).pluck(:amount, :category_id, :memo)
+  end
+
+  # [engineering] New card money must not reach Ready to Assign (#399).
+  test "a card split with the category on one line cannot gain it on another" do
+    tx, groceries = card_split
+    before = live_lines(tx)
+
+    save_split(tx, [ @rta, "4.00" ], [ @rta, "6.00" ])
+    assert_response :unprocessable_entity
+    assert_select "body", text: /Choose a category from the list/
+    assert_equal before, live_lines(tx)
+    assert_equal [ 4_000, 6_000 ], live_lines(tx).map(&:first)
+    assert_equal [ @rta.id, groceries.id ], live_lines(tx).map(&:second)
+  end
+
+  test "a card split lists the category only on the line that has it" do
+    tx, _ = card_split
+    get edit_users_budget_account_transaction_split_path(@budget.public_id, @card.public_id, tx.public_id)
+    assert_select "select#split_rows_0_category_id option[selected][value='#{@rta.public_id}']"
+    assert_select "select#split_rows_1_category_id option", minimum: 2
+    assert_select "select#split_rows_1_category_id option[value='#{@rta.public_id}']", count: 0
+  end
+
+  test "a memo edit of a card split that has the category still works" do
+    tx, groceries = card_split
+    save_split(tx, [ @rta, "4.00", "noted" ], [ groceries, "6.00" ])
+    assert_response :redirect
+    assert_equal [ [ 4_000, @rta.id, "noted" ], [ 6_000, groceries.id ] ], live_lines(tx).map { |l| l.compact_blank }
+  end
+
+  test "the category can move to the other line of a card split" do
+    tx, groceries = card_split
+    save_split(tx, [ groceries, "4.00" ], [ @rta, "6.00" ])
+    assert_response :redirect
+    assert_equal [ groceries.id, @rta.id ], live_lines(tx).map(&:second)
+
+    save_split(tx, [ @rta, "4.00" ], [ @rta, "6.00" ])
+    assert_response :unprocessable_entity
+  end
+
+  test "a checking split can put the category on every line" do
+    groceries = @budget.categories.create!(name: "Groceries", category_group: @budget.category_groups.create!(name: "Everyday"))
+    writer = TransactionWriter.new(@budget)
+    tx = writer.persist_new!(writer.build("account_id" => @checking.public_id, "date" => Date.current.iso8601, "amount" => 10_000))
+    get edit_users_budget_account_transaction_split_path(@budget.public_id, @checking.public_id, tx.public_id)
+    assert_select "select#split_rows_1_category_id option[value='#{@rta.public_id}']"
+    save_split(tx, [ groceries, "4.00" ], [ groceries, "6.00" ])
+    assert_response :redirect
+    save_split(tx, [ @rta, "4.00" ], [ @rta, "6.00" ])
+    assert_response :redirect
+    assert_equal [ @rta.id, @rta.id ], live_lines(tx).map(&:second)
+  end
+
+  def employer_history(rta:, groceries:)
+    category = @budget.categories.create!(name: "Groceries", category_group: @budget.category_groups.create!(name: "Everyday"))
+    writer = TransactionWriter.new(@budget)
+    { @rta => [ rta, 2_000_000 ], category => [ groceries, 20_000 ] }.each do |cat, (count, amount)|
+      count.times do
+        writer.persist_new!(writer.build("account_id" => @checking.public_id, "date" => Date.current.iso8601, "amount" => amount, "payee_name" => "Employer", "category_id" => cat.public_id))
+      end
+    end
+    category
+  end
+
+  def imported_category(account, amount)
+    csv = "Date,Payee,Memo,Amount\n#{Date.current.iso8601},Employer,,#{amount}\n"
+    plan = CsvImport.plan(csv, account: account, date_format: :iso)
+    plan.rows.sole.category
+  end
+
+  # #397 [engineering] For an inflow on an account that offers it, the category
+  # competes for the payee's usual category.
+  test "an imported inflow takes the category when it is the payee's usual one" do
+    employer_history(rta: 5, groceries: 1)
+    assert_equal @rta, imported_category(@checking, "2500.00")
+  end
+
+  test "an imported inflow takes the ordinary category when that is the payee's usual one" do
+    groceries = employer_history(rta: 1, groceries: 5)
+    assert_equal groceries, imported_category(@checking, "2500.00")
+  end
+
+  test "an imported outflow for the same payee passes over the category" do
+    groceries = employer_history(rta: 5, groceries: 1)
+    assert_equal groceries, imported_category(@checking, "-25.00")
+  end
+
+  test "a card import for the same payee passes over the category" do
+    groceries = employer_history(rta: 5, groceries: 1)
+    assert_equal groceries, imported_category(@card, "2500.00")
+  end
+
   test "editing a row that already has the category keeps it when another field is saved" do
     [ @card, @tracking ].each do |account|
       post "/v1/plans/#{@budget.public_id}/transactions", params: api_tx(account), headers: @auth, as: :json

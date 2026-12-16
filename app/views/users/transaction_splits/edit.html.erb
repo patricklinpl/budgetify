@@ -63,11 +63,8 @@
             <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]" data-transfer-payee-target="category"<%= " disabled" if current_transfer %>>
               <option value="">No category</option>
               <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
-              <%# #397 [reference] show RTA first for eligible cash accounts. %>
-              <% if inflow_category_option %>
-                <option value="<%= inflow_category_option.public_id %>"<%= " selected" if inflow_category_option.public_id == row[:category_id] && !current_transfer %>><%= Budget::INFLOW_CATEGORY_NAME %></option>
-              <% end %>
-              <% category_options.reject { |category| inflow_category_option && category.id == inflow_category_option.id }.each do |category| %>
+              <%# #397 [engineering] "Inflow: Ready to Assign", when offered, is first in the list. %>
+              <% category_options_for(row, index).each do |category| %>
                 <option value="<%= category.public_id %>"<%= " selected" if category.public_id == row[:category_id] && !current_transfer %>><%= category.name %></option>
               <% end %>
             </select>

@@ -635,7 +635,7 @@ module Users
       def inflow_category_option
         @inflow_category_option ||= @account.inflow_category_option(keeping: @transaction&.category)
       end
-      helper_method :category_options, :inflow_category_option
+      helper_method :category_options
 
       # #60 TX-01 [reference, captured 2026-12-15]: picking an existing payee in
       # Add Transaction fills Category with that payee's last-used category.
