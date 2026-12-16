@@ -48,7 +48,9 @@ class PlanHeaderControlsTest < ApplicationSystemTestCase
     assert_equal ENABLED_CHIPS, links
     assert_equal "true", page.evaluate_script("document.querySelector('a.shell-chip--active').getAttribute('aria-current')")
     assert_selector ".shell-header--plan .shell-chip--active", text: "All"
-    assert_selector ".shell-header--plan .shell-button[disabled]", text: "Add Category Group"
+    # #56 CAT-01: Add Category Group is a real control now [reference]; the
+    # remaining placeholders stay disabled.
+    assert_selector ".shell-header--plan .shell-button:not([disabled])", text: "Add Category Group"
   end
 
   %w[light dark].each do |theme|

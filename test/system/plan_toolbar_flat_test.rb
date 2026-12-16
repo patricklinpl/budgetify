@@ -45,8 +45,10 @@ class PlanToolbarFlatTest < ApplicationSystemTestCase
         assert_equal "rgba(0, 0, 0, 0)", r["bg"], r.inspect
       end
     end
-    assert_equal [ "Add Category Group", "Undo", "Redo" ], rows.select { |r| r["dis"] }.map { |r| r["t"] }
-    assert_equal [ "Recent Moves" ], rows.reject { |r| r["dis"] }.map { |r| r["t"] }
+    # #56 CAT-01: Add Category Group is enabled [reference]; Undo and Redo keep
+    # the disabled dashed outline.
+    assert_equal [ "Undo", "Redo" ], rows.select { |r| r["dis"] }.map { |r| r["t"] }
+    assert_equal [ "Add Category Group", "Recent Moves" ], rows.reject { |r| r["dis"] }.map { |r| r["t"] }
   end
 
   %w[light dark].each do |theme|
@@ -54,7 +56,7 @@ class PlanToolbarFlatTest < ApplicationSystemTestCase
       visit users_budget_path(@plan.public_id)
       page.execute_script("document.documentElement.setAttribute('data-theme','#{theme}')")
       rows = page.evaluate_script(ROWS_JS).reject { |r| r["dis"] }
-      assert_equal 1, rows.size
+      assert_equal 2, rows.size
       puts "TOOLBAR_CONTRAST #{theme} #{rows.map { |r| "#{r['t']}=#{r['ratio']}" }.join(' ')}"
       rows.each { |r| assert_operator r["ratio"], :>=, 4.5, "#{r['t']} contrast #{r['ratio']}:1 in #{theme}" }
     end

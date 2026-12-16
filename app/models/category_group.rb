@@ -7,6 +7,22 @@ class CategoryGroup < ApplicationRecord
   scope :not_deleted, -> { where(deleted: false) }
 
   before_validation :assign_public_id, on: :create
+  # #56 CAT-01: the plan grid's Add Category (+) is offered on ordinary groups
+  # only. Credit Card Payments is system-managed: one payment category per
+  # credit account, each paired to its card (YNAB docs: Credit Card Payments
+  # guide), so a manually created, unpaired category has no place there. The
+  # reference fixture does not capture the affordance on that group; this is
+  # [engineering] from the paired-payment invariant.
+  def category_creation_allowed?
+    name != Budget::CREDIT_CARD_PAYMENTS_GROUP_NAME
+  end
+
+  # Groups made outside the plan toolbar (Fresh Start, card payment groups,
+  # the API) append in creation order; the toolbar places its group at the
+  # top of the plan itself [reference].
+  before_validation on: :create do
+    self.position ||= (budget.category_groups.maximum(:position) || 0) + 1 if budget
+  end
   before_save :assign_knowledge
 
   validates :name, presence: true, length: { maximum: 50 }
