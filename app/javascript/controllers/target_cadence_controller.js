@@ -1,21 +1,25 @@
 import { Controller } from "@hotwired/stimulus"
 
-// #58 TARGET-03: the target editor's Repeats choice. Weekly shows the
-// required day-of-the-week select and relabels the amount; Monthly hides the
-// select and disables it so it is not sent. The form controller re-checks
-// Save after each switch (a required empty day keeps Save disabled).
+// #58: weekly needs a weekday; repeating by date needs a date and interval.
+// Only the active mode's fields are submitted or included in form validation.
 export default class extends Controller {
-  static targets = [ "weekly", "dayField", "day", "modeField" ]
+  static targets = [ "weekly", "dayField", "day", "modeField", "dated", "datedFields", "date", "interval" ]
 
   toggle() {
     const weekly = this.weeklyTarget.checked
+    const dated = this.datedTarget.checked
     this.dayFieldTarget.hidden = !weekly
-    if (this.hasModeFieldTarget) this.modeFieldTarget.hidden = weekly
     this.dayTarget.disabled = !weekly
     this.dayTarget.required = weekly
+    this.datedFieldsTarget.hidden = !dated
+    this.datedFieldsTarget.disabled = !dated
+    this.dateTarget.disabled = !dated
+    this.intervalTarget.disabled = !dated
+    this.modeFieldTarget.hidden = weekly || dated
+    this.modeFieldTarget.disabled = weekly || dated
     const label = this.element.closest("form")?.querySelector("[data-target-cadence-label]")
     const refill = this.element.querySelector("input[name='target[mode]']:checked")?.value === "refill"
-    if (label) label.textContent = weekly ? "Set aside every week" : (refill ? "Refill up to each month" : "Set aside every month")
+    if (label) label.textContent = weekly ? "Set aside every week" : (dated ? "Refill up to" : (refill ? "Refill up to each month" : "Set aside every month"))
     this.dayTarget.dispatchEvent(new Event("input", { bubbles: true }))
   }
 }
