@@ -306,6 +306,44 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     end
   end
 
+  def submit_form!(shown, fields)
+    patch sched_path, params: { expected_date: JAN.iso8601, shown_split: shown, scheduled_transaction: { date: "2027-01-05", frequency: "weekly", payee: "Grocer", memo: "from the form", **fields } }.compact, headers: TURBO
+  end
+
+  def assert_stale_form
+    before = [ @sched.reload.attributes, lines, UndoStep.count, @budget.payees.count, rows.count ]
+    yield
+    assert_redirected_to register_path
+    assert_equal Users::ScheduledTransactionsController::STALE_FORM, flash[:alert]
+    assert_equal before, [ @sched.reload.attributes, lines, UndoStep.count, @budget.payees.count, rows.count ]
+  end
+
+  test "two tabs: a form that showed the ordinary schedule is refused after the other tab split it" do
+    get edit_path
+    assert_select "input[type=hidden][name=shown_split][value=false]"
+    split!
+    assert_stale_form { submit_form!("false", { outflow: "", inflow: "" }) }
+  end
+
+  test "two tabs: a form that showed the split is refused after the other tab undid the split" do
+    split!
+    get edit_path, headers: TURBO
+    assert_select "input[type=hidden][name=shown_split][value=true]"
+    history_step(:undo)
+    assert_not @sched.reload.split?
+    assert_stale_form { submit_form!("true", {}) }
+    assert_equal [ -30_000, @groceries.id ], [ @sched.amount, @sched.category_id ]
+  end
+
+  test "an ordinary schedule's update with neither an outflow nor an inflow key is refused; emptying both fields saves" do
+    assert_stale_form { submit_form!(nil, {}) }
+    assert_stale_form { submit_form!(nil, { category_id: @vacation.public_id }) }
+
+    submit_form!("false", { outflow: "", inflow: "" })
+    assert_equal "Scheduled transaction saved.", flash[:notice]
+    assert_equal 0, @sched.reload.amount
+  end
+
   test "a crafted split row that is not a hash is read as an empty row" do
     patch split_path, params: { split_action: "save", split: { outflow: "30.00", rows: { "0" => "x", "1" => row(-20_000, category: @groceries), "2" => row(-10_000, category: @vacation) } } }, headers: TURBO
     assert_redirected_to register_path

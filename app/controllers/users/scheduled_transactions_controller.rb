@@ -11,7 +11,8 @@ module Users
   # by TransferPayeeText, as in the ordinary transaction editor; the API's transfer_account semantics).
   # A split schedule (#407) is edited here for its date, frequency, payee and
   # memo; its amount and lines are edited in ScheduledSplitsController, and an
-  # update that carries an amount or category is refused as a stale form. Every lookup is scoped to the
+  # update from a form that showed it differently (split or not), or that
+  # carries an amount or category for a split, is refused as a stale form. Every lookup is scoped to the
   # current user's plan and this account; other ids are a 404.
   class ScheduledTransactionsController < ApplicationController
     include TransferPayeeText
@@ -82,8 +83,7 @@ module Users
 
     def update
       @form = form_from_params
-      # The form of a split schedule sends neither: this one was loaded before the split.
-      if split? && @form.values_at(:outflow, :inflow, :category_id).any?(&:present?)
+      if stale_form?
         redirect_to register_path, alert: STALE_FORM
         return
       end
@@ -194,6 +194,18 @@ module Users
         raise ActiveRecord::RecordNotFound unless @scheduled.frequency == "never"
 
         redirect_to register_path, alert: ScheduledEntry::ALREADY_GONE
+      end
+
+      # The form says whether it showed a split (#407), so one loaded before
+      # another tab split or unsplit the schedule saves nothing. Without that
+      # field: a split takes no amount or category, and an ordinary schedule
+      # needs an amount key, or it would be saved as 0.00.
+      def stale_form?
+        return true if params.key?(:shown_split) && params[:shown_split].to_s != split?.to_s
+        return @form.values_at(:outflow, :inflow, :category_id).any?(&:present?) if split?
+
+        raw = params[:scheduled_transaction]
+        !(raw.is_a?(ActionController::Parameters) && (raw.key?(:outflow) || raw.key?(:inflow)))
       end
 
       def untouched_dates?

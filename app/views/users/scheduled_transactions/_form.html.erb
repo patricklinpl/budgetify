@@ -15,6 +15,7 @@
       data: { controller: "form submit", action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update turbo:submit-end->submit#end" } do %>
   <% if scheduled %>
     <%= hidden_field_tag :expected_date, params[:expected_date].presence || scheduled.date_next.iso8601, id: nil %>
+    <%= hidden_field_tag :shown_split, split.to_s, id: nil %>
   <% else %>
     <%= hidden_field_tag :submission_id, params[:submission_id].presence || SecureRandom.uuid, id: nil %>
   <% end %>
