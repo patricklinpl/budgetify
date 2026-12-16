@@ -89,7 +89,8 @@ module Users
           pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
       end
       @field_errors = {}
-      @field_errors["account_name"] = name_error unless PlanLifecycle.clean_name(@form[:name])
+      name_error = account_name_error(@form[:name], record: @account)
+      @field_errors["account_name"] = name_error if name_error
       @field_errors["account_note"] = "The note can be up to 2000 characters." if @form[:note].length > 2000
       @field_errors.merge!(validate_loan_edit(@form)) if @account.loan?
       @errors = @field_errors.values
@@ -288,13 +289,13 @@ module Users
       # every omitted or malformed field gets its own message at once.
       def validate_new(form)
         errors = {}
-        errors["account_name"] = name_error unless PlanLifecycle.clean_name(form[:name])
+        errors["account_name"] = account_name_error(form[:name])
         errors["account_type"] = "Choose an account type." unless Account::SAVE_TYPES.include?(form[:type]) || loan_type?(form[:type])
         balance, error = parse_money(form[:balance], subject: "The current balance",
           invalid: "Enter the current balance as a number such as 1000.00 or -50.25.")
         errors["account_balance"] = error if error
         errors.merge!(validate_loan(form, balance)) if loan_type?(form[:type])
-        errors
+        errors.compact
       end
 
       # balance is nil when the balance itself was refused; the loan's own
@@ -321,8 +322,9 @@ module Users
         when "existing"
           errors["account_pair_category"] = "Choose a category to pair, or skip pairing." unless paired_category(form)
         when "new"
-          errors["account_pair_name"] = "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(form[:pair_name])
-          errors["account_pair_group"] = "Choose a category group for the new category." unless pair_group(form)
+          group = pair_group(form)
+          errors["account_pair_group"] = "Choose a category group for the new category." unless group
+          errors["account_pair_name"] = paired_category_name_error(form[:pair_name], group)
         end
         errors
       end
@@ -355,6 +357,17 @@ module Users
 
       def paired_category(form)
         @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).find_by(public_id: form[:pair_category])
+      end
+
+      # A loan's "new category" is created in the chosen group, so it takes
+      # Add Category's empty and duplicate rules (#403).
+      def paired_category_name_error(name, group)
+        return "The category name is required." if name.to_s.strip.empty?
+        return "Enter a name for the new category, up to #{PlanLifecycle::MAX_NAME_LENGTH} characters." unless PlanLifecycle.clean_name(name)
+        return nil unless group
+        return "A category with this name already exists in this group" if NameCheck.category_taken?(group, name)
+
+        nil
       end
 
       def pair_group(form)
@@ -424,8 +437,15 @@ module Users
         format("%.2f", value / 1000.0)
       end
 
-      def name_error
-        "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters."
+      # [reference] both messages on rename: fixtures accounts/rename_account/
+      # {empty_name,duplicate_name_save}.json. [inferred] adding an account
+      # follows the same rule (#403).
+      def account_name_error(name, record: nil)
+        return "The account name is required." if name.to_s.strip.empty?
+        return "Enter an account name of up to #{PlanLifecycle::MAX_NAME_LENGTH} characters, without control characters." unless PlanLifecycle.clean_name(name)
+        return "This account name already exists." if NameCheck.taken?(@budget.accounts, name, record: record)
+
+        nil
       end
   end
 end

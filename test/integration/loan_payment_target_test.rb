@@ -52,6 +52,32 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # [engineering] #403: a refused save re-renders with the submitted choices.
+  test "a refused debt payment target keeps the submitted due day and payoff month" do
+    month = Date.current.beginning_of_month.next_year(4).strftime("%Y-%m")
+    patch @target_path, params: { target: { amount: "0", due_day: "15", payoff_month: month } }
+
+    assert_response :unprocessable_entity
+    assert_select "#target_amount-err", "Targets require a positive amount."
+    assert_select "select[name=?] option[selected]", "target[due_day]", count: 1
+    assert_select "select[name=?] option[value='15'][selected]", "target[due_day]"
+    assert_select "input[name=?][value=?]", "target[payoff_month]", month
+    assert_select "[data-debt-target-target=dateLabel]", Date.strptime(month, "%Y-%m").strftime("%b %Y")
+    assert_select "form[data-debt-target-payoff-month-value=?]", month
+    assert_not MonthlyTarget.any?(@cat.reload)
+  end
+
+  test "a refused debt payment target keeps Last Day of Month and a cleared payoff month" do
+    patch @target_path, params: { target: { amount: "400", due_day: "15" } }
+    patch @target_path, params: { target: { amount: "0", due_day: "", payoff_month: "" } }
+
+    assert_response :unprocessable_entity
+    assert_select "select[name=?] option[value=''][selected]", "target[due_day]"
+    assert_select "input[name=?]", "target[payoff_month]" do |fields|
+      assert_predicate fields.first["value"].to_s, :empty?
+    end
+  end
+
   test "saving 400 monthly shows 400 needed / 0 assigned / 400 underfunded and keeps the payment [reference]" do
     patch @target_path, params: { target: { amount: "400" } }
     assert_redirected_to @target_path
@@ -138,7 +164,7 @@ class LoanPaymentTargetTest < ActionDispatch::IntegrationTest
   test "a debt target can be removed and rejects a zero amount" do
     patch @target_path, params: { target: { amount: "0" } }
     assert_response :unprocessable_entity
-    assert_select "#target_amount-err", text: /Enter an amount above zero/
+    assert_select "#target_amount-err", text: /Targets require a positive amount/
     assert_nil @cat.reload.goal_type
 
     patch @target_path, params: { target: { amount: "400" } }

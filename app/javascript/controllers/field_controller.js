@@ -10,7 +10,7 @@ export default class extends Controller {
   static targets = [ "input", "error", "status" ]
   // defer: the server owns the result (grid rows). Commit keeps the typed text,
   // announces "Saving" and never claims "Saved" or reformats with a currency.
-  static values = { kind: String, committed: String, defer: Boolean, serverBaseline: Boolean, allowBlank: Boolean }
+  static values = { kind: String, committed: String, defer: Boolean, serverBaseline: Boolean, allowBlank: Boolean, emptyMessage: String }
 
   connect() {
     if (!this.hasCommittedValue) this.committedValue = this.inputTarget.value
@@ -32,7 +32,9 @@ export default class extends Controller {
     if (this.allowBlankValue && !this.inputTarget.required && text.trim() === "") {
       result = { ok: true, display: "", raw: "" }
     } else if (this.kindValue === "currency") {
-      const r = evaluateCurrency(text)
+      let r = evaluateCurrency(text)
+      // A field can word its own refusal of an empty amount (#403).
+      if (!r.ok && this.emptyMessageValue && text.replace(/[$\s]/g, "") === "") r = { ok: false, error: this.emptyMessageValue }
       result = r.ok ? { ok: true, display: formatMilliunits(r.milliunits), raw: r.milliunits } : r
     } else if (this.kindValue === "date") {
       const iso = parseDate(text)

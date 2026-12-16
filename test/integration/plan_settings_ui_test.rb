@@ -37,7 +37,7 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
       post users_budgets_path, params: { budget: { name: "  " } }
     end
     assert_response :unprocessable_entity
-    assert_select "#new_plan_error", /Enter a plan name/
+    assert_select "#new_plan_error", "The plan name is required."
     assert_select "input[aria-invalid=true][aria-describedby~=new_plan_error]"
   end
 
