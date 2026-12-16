@@ -52,6 +52,37 @@ class YnabParityModelTest < ActiveSupport::TestCase
     end
   end
 
+  # YNAB's available for one category, from the last December calculation in the fixture.
+  def recorded_available(path, category)
+    found = nil
+    collect = lambda do |node|
+      case node
+      when Hash
+        found = node["balance"] if node["id"] == "mcbc/2026-12/#{category}" && node.key?("balance")
+        node.each_value(&collect)
+      when Array then node.each(&collect)
+      end
+    end
+    collect.call(JSON.parse(Rails.root.join("fixtures/undocumented", path).read).values_at("response", "other_exchanges"))
+    found
+  end
+
+  # In the fixtures, category_5 is the spending category, category_15 the Visa
+  # payment category and category_16 the Mastercard payment category. Nothing
+  # else funds either card. The model takes same-date rows in the order given,
+  # so they are given in YNAB's funding order, Mastercard first [inferred] (#404).
+  %w[same_date_multi_card same_date_multi_card_reverse_entry].each do |scenario|
+    test "[reference] card funding in #{scenario}" do
+      path = "month_rollover/preview/#{scenario}.json"
+      recorded = { visa: recorded_available(path, "category_15"), mastercard: recorded_available(path, "category_16") }
+      recorded.each_value { |available| assert_operator available, :>, 0, "the fixture must hold a funded payment category" }
+      rows = [ Row.new(:mastercard, :phone, "2026-12-11", -20_000), Row.new(:visa, :phone, "2026-12-11", -20_000) ]
+      december = solve(rows, assigned: { phone: 30_000 }, categories: %i[phone])["2026-12"]
+      assert_equal recorded, december.payments.transform_values { |values| values[:available] }
+      assert_equal recorded_available(path, "category_5"), december.categories[:phone][:available]
+    end
+  end
+
   test "[reference] uncategorized cash spending, with an inflow to Ready to Assign" do
     rows = [ Row.new(:checking, nil, "2026-12-14", -12_500), Row.new(:checking, nil, "2026-12-15", -4_250), Row.new(:checking, :income, "2026-12-15", 7_000) ]
     assert_recorded "register/file_import/csv_import.json", solve(rows)

@@ -87,8 +87,8 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
   test "credit part plus cash part equals the shortfall" do
     values = [ -50, -30, -20, -10, -1, 0, 1, 10, 20, 30, 50 ]
     (1..60).each do |shortfall|
-      values.product(values).each do |activity, credit_activity|
-        cash, credit = MonthCategory.overspend_split(-shortfall, activity, credit_activity)
+      values.each do |credit_activity|
+        cash, credit = MonthCategory.overspend_split(-shortfall, credit_activity)
         assert_equal shortfall, cash + credit
         assert_operator cash, :>=, 0
         assert_equal [ shortfall, [ -credit_activity, 0 ].max ].min, credit
@@ -100,7 +100,7 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
     mixed_state
     row = @entertainment.month_categories.find_by!(month: DEC)
     assert_equal(-35_000, row.budgeted + row.activity)
-    assert_equal(-35_000, MonthCategory.overspend_split(-35_000, row.activity, -25_000).sum * -1)
+    assert_equal(-35_000, MonthCategory.overspend_split(-35_000, -25_000).sum * -1)
   end
 
   test "the smallest uncategorized case takes 10 from next month only" do

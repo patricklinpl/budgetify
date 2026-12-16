@@ -19,9 +19,20 @@
 #   budgeted amounts are handled by the generic month-category flow.
 #
 # Amounts are derived at read time from stored month aggregates and
-# transactions. Retroactive edits recalculate the result. Date/creation
-# tie-breaking is a deterministic implementation choice, not a claim of
-# verified YNAB ordering for multi-card backdated edits.
+# transactions. Retroactive edits recalculate the result.
+#
+# A category's money covers its card purchases earliest date first. Purchases
+# on the same date go in order of the transaction's public id, and the lines
+# of one split in their own order (created_at, id), so neither the order of
+# entry nor an edit decides which card is funded, unless an inflow on that
+# date takes a card past zero (see CreditCardLedger). Entry order is ruled out
+# [reference: month_rollover/preview/same_date_multi_card.json and
+# same_date_multi_card_reverse_entry.json]; lowest id first fits the recorded
+# pairs but is not proven by them [inferred] (#404).
+#
+# Only funding uses this order. CreditCardLedger walks an account by date,
+# created_at, id: a running balance per account is a different question, and
+# nothing was recorded about it [engineering].
 class CreditCardFunding
   def initialize(budget)
     @budget = budget
@@ -79,25 +90,25 @@ class CreditCardFunding
         balance_end = start + current.budgeted.to_i + current.activity.to_i
         credit_short = 0
         if balance_end.negative?
-          _cash, credit_short = MonthCategory.overspend_split(balance_end, current.activity, credit_activity)
+          _cash, credit_short = MonthCategory.overspend_split(balance_end, credit_activity)
         end
         pool = credit_total - credit_short
 
         # Deterministic replay approximates the documented purchase move ("YNAB
         # automatically moves the money to cover the purchase" -
         # Handling Credit Cards in YNAB: An Overview): the category's
-        # funded pool covers this month's credit transactions in entry
-        # order (date, then creation); a categorized refund moves money
+        # funded pool covers this month's credit transactions in funding
+        # order (see the class comment); a categorized refund moves money
         # back into the pool (and out of that card's payment category)
         # where it lands.
         entries = []
         Transaction.not_deleted.where(budget_id: @budget.id, account_id: credit_account_ids, date: month..month.end_of_month).includes(:sub_transactions).each do |transaction|
           if transaction.sub_transactions.not_deleted.any?
             transaction.sub_transactions.not_deleted.each do |sub|
-              entries << [ transaction.date, sub.created_at, transaction.account_id, ledger.sub_credit_amount(sub) ] if sub.category_id == category.id
+              entries << [ [ transaction.date, transaction.public_id, sub.created_at, sub.id ], transaction.account_id, ledger.sub_credit_amount(sub) ] if sub.category_id == category.id
             end
           elsif transaction.category_id == category.id
-            entries << [ transaction.date, transaction.created_at, transaction.account_id, ledger.credit_amount(transaction) ]
+            entries << [ [ transaction.date, transaction.public_id ], transaction.account_id, ledger.credit_amount(transaction) ]
           end
         end
         # Every amount here is the ledger's debt part, so a refund counts
@@ -105,10 +116,10 @@ class CreditCardFunding
         # net funded spending but also release funds for other purchases.
         # Start with the gross covered pool; subtract refunds once, during
         # replay (including refund-only months).
-        pool += entries.sum { |_date, _created_at, _account_id, amount| [ amount, 0 ].max }
+        pool += entries.sum { |_order, _account_id, amount| [ amount, 0 ].max }
         pool = [ pool, 0 ].max
-        entries.sort_by! { |date, created_at, _account_id, _amount| [ date, created_at ] }
-        entries.each do |_date, _created_at, account_id, amount|
+        entries.sort_by!(&:first)
+        entries.each do |_order, account_id, amount|
           if amount.negative?
             covered = [ -amount, pool ].min
             result[account_id] += covered

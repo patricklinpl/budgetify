@@ -185,7 +185,7 @@ class CreditCardPaymentsApiTest < ActionDispatch::IntegrationTest
     assert_includes names, "Visa"
   end
 
-  test "multi-card partial funding covers credit spending in entry order" do
+  test "multi-card partial funding covers credit spending in date order" do
     visa = create_credit_card("Visa")
     amex = create_credit_card("Amex")
     assign_budgeted(@groceries, 30_000, month: last_month)
@@ -358,8 +358,9 @@ class CreditCardPaymentsApiTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # Same-date ties: the reference allocation rule is unknown (#57 MONEY-06,
-  # untested), so this asserts only invariants, never which card is funded.
+  # Same-date ties go to the lowest public id (#404, see
+  # same_date_card_order_test.rb). Ids are random here, so this asserts only
+  # invariants, never which card is funded.
   test "same-date two-card allocation conserves funded money regardless of creation order" do
     [ %w[CardA CardB], %w[CardB CardA] ].each_with_index do |names, index|
       category = @group.categories.create!(budget: @plan, name: "Tie #{index}")
