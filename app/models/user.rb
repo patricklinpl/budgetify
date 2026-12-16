@@ -1,6 +1,8 @@
 require "securerandom"
 
 class User < ApplicationRecord
+  include KnowledgeCounter
+
   has_secure_password
   has_many :sessions, dependent: :destroy
   has_many :budgets, dependent: :destroy
@@ -14,8 +16,7 @@ class User < ApplicationRecord
   # requests (last_knowledge_of_server) on the plans list are evaluated
   # against this counter.
   def next_server_knowledge!
-    increment!(:server_knowledge)
-    server_knowledge
+    increment_server_knowledge!
   end
 
   private

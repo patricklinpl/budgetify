@@ -1,6 +1,8 @@
 require "securerandom"
 
 class Budget < ApplicationRecord
+  include KnowledgeCounter
+
   belongs_to :user
   has_many :accounts, dependent: :destroy
   has_many :payees, dependent: :destroy
@@ -59,12 +61,13 @@ class Budget < ApplicationRecord
   # under /v1/plans/{plan_id}/... are evaluated against this counter;
   # child entities stamp their knowledge from it.
   def next_knowledge!
-    increment!(:server_knowledge)
     # A child write is also a plan change. Keep both summary metadata
     # and the documented plans-list delta extension current. Reads use
-    # update_column(:last_used_at) and do not call this method.
-    update_columns(updated_at: Time.current, knowledge: user.next_server_knowledge!)
-    server_knowledge
+    # update_column(:last_used_at) and do not call this method. Both
+    # counters commit together, and with the caller's transaction if any.
+    transaction do
+      increment_server_knowledge!(updated_at: Time.current, knowledge: user.next_server_knowledge!)
+    end
   end
 
   # The plan's persisted currency format (spec: CurrencyFormat schema).
