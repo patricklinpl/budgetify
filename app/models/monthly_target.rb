@@ -252,7 +252,9 @@ class MonthlyTarget
     category.goal_target.to_i * weekly_due_dates(category, month).size
   end
 
-  # [reference] fixtures targets/validation/*.json (#403).
+  # [reference] the wording for a monthly target: fixtures targets/validation/
+  # *.json (#403). [inferred] the same wording for weekly and debt targets;
+  # both fixtures are of a monthly target.
   POSITIVE_AMOUNT_MESSAGE = "Targets require a positive amount.".freeze
 
   def self.set!(category, amount, month:, refill: false)
@@ -298,8 +300,7 @@ class MonthlyTarget
   end
 
   def self.set_debt!(category, amount, month:, payoff_month: nil, due_day: nil)
-    # [reference] YNAB fixtures targets/validation: targets require a positive amount.
-    raise Refused, "Targets require a positive amount." unless amount.to_i.positive?
+    raise Refused, POSITIVE_AMOUNT_MESSAGE unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !debt?(category)
     raise Refused, "A debt payment target belongs on a category paired with an open loan account." unless category.loan_paired?
     unless due_day.nil? || (due_day.is_a?(Integer) && due_day.between?(1, 31))

@@ -89,7 +89,8 @@ module Users
           pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
       end
       @field_errors = {}
-      @field_errors["account_name"] = account_name_error(@form[:name], record: @account)
+      name_error = account_name_error(@form[:name], record: @account)
+      @field_errors["account_name"] = name_error if name_error
       @field_errors["account_note"] = "The note can be up to 2000 characters." if @form[:note].length > 2000
       @field_errors.merge!(validate_loan_edit(@form)) if @account.loan?
       @errors = @field_errors.values

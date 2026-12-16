@@ -6,7 +6,8 @@
 # [engineering] Names are compared trimmed and ignoring letter case, against
 # rows that are not deleted. Closed accounts and hidden categories count. The
 # recording only shows exact duplicates; case, spaces, closed, hidden and
-# deleted rows are [unverified] in YNAB.
+# deleted rows are [unverified] in YNAB. [engineering] both sides are also
+# NFC normalized and trimmed of Unicode spaces, so look-alike names match.
 module NameCheck
   # relation: the rows the name must be unique among. record: the row being
   # edited, if any. Keeping its own name is never a conflict, so a plan that
@@ -28,6 +29,8 @@ module NameCheck
   end
 
   def self.key(name)
-    name.to_s.strip.downcase(:fold)
+    # scrub first: unicode_normalize raises on bytes that are not valid UTF-8.
+    text = name.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+    text.unicode_normalize(:nfc).gsub(/\A[[:space:]]+|[[:space:]]+\z/, "").downcase(:fold).unicode_normalize(:nfc)
   end
 end

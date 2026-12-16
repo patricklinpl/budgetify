@@ -8,7 +8,8 @@ require "test_helper"
 # plan_settings/rename/empty_name.json and targets/validation/
 # {empty_amount,zero_amount}.json. [inferred] adding an account follows the
 # rename rule. Case, spaces, closed, hidden, deleted and unchanged-name
-# behavior is [engineering]; YNAB's is [unverified].
+# behavior is [engineering]; YNAB's is [unverified]. The target message is
+# [reference] for a monthly target and [inferred] for weekly and debt targets.
 class DuplicateNamesTest < ActionDispatch::IntegrationTest
   ACCOUNT_TAKEN = "This account name already exists."
   CATEGORY_TAKEN = "A category with this name already exists in this group"
@@ -60,6 +61,51 @@ class DuplicateNamesTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # [engineering] NFC, Unicode spaces trimmed, case folded.
+  test "a name that only differs in how an accent is encoded is taken, either way round" do
+    composed = "Caf\u00E9"
+    decomposed = "Cafe\u0301"
+    [ [ composed, decomposed ], [ decomposed, composed ], [ composed, "CAFE\u0301" ] ].each do |existing, typed|
+      row = account(existing)
+      assert_no_difference -> { @plan.accounts.count } do
+        add_account(typed)
+      end
+      assert_field_error "account_name", ACCOUNT_TAKEN
+      row.destroy!
+    end
+  end
+
+  test "a name with a leading non-breaking space is taken" do
+    account("Trip")
+    category("Trip")
+    @plan.category_groups.create!(name: "Trip")
+    name = "\u00A0Trip"
+
+    assert_no_difference -> { @plan.accounts.count } do
+      add_account(name)
+    end
+    assert_field_error "account_name", ACCOUNT_TAKEN
+    assert_no_difference -> { @group.categories.count } do
+      add_category(name)
+    end
+    assert_equal CATEGORY_TAKEN, flash[:category_error]
+    assert_no_difference -> { @plan.category_groups.count } do
+      add_group(name)
+    end
+    assert_equal GROUP_TAKEN, flash[:category_group_error]
+  end
+
+  # [engineering] never a 500, whichever layer refuses it.
+  test "a name that is not valid UTF-8 is refused without an exception" do
+    account("Taken")
+    assert_not NameCheck.taken?(@plan.accounts, "Bad \xFF name".b)
+    assert_no_difference -> { @plan.accounts.count } do
+      post "#{@base}/accounts", params: "account[name]=Bad%FFname&account[type]=checking&account[balance]=0",
+        headers: { "Content-Type" => "application/x-www-form-urlencoded" }
+    end
+    assert_includes [ 400, 422 ], response.status
+  end
+
   test "another plan's account names do not matter" do
     other = @user.budgets.create!(name: "Second")
     other.accounts.create!(name: "Taken", type: "checking")
@@ -100,6 +146,24 @@ class DuplicateNamesTest < ActionDispatch::IntegrationTest
     edit_account(mine, "  ")
     assert_field_error "account_name", "The account name is required."
     assert_equal "Mine", mine.reload.name
+  end
+
+  test "a refusal of the note leaves a valid name unmarked" do
+    mine = account("Mine")
+    edit_account(mine, "Mine", note: "x" * 2001)
+
+    assert_response :unprocessable_entity
+    assert_only_refused "account_note", valid: "account_name"
+    assert_nil mine.reload.note
+  end
+
+  test "a refusal of a loan's rate leaves a valid name unmarked" do
+    add_loan("Car", pair_name: "Car payment")
+    loan = @plan.accounts.find_by!(name: "Car")
+    patch "#{@base}/accounts/#{loan.public_id}", params: { account: { name: "Car", rate: "abc" } }
+
+    assert_response :unprocessable_entity
+    assert_only_refused "account_rate", valid: "account_name"
   end
 
   test "an account can change the case of its own name and take a deleted name" do
@@ -387,6 +451,35 @@ class DuplicateNamesTest < ActionDispatch::IntegrationTest
     assert_select ".field[data-field-empty-message-value=?] input#target_amount", "Targets require a positive amount."
   end
 
+  # The two Add dialogs on the plan page.
+
+  test "a refused Add Category Group dialog marks its field and links the escaped error" do
+    name = %(Bills" onfocus="alert(1)<b>)
+    @plan.category_groups.create!(name: name)
+    add_group(name)
+    follow_redirect!
+
+    assert_select "input#category_group_name[aria-invalid=?][aria-describedby=?]", "true", "category_group_name-err"
+    assert_select "input#category_group_name[value=?]", name
+    assert_select "input#category_group_name[onfocus]", count: 0
+    assert_select "#category_group_name-err.field__error[role=alert]", GROUP_TAKEN
+  end
+
+  test "a refused Add Category dialog marks only its own field and links the escaped error" do
+    name = %(Rent" onfocus="alert(1)<b>)
+    category(name)
+    add_category(name)
+    follow_redirect!
+
+    id = "category_name_#{@group.public_id}"
+    assert_select "input##{id}[aria-invalid=?][aria-describedby=?]", "true", "#{id}-err"
+    assert_select "input##{id}[value=?]", name
+    assert_select "input##{id}[onfocus]", count: 0
+    assert_select "##{id}-err.field__error[role=alert]", CATEGORY_TAKEN
+    assert_select "input#category_name_#{@other_group.public_id}[aria-invalid]", count: 0
+    assert_select "input#category_group_name[aria-invalid]", count: 0
+  end
+
   # The checks belong to the app's forms only.
 
   test "the v1 API still creates and updates duplicate accounts, categories and groups" do
@@ -463,6 +556,15 @@ class DuplicateNamesTest < ActionDispatch::IntegrationTest
 
     def set_target(row, text, cadence: "monthly")
       patch "#{@base}/categories/#{row.public_id}/target", params: { target: { amount: text, cadence: cadence, weekday: "1" } }
+    end
+
+    def assert_only_refused(id, valid:)
+      assert_select "##{valid}"
+      assert_select "##{valid}[aria-invalid]", count: 0
+      assert_select "##{id}[aria-invalid=true]"
+      links = css_select(".plan-settings__errors a")
+      assert_equal [ "##{id}" ], links.map { |link| link["href"] }
+      assert links.all? { |link| link.text.strip.present? }
     end
 
     def assert_field_error(id, message, kept: nil)

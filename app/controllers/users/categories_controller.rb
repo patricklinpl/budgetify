@@ -89,8 +89,10 @@ module Users
       @mode_text = params.dig(:target, :mode).presence || "set_aside"
       @weekday_text = params.dig(:target, :weekday).to_s unless @category.loan_paired?
       parsed = AssignedExpression.parse(@amount_text)
-      # [reference] an empty or zero amount: fixtures targets/validation/*.json
-      # (#403). [engineering] a negative amount reads the same; other input the
+      @debt_choices = submitted_debt_choices if @category.loan_paired?
+      # [reference] an empty or zero amount on a monthly target: fixtures
+      # targets/validation/*.json (#403). [inferred] the same wording for
+      # weekly and debt targets. [engineering] a negative amount reads the same; other input the
       # parser refuses keeps the parser's message.
       if @amount_text.gsub(/[$\s]/, "").empty? || (parsed.milliunits && !parsed.milliunits.positive?)
         return render_target_error(MonthlyTarget::POSITIVE_AMOUNT_MESSAGE, field: true)
@@ -277,6 +279,28 @@ module Users
       # or stale pair. Mirrors debt_target_controller.js, including its
       # escrow handling (inverse on the full principal, projection net of
       # escrow).
+      # What a refused Debt Payment Target form shows again for the due day
+      # and the payoff month. A key is left out when its value was not
+      # submitted or cannot be shown (malformed, out of range, a past
+      # month), so the field falls back to the saved target. [engineering]
+      def submitted_debt_choices
+        choices = {}
+        due_day = params.dig(:target, :due_day)&.to_s&.scrub
+        if due_day == ""
+          choices[:due_day] = nil
+        elsif due_day&.match?(/\A\d{1,2}\z/) && due_day.to_i.between?(1, 31)
+          choices[:due_day] = due_day.to_i
+        end
+        payoff = params.dig(:target, :payoff_month)&.to_s&.scrub
+        if payoff == ""
+          choices[:payoff_blank] = true
+        elsif payoff&.match?(/\A\d{4}-(0[1-9]|1[0-2])\z/)
+          month = Date.strptime(payoff, "%Y-%m")
+          choices.merge!(payoff_month: month, payoff_blank: false) if month >= cover_month.beginning_of_month
+        end
+        choices
+      end
+
       def debt_amount_matches_payoff?(category, amount, payoff_month)
         account = category.paired_loan_account
         return true unless account&.interest_rate && account&.minimum_payment
