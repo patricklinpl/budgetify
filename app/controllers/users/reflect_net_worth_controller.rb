@@ -14,8 +14,10 @@ module Users
     before_action :set_budget, :set_net_worth_filters
 
     def show
-      @report = ReportQuery.new(@budget, start_month: @start_month, end_month: @end_month)
-      @series = @report.net_worth_by_account_month(scoped_accounts)
+      accounts = scoped_accounts
+      # The first monthly change compares the same accounts on both sides of the range boundary.
+      @report = ReportQuery.new(@budget, start_month: @start_month, end_month: @end_month, account_ids: accounts.map(&:id))
+      @series = @report.net_worth_by_account_month(accounts)
       @net_worth = @months.map { |month| [ month, @series.values.sum { |cells| cells[month] } ] }.to_h
       @before = @report.net_worth(on: @start_month << 1)[:net_worth]
       final = @series.values.map { |cells| cells[@end_month] }
