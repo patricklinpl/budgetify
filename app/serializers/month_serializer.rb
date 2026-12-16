@@ -69,8 +69,11 @@ class MonthSerializer
     # from the FOLLOWING month's Ready to Assign (the category stays
     # negative in its overspent month and restarts at zero); the credit
     # part does not reduce Ready to Assign - it becomes credit-card
-    # payment underfunding (YNAB docs: cash vs credit overspending;
-    # spec: MonthSummary.to_be_budgeted).
+    # payment underfunding. The shortfall is credit first, up to the
+    # category's net card spending (MonthCategory.overspend_split;
+    # YNAB docs: cash vs credit overspending; spec:
+    # MonthSummary.to_be_budgeted). Uncategorized cash spending is also
+    # deducted from the following month (#uncategorized_cash_overspending).
     def to_be_budgeted
       # Transfers from credit (debt) accounts into cash accounts bring new
       # money into the plan, increasing Ready to Assign (YNAB's "Inflow
@@ -78,7 +81,7 @@ class MonthSerializer
       # Cumulative through the month like the rest of the walk. Card
       # payments (cash -> credit) and balance transfers (credit ->
       # credit) move existing money or debt only, so neither counts.
-      total = debt_inflow_through(@month)
+      total = debt_inflow_through(@month) - uncategorized_cash_overspending
       walk_entries_by_category.each_value do |entries|
         balance = 0
         entries.each do |entry|
@@ -98,6 +101,36 @@ class MonthSerializer
         end
       end
       total
+    end
+
+    # Cash spent without a category is overspending for its month and is
+    # taken from the next month's Ready to Assign: for every month before
+    # @month, max(0, -net), where net sums that month's uncategorized rows
+    # on on-budget, non-credit accounts [reference: loans/payoff/
+    # transfer_full_balance.json, loans/payment/escrow_payment.json,
+    # register/file_import/{csv,qfx}_import.json]. Uncategorized card rows
+    # are left out [inferred]. A month whose uncategorized net is an inflow
+    # changes nothing, and does not offset another month [engineering].
+    def uncategorized_cash_overspending
+      cash_accounts = @budget.accounts.not_deleted.where(on_budget: true).where.not(type: Account::CREDIT_TYPES).select(:id)
+      off_budget = @budget.accounts.where(on_budget: false).select(:id)
+      month_key = Arel.sql("strftime('%Y-%m', transactions.date)")
+      rows = Transaction.not_deleted
+        .where(budget_id: @budget.id, account_id: cash_accounts, opening_balance: false)
+        .where(date: ...@month)
+
+      # A split counts through its uncategorized lines only, never through
+      # its parent as well. A transfer counts only when it leaves the budget.
+      whole = rows.where(category_id: nil)
+        .where(transfer_account_id: nil).or(rows.where(category_id: nil, transfer_account_id: off_budget))
+        .where.not(id: SubTransaction.where(deleted: false).select(:transaction_id))
+        .group(month_key).sum(:amount)
+      lines = SubTransaction.where(deleted: false, category_id: nil)
+        .where(transfer_account_id: nil).or(SubTransaction.where(deleted: false, category_id: nil, transfer_account_id: off_budget))
+        .joins(:parent_transaction).merge(rows)
+        .group(month_key).sum("sub_transactions.amount")
+
+      whole.merge(lines) { |_month, a, b| a + b }.values.sum { |net| [ -net, 0 ].max }
     end
 
     # Normalized month rows for the Ready-to-Assign walk: stored month
