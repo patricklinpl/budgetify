@@ -21,7 +21,7 @@
 <%# Only a group id present in this plan's grid may name a dialog to reopen;
     anything else is ignored, and the value renders with normal escaping. %>
 <% add_category_group = @grid && params[:add_category].presence %>
-<% add_category_group = nil unless add_category_group && @grid.any? { |entry| entry[:group].public_id == add_category_group } %>
+<% add_category_group = nil unless add_category_group && @grid.any? { |entry| entry[:group].public_id == add_category_group && entry[:group].category_creation_allowed? } %>
 <% open_dialog = params[:add_group] == "1" ? "dlg-add-category-group" : (add_category_group && "dlg-add-category-#{add_category_group}") %>
 <section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>" data-controller="dialog"<% if open_dialog %> data-dialog-open-on-load="<%= open_dialog %>"<% end %>>
   <% if notice %><p class="plan-settings__notice" role="status"><%= money_notice %></p><% end %>
@@ -253,8 +253,11 @@
     <% end %>
   </dialog>
 
+  <%# Only groups the (+) control appears on get a dialog: a system-managed
+      group must not open a form the server will reject (#56 CAT-01). %>
   <% @grid.each do |entry| %>
     <% group = entry[:group] %>
+    <% next unless group.category_creation_allowed? %>
     <dialog id="dlg-add-category-<%= group.public_id %>" class="dialog" aria-labelledby="dlg-add-category-<%= group.public_id %>-t" data-dialog-name="Add Category" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
       <%= form_with url: users_budget_category_group_categories_path(@budget.public_id, group.public_id), scope: :category, method: :post do %>
         <div class="dialog__header"><h2 class="dialog__title" id="dlg-add-category-<%= group.public_id %>-t">Add Category</h2></div>
