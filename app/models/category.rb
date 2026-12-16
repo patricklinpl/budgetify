@@ -27,6 +27,12 @@ class Category < ApplicationRecord
   end
 
   before_validation :assign_public_id, on: :create
+  # Categories made outside the group dialog (Fresh Start, card payment
+  # categories, the API) append in creation order; the dialog places its
+  # category at the top of the group itself [reference] (#56 CAT-01).
+  before_validation on: :create do
+    self.position ||= (category_group.categories.maximum(:position) || 0) + 1 if category_group
+  end
   before_save :assign_knowledge
 
   validates :name, presence: true

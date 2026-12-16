@@ -5,7 +5,7 @@ class PlanGrid
     groups = budget.category_groups.not_deleted.where(internal: false).order(:position, :id)
     groups = groups.where(hidden: false) unless show_hidden
     rows = groups.map do |group|
-      categories = group.categories.not_deleted.where(internal: false).order(:id)
+      categories = group.categories.not_deleted.where(internal: false).order(:position, :id)
       categories = categories.where(hidden: false) unless show_hidden
       lines = categories.map do |category|
         data = CategorySerializer.as_json(category, month: month)
