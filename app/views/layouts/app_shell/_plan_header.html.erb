@@ -44,8 +44,12 @@
     <% end %>
   </ul>
   <div class="shell-toolbar" role="toolbar" aria-label="Plan actions">
-    <% ["Add Category Group"].each do |action| %>
-      <button type="button" class="shell-button" disabled><%= action %></button>
+    <%# #56 CAT-01: on the plan grid the toolbar button opens the create dialog;
+        elsewhere it stays a disabled placeholder until those pages get one. %>
+    <% if @grid %>
+      <button type="button" class="shell-button" data-dialog-id="dlg-add-category-group" data-action="dialog#open">Add Category Group</button>
+    <% else %>
+      <button type="button" class="shell-button" disabled>Add Category Group</button>
     <% end %>
     <%= render "layouts/app_shell/undo_controls" %>
     <% if @budget %>
