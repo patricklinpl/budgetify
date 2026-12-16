@@ -147,11 +147,12 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     assert_rta 1_000_000
   end
 
-  # A split line makes its own new debt, from the balance the line before it
-  # left [engineering]. Each case: opening card balance, lines, then Ready to
-  # Assign, the category's available and the payment category's available,
-  # after 100 is assigned to the category. No fixture records these
-  # [unverified].
+  # A split line is divided like a row of its own, from the balance the line
+  # before it left: the part below zero is debt and moves to or from the
+  # payment category, the part above zero is cash [engineering]. Each case:
+  # opening card balance, lines, then Ready to Assign, the category's
+  # available and the payment category's available, after 100 is assigned to
+  # the category. No fixture records these [unverified].
   {
     "purchase then Ready to Assign line, card at 0" => [ 0, [ [ -50_000, :groceries ], [ 50_000, :inflow ] ], [ 900_000, 50_000, 50_000 ] ],
     "purchase then smaller Ready to Assign line, card at 0" => [ 0, [ [ -60_000, :groceries ], [ 20_000, :inflow ] ], [ 900_000, 40_000, 60_000 ] ],
@@ -160,7 +161,14 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     "Ready to Assign line then purchase, card at 0" => [ 0, [ [ 50_000, :inflow ], [ -50_000, :groceries ] ], [ 950_000, 50_000, 0 ] ],
     "smaller Ready to Assign line then purchase, card at 0" => [ 0, [ [ 20_000, :inflow ], [ -60_000, :groceries ] ], [ 920_000, 40_000, 40_000 ] ],
     "Ready to Assign line then purchase, card at -100" => [ -100_000, [ [ 150_000, :inflow ], [ -50_000, :groceries ] ], [ 950_000, 50_000, 0 ] ],
-    "purchase then Ready to Assign line, card above zero" => [ 30_000, [ [ -50_000, :groceries ], [ 20_000, :inflow ] ], [ 930_000, 50_000, 20_000 ] ]
+    "purchase then Ready to Assign line, card above zero" => [ 30_000, [ [ -50_000, :groceries ], [ 20_000, :inflow ] ], [ 930_000, 50_000, 20_000 ] ],
+    "purchase then negative Ready to Assign line, card above zero" => [ 100_000, [ [ -50_000, :groceries ], [ -60_000, :inflow ] ], [ 950_000, 50_000, 0 ] ],
+    "negative Ready to Assign line then purchase, card above zero" => [ 100_000, [ [ -60_000, :inflow ], [ -50_000, :groceries ] ], [ 940_000, 50_000, 10_000 ] ],
+    # #433 [inferred]
+    "refund then purchase in one category, card at 0" => [ 0, [ [ 20_000, :groceries ], [ -60_000, :groceries ] ], [ 900_000, 60_000, 40_000 ] ],
+    "refund past zero, card at -100" => [ -100_000, [ [ 150_000, :groceries ] ], [ 900_000, 250_000, -100_000 ] ],
+    "refund on a card above zero" => [ 30_000, [ [ 20_000, :groceries ] ], [ 930_000, 120_000, 0 ] ],
+    "refund on a card that stays in debt" => [ -100_000, [ [ 20_000, :groceries ] ], [ 900_000, 120_000, -20_000 ] ]
   }.each do |name, (opening, lines, expected)|
     %i[split rows].each do |shape|
       test "#{name}, as #{shape}: nothing is lost" do
@@ -176,20 +184,29 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # [unverified] A refund onto a card at zero, before the purchase, is taken
-  # out of the payment category in full, so 20 is missing there. This is
-  # older funding behavior with the same values before #399, as a split and
-  # as separate rows. Pinned here only so the two shapes stay the same.
-  %i[split rows].each do |shape|
-    test "refund then purchase in one category, as #{shape}: unchanged by #399" do
-      card = funded_card(0)
-      if shape == :split
-        split card, [ [ 20_000, @groceries ], [ -60_000, @groceries ] ]
-      else
-        [ 20_000, -60_000 ].each { |amount| write card, amount, @groceries }
-      end
-      assert_equal [ 900_000, 60_000, 20_000 ], money(card)
-    end
+  # [inferred] #433: the refund is in the month after the purchase, and only
+  # the 60 that pays off the debt leaves the payment category.
+  test "a refund in the next month counts only its debt part" do
+    card = funded_card(0)
+    write card, -60_000, @groceries
+    assert_money card, [ 900_000, 40_000, 60_000 ]
+    travel_to Time.zone.local(2027, 1, 5, 12)
+    write card, 100_000, @groceries
+    month = MonthSerializer.detail_as_json(@plan.reload, JAN)
+    available = month[:categories].index_by { |category| category[:id] }
+    payment = @plan.categories.find_by!(payment_account_id: card.id)
+    assert_equal [ 900_000, 140_000, 0 ], [ month[:to_be_budgeted], available.dig(@groceries.public_id, :balance), available.dig(payment.public_id, :balance) ]
+  end
+
+  # [inferred] Each line is measured against its own card's balance.
+  test "a refund on a card at zero takes nothing from another card in debt" do
+    card = funded_card(0)
+    write card, 20_000, @groceries
+    write @card, -60_000, @groceries
+    month = MonthSerializer.detail_as_json(@plan.reload, DEC)
+    available = month[:categories].index_by { |category| category[:id] }
+    payments = [ card, @card ].map { |a| available.dig(@plan.categories.find_by!(payment_account_id: a.id).public_id, :balance) }
+    assert_equal [ 900_000, 60_000, 0, 60_000 ], [ month[:to_be_budgeted], available.dig(@groceries.public_id, :balance), *payments ]
   end
 
   # [engineering] Splits whose lines have one sign keep their values from
