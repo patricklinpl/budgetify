@@ -488,7 +488,12 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
 
   test "Save and add another: a repeat saves once, a changed repeat saves again, and a repeat after Undo says so [engineering]" do
     another = { submission_id: "form-1", commit_action: "another" }
-    2.times { add TODAY + 5, extra: another }
+    2.times do
+      add TODAY + 5, extra: another
+      follow_redirect!
+      assert_select "[role=status]", text: "Transaction saved under Scheduled Transactions."
+      assert_select "[role=alert]", text: ALREADY, count: 0
+    end
     assert_equal 1, schedules.count
     add TODAY + 5, extra: another, outflow: "7"
     assert_equal 2, schedules.count
@@ -497,6 +502,9 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_users_budget_account_transaction_path(@budget.public_id, @account.public_id, date: (TODAY + 5).iso8601)
     assert_equal ALREADY, flash[:alert]
     assert_nil flash[:notice]
+    follow_redirect!
+    assert_select "[role=alert]", text: ALREADY
+    assert_select "[role=status]", text: "Transaction saved under Scheduled Transactions.", count: 0
     assert_equal 1, schedules.count
   end
 
