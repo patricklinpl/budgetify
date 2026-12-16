@@ -63,6 +63,9 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
       ]))
     spend positive_card, @groceries, -2_500
     spend positive_card, @groceries, 4_000
+    # Same-date outflows are walked in order of public id (#440).
+    positive_card.transactions.find_by!(amount: -30_000).update_columns(public_id: "00000000-0000-4000-8000-000000000001")
+    positive_card.transactions.find_by!(amount: -4_000).update_columns(public_id: "ffffffff-ffff-4fff-8fff-ffffffffffff")
     spend @card, @groceries, 3_000, date: @month.prev_month
 
     ledger = CreditCardLedger.new(@plan)
@@ -94,7 +97,9 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
     assert_select "a.shell-chip--overspent-credit", text: "8 Overspent"
     delta = with_chip.keys.to_h { |key| [ key, with_chip.fetch(key) - without_chip.fetch(key) ] }
     assert_operator delta.fetch(:uncached), :<=, 4, delta.inspect
-    assert_operator delta.fetch(:cached), :<=, 3, delta.inspect
+    # The chip's four ledger reads; funding builds a ledger earlier in the
+    # request (#435), so all four can come from the query cache.
+    assert_operator delta.fetch(:cached), :<=, 4, delta.inspect
     assert_operator delta.fetch(:individual_split_reads), :<=, 0, delta.inspect
   end
 

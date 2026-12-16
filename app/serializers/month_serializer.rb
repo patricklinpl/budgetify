@@ -82,8 +82,9 @@ class MonthSerializer
       # money into the plan, increasing Ready to Assign (YNAB's "Inflow
       # from Debt Account"; docs: Credit Card Cash Advances: An Overview).
       # Cumulative through the month like the rest of the walk. Card
-      # payments (cash -> credit) and balance transfers (credit ->
-      # credit) move existing money or debt only, so neither counts.
+      # payments (cash -> credit) move existing money only. A balance
+      # transfer (credit -> credit) counts only the cash it creates from
+      # new debt, on a card that ends above zero (#435).
       # Card rows in Ready to Assign that only pay down debt are stored as
       # activity in full but are not money to assign (#399).
       total = debt_inflow_through(@month) + ledger.internal_inflow_adjustment_through(@month) - uncategorized_cash_overspending
@@ -125,14 +126,16 @@ class MonthSerializer
         .where(date: ...@month)
 
       # A split counts through its uncategorized lines only, never through
-      # its parent as well. A transfer counts only when it leaves the budget.
+      # its parent as well. A transfer counts only when it leaves the budget,
+      # and so do the lines of a split that is itself a transfer: between
+      # on-budget accounts they never have a category (#437).
       whole = rows.where(category_id: nil)
         .where(transfer_account_id: nil).or(rows.where(category_id: nil, transfer_account_id: off_budget))
         .where.not(id: SubTransaction.where(deleted: false, transaction_id: rows.select(:id)).select(:transaction_id))
         .group(month_key).sum(:amount)
       lines = SubTransaction.where(deleted: false, category_id: nil)
         .where(transfer_account_id: nil).or(SubTransaction.where(deleted: false, category_id: nil, transfer_account_id: off_budget))
-        .joins(:parent_transaction).merge(rows)
+        .joins(:parent_transaction).merge(rows.where(transfer_account_id: nil).or(rows.where(transfer_account_id: off_budget)))
         .group(month_key).sum("sub_transactions.amount")
 
       whole.merge(lines) { |_month, a, b| a + b }.values.sum { |net| [ -net, 0 ].max }
@@ -165,9 +168,10 @@ class MonthSerializer
       @funding ||= CreditCardFunding.new(@budget)
     end
 
-    # Cumulative milliunits transferred from the plan's credit accounts
-    # into its cash accounts through the month (the cash-account side of
-    # those transfers; each transfer pair is counted once, on that side).
+    # Cumulative milliunits of money the plan's transfers created from new
+    # debt through the month: advances into cash accounts, and card-to-card
+    # transfers that leave the receiving card above zero. Each transfer pair
+    # is counted once (CreditCardLedger).
     def debt_inflow_through(month)
       ledger.debt_inflow_through(month)
     end

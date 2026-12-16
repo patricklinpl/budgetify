@@ -127,7 +127,10 @@ class SplitTransferTest < ActiveSupport::TestCase
     assert_match(/other side of a split transfer in Savings/, error.message)
     assert_raises(TransactionWriter::Invalid) { Transaction.transaction { @writer.update!(pair, { "amount" => 1_000 }, rebuild_subs: false) } }
     assert_raises(TransactionWriter::Invalid) { Transaction.transaction { @writer.update!(pair, { "date" => (@today - 2).iso8601 }, rebuild_subs: false) } }
-    assert_raises(TransactionWriter::Invalid) { Transaction.transaction { @writer.update!(pair, { "category_id" => @dining.public_id }, rebuild_subs: false) } }
+    # #437: a transfer between two on-budget accounts has no category, so a
+    # supplied one is ignored and is not a change to refuse.
+    Transaction.transaction { @writer.update!(pair, { "category_id" => @dining.public_id }, rebuild_subs: false) }
+    assert_nil pair.reload.category_id
     assert_raises(TransactionWriter::Invalid) { Transaction.transaction { @writer.update!(pair, { "payee_name" => "Somebody" }, rebuild_subs: false) } }
     assert_raises(TransactionWriter::Invalid) do
       Transaction.transaction { @writer.update!(pair, { "subtransactions" => [ groceries(40_000) ] }, rebuild_subs: true) }

@@ -268,13 +268,27 @@ class CreditCardPaymentsApiTest < ActionDispatch::IntegrationTest
     assert_equal 20_000, payment_category_for(amex, month: last_month).fetch("balance")
   end
 
-  test "a credit balance transfer moves neither payment funds nor Ready to Assign" do
+  test "a balance transfer between two cards in debt moves neither payment funds nor Ready to Assign" do
+    visa = create_credit_card("Visa")
+    amex = create_credit_card("Amex")
+    post_transaction(account: visa, amount: -20_000, category: @groceries)
+    post_transaction(account: amex, amount: -50_000, category: @groceries)
+    before = month_summary.fetch("to_be_budgeted")
+    post_transfer(from: visa, to: amex, amount: -20_000)
+    assert_equal 0, payment_category_for(visa).fetch("balance")
+    assert_equal 0, payment_category_for(amex).fetch("balance")
+    assert_equal before, month_summary.fetch("to_be_budgeted")
+  end
+
+  # #435 [inferred] As with a cash advance, new debt that becomes cash on the
+  # receiving card is money to assign.
+  test "a balance transfer that takes the receiving card above zero adds the cash it creates to Ready to Assign" do
     visa = create_credit_card("Visa")
     amex = create_credit_card("Amex")
     post_transfer(from: visa, to: amex, amount: -20_000)
     assert_equal 0, payment_category_for(visa).fetch("balance")
     assert_equal 0, payment_category_for(amex).fetch("balance")
-    assert_equal 0, month_summary.fetch("to_be_budgeted")
+    assert_equal 20_000, month_summary.fetch("to_be_budgeted")
   end
 
   test "payment target defaults to MF and unsupported frequency is rejected" do
