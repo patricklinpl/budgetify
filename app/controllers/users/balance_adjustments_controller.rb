@@ -4,9 +4,11 @@ module Users
   # 2026-12-02] the adjustment row opens its own dialog with fields Date,
   # Balance Adjustment Amount and Memo, and buttons Delete Adjustment,
   # Cancel and Save; the dialog carries the explainer text rendered in the
-  # view. Saving moves the account balance only (the adjustment has no
-  # category and no Ready to Assign effect); Delete Adjustment removes the
-  # row, restoring the balance.
+  # view. Saving keeps the row's category: an on-budget adjustment sits in
+  # "Inflow: Ready to Assign" (#405), so editing it also moves Ready to
+  # Assign, while a tracking or loan adjustment has no category and moves the
+  # account balance only. Delete Adjustment removes the row, restoring the
+  # balance.
   class BalanceAdjustmentsController < ApplicationController
     layout "app_shell"
 
