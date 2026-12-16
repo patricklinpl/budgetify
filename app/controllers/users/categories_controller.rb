@@ -17,6 +17,10 @@ module Users
     # popup kept open.
     def create
       group = @budget.category_groups.not_deleted.where(internal: false).find_by!(public_id: params[:category_group_public_id])
+      # System-managed groups take no manual categories (#56 CAT-01
+      # [engineering]): an unpaired category in Credit Card Payments would
+      # break the one-payment-category-per-card invariant.
+      raise ActiveRecord::RecordNotFound unless group.category_creation_allowed?
       name = params.dig(:category, :name).to_s.strip
       error = if name.empty?
         "The category name is required."
@@ -28,7 +32,8 @@ module Users
         redirect_to users_budget_path(@budget.public_id, add_category: group.public_id), flash: {
           category_error: error, category_name: params.dig(:category, :name).to_s }
       else
-        group.categories.create!(budget: @budget, name: name)
+        # The reference places the new category at the top of its group.
+        group.categories.create!(budget: @budget, name: name, position: (group.categories.minimum(:position) || 1) - 1)
         redirect_to users_budget_path(@budget.public_id), notice: "Category added."
       end
     end
