@@ -8,6 +8,11 @@
 <section class="plan-settings">
   <%= render "form", scheduled: @scheduled %>
   <section class="plan-settings__fresh">
+    <h2>Split</h2>
+    <p>Divide this scheduled transaction across several categories.</p>
+    <%= link_to "Split this scheduled transaction", edit_users_budget_account_scheduled_transaction_split_path(@budget.public_id, @account.public_id, @scheduled.public_id), class: "btn btn--secondary" %>
+  </section>
+  <section class="plan-settings__fresh">
     <h2>Delete scheduled transaction</h2>
     <p>Deleting removes the scheduled transaction. No posted transaction and no balance is affected. Undo in the register reverses this until the page is reloaded.</p>
     <%= form_with url: users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, @scheduled.public_id), method: :delete do %>

@@ -1,0 +1,8 @@
+<% content_for :title, "Split scheduled transaction" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @account.name %></p>
+    <h1 class="app-shell-page-title">Split scheduled transaction</h1>
+  </div></div></div>
+<% end %>
+<%= render "users/split_editing/editor", url: users_budget_account_scheduled_transaction_split_path(@budget.public_id, @account.public_id, @scheduled.public_id), reconciled_edit: false %>

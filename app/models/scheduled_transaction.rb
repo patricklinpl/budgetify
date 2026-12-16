@@ -16,7 +16,7 @@ class ScheduledTransaction < ApplicationRecord
   belongs_to :payee, optional: true
   belongs_to :category, optional: true
   belongs_to :transfer_account, class_name: "Account", optional: true
-  has_many :scheduled_sub_transactions, -> { order(:created_at) }, dependent: :destroy, inverse_of: :scheduled_transaction
+  has_many :scheduled_sub_transactions, -> { order(:created_at, :id) }, dependent: :destroy, inverse_of: :scheduled_transaction
 
   scope :not_deleted, -> { where(deleted: false) }
 
@@ -102,13 +102,20 @@ class ScheduledTransaction < ApplicationRecord
     end
   end
 
+  # A schedule with live lines is a split (#407): its amount is the lines'
+  # total and it has no category of its own.
+  def split? = scheduled_sub_transactions.not_deleted.exists?
+
+  # The lines in their stored order, which is the order they are posted in.
+  def lines = scheduled_sub_transactions.not_deleted.reorder(:id)
+
   # Whether the register shows Enter Now for this row (#61 UI slice 2). The
   # same eligibility ScheduledEntry enforces, minus the plan/deleted checks
   # the listing already guarantees. [engineering] presentation of the entry
   # point; the engine remains the authority.
   def enterable_now?
-    !transfer_account&.deleted && !account.closed? && !transfer_account&.closed? &&
-      scheduled_sub_transactions.not_deleted.none? && date_next.present?
+    others = [ transfer_account, *lines.includes(:transfer_account).filter_map(&:transfer_account) ].compact
+    !account.closed? && others.none? { |other| other.deleted || other.closed? } && date_next.present?
   end
 
   private

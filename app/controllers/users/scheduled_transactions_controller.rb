@@ -8,10 +8,11 @@ module Users
   # dates (#427). A future scheduled row has no balance or activity effect
   # until it is entered (SCHED-01). Payee text
   # "To/From <account>" or "Payment: <loan>" records a transfer schedule (read
-  # by TransferPayeeText, as in the ordinary transaction editor; the API's transfer_account semantics). Split
-  # schedules are not in this editor: the API refuses to create them, and
-  # editing one here is refused rather than clobbering its lines. Every lookup
-  # is scoped to the current user's plan and this account; other ids are a 404.
+  # by TransferPayeeText, as in the ordinary transaction editor; the API's transfer_account semantics).
+  # A split schedule (#407) is edited here for its date, frequency, payee and
+  # memo; its amount and lines are edited in ScheduledSplitsController, and a
+  # submitted amount or category is ignored. Every lookup is scoped to the
+  # current user's plan and this account; other ids are a 404.
   class ScheduledTransactionsController < ApplicationController
     include TransferPayeeText
 
@@ -26,6 +27,8 @@ module Users
       "every4Months" => "Every 4 months", "twiceAYear" => "Twice a year",
       "yearly" => "Yearly", "everyOtherYear" => "Every other year"
     }.freeze
+
+    SPLIT_TRANSFER = "A split scheduled transaction can't be a transfer. To move money to another account, give a split row the To/From payee instead.".freeze
 
     DATE_RANGE = "The date must be within the last five years and no more than five years ahead.".freeze
 
@@ -70,10 +73,6 @@ module Users
     end
 
     def edit
-      if split?(@scheduled)
-        redirect_to register_path, alert: "Split scheduled transactions can't be edited here."
-        return
-      end
       @form = form_from_scheduled(@scheduled)
       @errors = []
       @field_errors = {}
@@ -84,10 +83,6 @@ module Users
       @errors = validate(@form)
       return render_form(:edit) if @errors.any? || @field_errors.any?
 
-      if split?(@scheduled)
-        redirect_to register_path, alert: "Split scheduled transactions can't be edited here."
-        return
-      end
       ScheduledTransaction.transaction do
         # Re-judge on the database row. A past-date edit enters an occurrence,
         # so a replayed identical PATCH (double submit, second tab) must find
@@ -98,6 +93,11 @@ module Users
         @scheduled.lock!
         if @scheduled.deleted
           redirect_to register_path, alert: ScheduledEntry::ALREADY_GONE
+          return
+        end
+        # Split in another tab since the form was checked: nothing of the form is trusted.
+        if @scheduled.split? != split?
+          redirect_to register_path, alert: "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
           return
         end
         keep_dates = untouched_dates?
@@ -156,7 +156,7 @@ module Users
       ScheduledEntry.new(@budget, history: undo_history).enter_now!(@scheduled, expected: params[:expected_date])
       announce_undo_notice
       redirect_to register_path, notice: "Entered the scheduled transaction."
-    rescue ScheduledEntry::Unsupported => error
+    rescue ScheduledEntry::Unsupported, TransactionWriter::Invalid => error
       redirect_to register_path, alert: error.message
     end
 
@@ -260,7 +260,7 @@ module Users
           end
         end
         @amounts = {}
-        %i[outflow inflow].each do |key|
+        (split? ? [] : %i[outflow inflow]).each do |key|
           next if form[key].blank?
 
           parsed = AssignedExpression.parse(form[key])
@@ -272,12 +272,16 @@ module Users
             @amounts[key] = parsed.milliunits
           end
         end
-        errors << "Enter an outflow or an inflow, not both." if form[:outflow].present? && form[:inflow].present?
+        errors << "Enter an outflow or an inflow, not both." if !split? && form[:outflow].present? && form[:inflow].present?
         errors << "Choose a frequency from the list." unless ScheduledTransaction::FREQUENCIES.include?(form[:frequency])
-        errors << "Choose a category from the list." if form[:category_id].present? && category_options.none? { |category| category.public_id == form[:category_id] }
+        errors << "Choose a category from the list." if !split? && form[:category_id].present? && category_options.none? { |category| category.public_id == form[:category_id] }
         errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200 && !payee_kept?(form)
         errors << "Memo must be 500 characters or fewer." if form[:memo].length > 500
-        errors.concat(transfer_errors(form[:payee])) unless payee_kept?(form)
+        unless payee_kept?(form)
+          payee_errors = transfer_errors(form[:payee])
+          payee_errors = [ SPLIT_TRANSFER ] if split? && (payee_errors.any? || transfer_target(form[:payee]))
+          errors.concat(payee_errors)
+        end
         errors
       end
 
@@ -293,9 +297,9 @@ module Users
           # would move a Jan 31 schedule to the 28th [engineering].
           scheduled.date_first = @date unless keep_dates
           scheduled.frequency = @form[:frequency]
-          scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
+          scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i unless split?
           scheduled.memo = @form[:memo].presence
-          category = category_options.find { |option| option.public_id == @form[:category_id] } if @form[:category_id].present?
+          category = category_options.find { |option| option.public_id == @form[:category_id] } if @form[:category_id].present? && !split?
           if payee_kept?(@form)
             scheduled.category = category if scheduled.transfer_account_id.nil?
           elsif (target = transfer_target(@form[:payee]))
@@ -330,16 +334,28 @@ module Users
       end
 
       def record_step(kind, before, after)
+        # These steps leave the split lines alone and guard them.
+        lines = UndoSnapshot.lines_image(after.keys.map(&:to_i))
         undo_history&.record!(
           kind: kind,
-          before: { "tx" => {}, "sub" => {}, "sched" => before },
-          after: { "tx" => {}, "sub" => {}, "sched" => after }
+          before: { "tx" => {}, "sub" => {}, "sched" => before, UndoSnapshot::LINES_KEY => lines },
+          after: { "tx" => {}, "sub" => {}, "sched" => after, UndoSnapshot::LINES_KEY => lines }
         )
       end
 
-      def split?(scheduled)
-        scheduled.scheduled_sub_transactions.not_deleted.any?
+      # Whether the schedule being edited is a split, as first read in this request.
+      def split?
+        return @split if defined?(@split)
+
+        @split = @scheduled&.persisted? ? @scheduled.split? : false
       end
+      helper_method :split?
+
+      def plain_total
+        amount = @scheduled.amount.to_i
+        format("%s$%.2f", amount.negative? ? "-" : "", amount.abs / 1000.0)
+      end
+      helper_method :plain_total
 
       # What the Category field shows for a transfer: the card's payment
       # category (from either side) or "Category not needed".

@@ -28,7 +28,7 @@ class CategoryRemoval
       transactions: Transaction.not_deleted.where(category_id: ids).count,
       split_lines: SubTransaction.not_deleted.where(category_id: ids).count,
       scheduled_transactions: ScheduledTransaction.not_deleted.where(category_id: ids).count +
-        ScheduledSubTransaction.where(category_id: ids).count,
+        ScheduledSubTransaction.not_deleted.where(category_id: ids).count,
       money_movements: MoneyMovement.not_deleted.where("from_category_id IN (:ids) OR to_category_id IN (:ids)", ids: ids).count,
       targets: categories.count { |category| category.goal_type.present? || !category.goal_target.nil? },
       assigned: rows.sum(:budgeted),

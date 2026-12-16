@@ -113,6 +113,7 @@ Rails.application.routes.draw do
         end
         resources :scheduled_transactions, only: %i[new create edit update destroy], param: :public_id do
             member { post :enter_now }
+            resource :split, only: %i[edit update], controller: "scheduled_splits"
           end
       end
     end

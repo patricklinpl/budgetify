@@ -125,9 +125,9 @@ class ScheduledPostingTest < ActiveSupport::TestCase
     end
   end
 
-  test "split, deleted and deleted-plan schedules are left as they are [engineering]" do
+  test "unbalanced split, deleted and deleted-plan schedules are left as they are [engineering]" do
     split = schedule
-    split.scheduled_sub_transactions.create!(amount: -10_000, category: @category)
+    split.scheduled_sub_transactions.create!(amount: -4_000, category: @category)
     schedule(deleted: true)
     gone = PlanLifecycle.create_plan(@user, name: "Gone plan")
     gone_sched = gone.scheduled_transactions.create!(account: gone.accounts.create!(name: "Checking", type: "checking"), date_first: TODAY, date_next: TODAY, frequency: "monthly", amount: -1_000)

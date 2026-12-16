@@ -1,7 +1,9 @@
 <%# Scheduled transaction editor (#61): date (the next occurrence), frequency, payee, category, memo, one of outflow or inflow.
     Money fields use the shared field controller (#70) and the payee field the
     shared transfer-payee convention ("To/From <account>", "Payment: <loan>"), as the ordinary
-    transaction editor does. No split fields in this slice. %>
+    transaction editor does. A split schedule (#407) shows its amount and "Split"
+    instead of the category and money fields, which its split editor owns. %>
+<% split = scheduled && split? %>
 <% url = scheduled ? users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id) : users_budget_account_scheduled_transactions_path(@budget.public_id, @account.public_id) %>
 <% if @errors.any? || @field_errors.any? %>
   <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
@@ -29,7 +31,7 @@
       <% end %>
     </select>
   </div>
-  <% labels = transfer_labels %>
+  <% labels = split ? {} : transfer_labels %>
   <% current_transfer = labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
   <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= labels.to_json %>">
     <div class="field">
@@ -39,8 +41,14 @@
         <% labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
         <% payee_suggestions(@budget).reject { |name| labels.keys.any? { |label| label.casecmp?(name) } }.each do |name| %><option value="<%= name %>"></option><% end %>
       </datalist>
-      <span class="field__hint" id="scheduled_transaction_payee_hint">Choose "To/From" and an account to schedule a transfer, or "Payment:" and a loan to schedule a payment to it. It replaces the category.</span>
+      <span class="field__hint" id="scheduled_transaction_payee_hint"><%= split ? "A split scheduled transaction can't be a transfer. A split row can." : 'Choose "To/From" and an account to schedule a transfer, or "Payment:" and a loan to schedule a payment to it. It replaces the category.' %></span>
     </div>
+    <% if split %>
+    <div class="field">
+      <span class="field__label">Category</span>
+      <p>Split. <%= link_to "Edit the split rows", edit_users_budget_account_scheduled_transaction_split_path(@budget.public_id, @account.public_id, scheduled.public_id) %></p>
+    </div>
+    <% else %>
     <div class="field">
       <label class="field__label" for="scheduled_transaction_category_id">Category</label>
       <select class="field__input" id="scheduled_transaction_category_id" name="scheduled_transaction[category_id]" data-transfer-payee-target="category"<%= " disabled" if current_transfer %>>
@@ -53,12 +61,20 @@
       </select>
       <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
     </div>
+    <% end %>
   </div>
   <div class="field">
     <label class="field__label" for="scheduled_transaction_memo">Memo</label>
     <input class="field__input" id="scheduled_transaction_memo" name="scheduled_transaction[memo]" value="<%= @form[:memo] %>" maxlength="500" autocomplete="off">
   </div>
-  <% { outflow: "Outflow", inflow: "Inflow" }.each do |key, label| %>
+  <% if split %>
+    <div class="field">
+      <span class="field__label">Amount</span>
+      <p><%= plain_total %></p>
+      <span class="field__hint">The total of the split rows. Change it in the split editor.</span>
+    </div>
+  <% end %>
+  <% (split ? {} : { outflow: "Outflow", inflow: "Inflow" }).each do |key, label| %>
     <% err = @field_errors[key] %>
     <div class="field<%= ' field--invalid' if err %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
       <label class="field__label" for="scheduled_transaction_<%= key %>"><%= label %></label>

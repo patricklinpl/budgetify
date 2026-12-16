@@ -18,6 +18,10 @@ module UndoSnapshot
   # writes. Undo and Redo write exactly these back, nothing else.
   TARGET_FIELDS = %w[goal_type goal_target goal_target_date goal_cadence goal_cadence_frequency goal_day goal_creation_month goal_created_on goal_needs_whole_amount].freeze
   SUB_FIELDS = %w[public_id transaction_id amount memo payee_id category_id transfer_account_id transfer_transaction_id deleted].freeze
+  # A schedule's split lines (#407), as { schedule id => { line id => fields } }
+  # of its live lines. Not "ssub": a payee-combine step uses that key for ids.
+  LINES_KEY = "schedlines".freeze
+  SCHED_LINE_FIELDS = %w[public_id scheduled_transaction_id amount memo payee_id category_id transfer_account_id deleted].freeze
 
   Ids = Struct.new(:tx, :sub) do
     def |(other) = Ids.new((tx | other.tx).sort, (sub | other.sub).sort)
@@ -45,6 +49,13 @@ module UndoSnapshot
       "tx" => ids.tx.to_h { |id| [ id.to_s, txs[id]&.attributes&.slice(*TX_FIELDS)&.as_json ] },
       "sub" => ids.sub.to_h { |id| [ id.to_s, subs[id]&.attributes&.slice(*SUB_FIELDS)&.as_json ] }
     }
+  end
+
+  def lines_image(scheduled_ids)
+    lines = ScheduledSubTransaction.not_deleted.where(scheduled_transaction_id: scheduled_ids).order(:id).group_by(&:scheduled_transaction_id)
+    scheduled_ids.to_h do |id|
+      [ id.to_s, (lines[id.to_i] || []).to_h { |line| [ line.id.to_s, line.attributes.slice(*SCHED_LINE_FIELDS).as_json ] } ]
+    end
   end
 
   # Image of one category's reset figures for a month (see RESET_FIELDS).

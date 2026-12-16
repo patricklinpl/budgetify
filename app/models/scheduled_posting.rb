@@ -13,9 +13,10 @@
 # Undoing Enter Now on an overdue schedule puts date_next back, which makes the
 # schedule due again, so the next run posts it.
 #
-# Split schedules (#407), and schedules whose account or transfer account is
-# deleted or closed, or whose plan is deleted, are left as they are
-# [engineering]. No Undo step is recorded [engineering].
+# A split schedule posts with its lines (#407, see ScheduledEntry). Schedules
+# whose account, transfer account or a line's transfer account is deleted or
+# closed, whose lines do not add up to the amount, or whose plan is deleted,
+# are left as they are [engineering]. No Undo step is recorded [engineering].
 class ScheduledPosting
   def self.run!(on: Date.current) = new(on).run!
 
@@ -52,8 +53,6 @@ class ScheduledPosting
 
     def postable?(scheduled)
       return false if scheduled.deleted || scheduled.date_next > @on || scheduled.budget.deleted
-      return false if scheduled.scheduled_sub_transactions.not_deleted.exists?
-
-      [ scheduled.account, scheduled.transfer_account ].compact.none? { |account| account.deleted || account.closed }
+      !scheduled.account.deleted && ScheduledEntry.refusal(scheduled).nil?
     end
 end

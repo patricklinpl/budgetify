@@ -12,7 +12,7 @@ module Api
       def index
         scope = delta_scope(plan.scheduled_transactions).order(:date_next, :knowledge)
         scope = scope.includes(:account, :payee, :category, :transfer_account, :scheduled_sub_transactions)
-        render_data({ scheduled_transactions: scope.map { |scheduled| ScheduledTransactionSerializer.detail_as_json(scheduled) } }, server_knowledge: plan.server_knowledge)
+        render_data({ scheduled_transactions: scope.map { |scheduled| ScheduledTransactionSerializer.detail_as_json(scheduled, deleted_lines: params[:last_knowledge_of_server].present?) } }, server_knowledge: plan.server_knowledge)
       end
 
       # POST /v1/plans/:plan_id/scheduled_transactions - create one
@@ -157,8 +157,30 @@ module Api
             scheduled.category = nil
           end
 
+          return false unless split_kept_whole?(scheduled)
+
           scheduled.recompute_date_next!
           true
+        end
+
+        # A split schedule keeps its lines, which this endpoint cannot write
+        # (#407, [engineering]): an update that would leave them not adding up
+        # to the amount, give the schedule a category or a transfer, or move
+        # transfer lines to another account is refused.
+        def split_kept_whole?(scheduled)
+          return true unless scheduled.persisted? && scheduled.split?
+
+          if scheduled.amount.to_i != scheduled.lines.sum(:amount) && scheduled.amount_changed?
+            render_bad_request("The amount of a split scheduled transaction must equal the sum of its subtransactions.")
+          elsif scheduled.category_id
+            render_bad_request("A split scheduled transaction cannot be given a category.")
+          elsif scheduled.transfer_account_id
+            render_bad_request("A split scheduled transaction cannot be a transfer.")
+          elsif scheduled.account_id_changed? && scheduled.lines.where.not(transfer_account_id: nil).exists?
+            render_bad_request("The account of a split scheduled transaction with transfer subtransactions cannot be changed.")
+          else
+            true
+          end
         end
 
         def render_not_found(detail)

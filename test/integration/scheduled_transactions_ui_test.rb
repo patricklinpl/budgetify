@@ -9,8 +9,8 @@ require "test_helper"
 # Slice 3 adds Undo of create and edit, completing the SCHED-BOUNDARY-01/02
 # undo chains (Undo Enter Now, then Undo the duplicate/date edit restores the
 # original schedule and balances). Slice 4 adds transfer schedules ("To/From
-# <account>", the API's transfer_account semantics); splits stay out of the
-# editor, mirroring the API's refusal. The audit dates ran on 2026-11-23;
+# <account>", the API's transfer_account semantics); split schedules are
+# covered in scheduled_split_test.rb (#407). The audit dates ran on 2026-11-23;
 # these tests use dates relative to Date.current so the same checks hold on
 # any day.
 class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
@@ -155,20 +155,6 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     ensure
       ScheduledTransaction.define_method(:save, original)
     end
-  end
-
-  test "editing a split schedule is refused, not clobbered" do
-    scheduled = create_schedule!(memo: "rent")
-    scheduled.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
-
-    get sched_path(scheduled, :edit), headers: TURBO
-    assert_redirected_to register_path
-
-    patch sched_path(scheduled), params: valid_params(memo: "updated"), headers: TURBO
-    assert_redirected_to register_path
-    assert_equal "rent", scheduled.reload.memo
-    follow_redirect!
-    assert_select "p", text: /Split scheduled transactions can't be edited here/
   end
 
   test "SCHED-01: saving a future twiceAMonth schedule lists it and changes no balance or activity" do
