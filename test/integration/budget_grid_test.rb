@@ -5,10 +5,17 @@ class BudgetGridTest < ActionDispatch::IntegrationTest
                   " 7 + 3 " => 10_000, "$1,234.56" => 1_234_560, ".5" => 500, "+4" => 4_000, "0.1+0.2" => 300 }.freeze
   INVALID = [ "", "abc", "10+", "1/0", "1.2345", "12.345", "0.004", "((1)", "$5x", "1e3", "10/3", "1,5", "12,34", "1,2345", "1.", "99999999999999999" ].freeze
 
+  # #56 CAT-EXPR-01 [reference T]: "10+5*2" then Enter evaluates and saves
+  # 20. The invalid half below is the deliberate deviation: the reference
+  # saved 0 over 20, and this plan rejects invalid input instead, which the
+  # audit's P note prefers [engineering].
   test "expressions evaluate with precedence and exact amounts" do
     EXPRESSIONS.each { |text, milli| assert_equal milli, AssignedExpression.parse(text).milliunits, text }
   end
 
+  # #56 CAT-EXPR-01 [engineering]: invalid text is rejected with a message
+  # and never zeroes the stored amount; the observed reference zeroing is P
+  # in the audit and is not adopted.
   test "invalid expressions are rejected with a message, never zero" do
     INVALID.each do |text|
       result = AssignedExpression.parse(text)

@@ -112,6 +112,9 @@ class BudgetGridSystemTest < ApplicationSystemTestCase
     assert_equal 1, @plan.money_movements.count
   end
 
+  # #56 CAT-EXPR-01 [reference T]: the expression commits as 20 in a real
+  # browser; invalid text below keeps its inline error and saves nothing,
+  # the deliberate [engineering] deviation from the reference's save-0.
   test "Enter commits an expression and saves it" do
     field = grid_field
     grid_enter(field, "10+5*2")
