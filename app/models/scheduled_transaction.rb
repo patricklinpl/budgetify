@@ -27,35 +27,38 @@ class ScheduledTransaction < ApplicationRecord
   validates :flag_color, inclusion: { in: FLAG_COLORS }, allow_nil: true
 
   # Anchored occurrences preserve month-end intent (Jan 31 -> Feb 28 ->
-  # Mar 31). Twice-monthly alternates the anchor day and 15 days later,
-  # not a drifting every-15-days cadence. YNAB Scheduled Transactions guide.
+  # Mar 31). Twice-monthly uses the same anchor as stepping: with a =
+  # first.day (or first.day - 15 after the 15th), occurrences fall on day a
+  # and day a + 15 of each month, each held to the month end [inferred from
+  # fixtures/undocumented/scheduled/enter_now/twice_a_month_31_*.json].
   def self.occurrence(first, frequency, index)
     days = { "daily" => 1, "weekly" => 7, "everyOtherWeek" => 14, "every4Weeks" => 28 }
     return first + days.fetch(frequency) * index if days.key?(frequency)
-    return first.advance(months: index / 2) + (index.odd? ? 15 : 0) if frequency == "twiceAMonth"
+    if frequency == "twiceAMonth"
+      anchor = first.day <= 15 ? first.day : first.day - 15
+      # A first date after the 15th is the second slot of its first month.
+      slot = index + (first.day <= 15 ? 0 : 1)
+      month = first.beginning_of_month.advance(months: slot / 2)
+      day = slot.even? ? anchor : anchor + 15
+      return Date.new(month.year, month.month, [ day, month.end_of_month.day ].min)
+    end
 
     months = { "monthly" => 1, "everyOtherMonth" => 2, "every3Months" => 3, "every4Months" => 4, "twiceAYear" => 6, "yearly" => 12, "everyOtherYear" => 24 }
     return first.advance(months: months.fetch(frequency) * index) if months.key?(frequency)
     first
   end
 
-  # Next date after a twiceAMonth schedule's current date_next, as the YNAB
-  # reference advances it when an occurrence is entered (SCHED-03 vectors,
-  # observed 2026-11-23). On or before the 15th the next date is 15 days
-  # later, held to the month end (Feb 15 -> Feb 28). After the 15th it is the
-  # day minus 15 in the following month (Dec 16 -> Jan 1, Dec 31 -> Jan 16).
-  # This steps from the current date and does not use the anchored
-  # occurrence() cadence above; the two differ for first dates after the 15th.
+  # Thin helper for the first == current case (the SCHED-03 vectors). All
+  # stepping goes through step_after, which anchors on date_first; a saved
+  # schedule whose date_next drifted is corrected on its next step
+  # [engineering].
   def self.next_twice_a_month(date)
-    return date + 15 if date.day <= 15 && (date + 15).month == date.month
-    return date.end_of_month if date.day <= 15
-
-    (date.beginning_of_month.next_month) + (date.day - 16)
+    step_after("twiceAMonth", date, date)
   end
 
   # Next date after entering the occurrence now due at date_next, for every
-  # frequency but "never". twiceAMonth keeps its observed stepping above; the
-  # rest step the anchored cadence from date_first so month-end intent holds
+  # frequency but "never". Every frequency steps the anchored cadence from
+  # date_first, so a drifted date_next does not change the schedule's days
   # [reference, observed 2026-11-29: Monthly anchored Jan 31 entered to Feb 28,
   # then Mar 31]. Returns nil when there is no next occurrence ("never").
   def next_date_after_entry
@@ -64,7 +67,6 @@ class ScheduledTransaction < ApplicationRecord
 
   def self.step_after(frequency, first, current)
     return nil if frequency == "never"
-    return next_twice_a_month(current) if frequency == "twiceAMonth"
 
     index = 0
     index += 1 while occurrence(first, frequency, index) <= current
