@@ -16,7 +16,10 @@
 
 <% if @grid %>
 <% fmt = @budget.currency_format %>
-<section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>">
+<%# #56 CAT-01: the toolbar Add Category Group and each group's Add Category (+)
+    open the create dialogs; a redirect can ask for one to reopen with its error. %>
+<% open_dialog = params[:add_group] == "1" ? "dlg-add-category-group" : (params[:add_category].presence && "dlg-add-category-#{params[:add_category]}") %>
+<section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>" data-controller="dialog"<%= raw %( data-dialog-open-on-load="#{open_dialog}") if open_dialog %>>
   <% if notice %><p class="plan-settings__notice" role="status"><%= money_notice %></p><% end %>
   <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
   <%= render "users/budgets/month_note", month: Date.current.beginning_of_month %>
@@ -166,7 +169,7 @@
         <% @grid.each do |entry| %>
           <% group = entry[:group] %>
           <tr class="data-table__group" data-group-id="<%= group.public_id %>">
-            <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %></td>
+            <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %> <button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button></td>
             <td class="data-table__money" data-label="Assigned"><%= grid_money(fmt, entry[:assigned]) %></td>
             <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, entry[:activity]) %></td>
             <td class="data-table__money" data-label="Available"><%= grid_money(fmt, entry[:available]) %></td>
@@ -224,6 +227,46 @@
       </tbody>
     </table>
   </div>
+  <% end %>
+
+  <%# #56 CAT-01 dialogs: a single name field each, OK creates and Cancel writes
+      nothing [reference]. Inline error text is the reference's wording; the
+      popup stays open on it. %>
+  <dialog id="dlg-add-category-group" class="dialog" aria-labelledby="dlg-add-category-group-t" data-dialog-name="Add Category Group" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+    <%= form_with url: users_budget_category_groups_path(@budget.public_id), scope: :category_group, method: :post do %>
+      <div class="dialog__header"><h2 class="dialog__title" id="dlg-add-category-group-t">Add Category Group</h2></div>
+      <div class="dialog__body">
+        <% if flash[:category_group_error] %><p class="field__error" role="alert"><%= flash[:category_group_error] %></p><% end %>
+        <div class="field">
+          <label class="field__label" for="category_group_name">Group Name</label>
+          <input class="field__input" id="category_group_name" name="category_group[name]" value="<%= flash[:category_group_name] %>" maxlength="50"<%= ' aria-invalid="true" autofocus' if flash[:category_group_error] %>>
+        </div>
+      </div>
+      <div class="dialog__footer">
+        <button type="submit" class="btn btn--secondary" formmethod="dialog" formnovalidate data-dialog-close data-action="dialog#dismiss">Cancel</button>
+        <button type="submit" class="btn btn--primary">OK</button>
+      </div>
+    <% end %>
+  </dialog>
+
+  <% @grid.each do |entry| %>
+    <% group = entry[:group] %>
+    <dialog id="dlg-add-category-<%= group.public_id %>" class="dialog" aria-labelledby="dlg-add-category-<%= group.public_id %>-t" data-dialog-name="Add Category" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <%= form_with url: users_budget_category_group_categories_path(@budget.public_id, group.public_id), scope: :category, method: :post do %>
+        <div class="dialog__header"><h2 class="dialog__title" id="dlg-add-category-<%= group.public_id %>-t">Add Category</h2></div>
+        <div class="dialog__body">
+          <% if flash[:category_error] && params[:add_category] == group.public_id %><p class="field__error" role="alert"><%= flash[:category_error] %></p><% end %>
+          <div class="field">
+            <label class="field__label" for="category_name_<%= group.public_id %>">Category Name</label>
+            <input class="field__input" id="category_name_<%= group.public_id %>" name="category[name]" value="<%= flash[:category_name] if params[:add_category] == group.public_id %>"<%= ' aria-invalid="true" autofocus' if flash[:category_error] && params[:add_category] == group.public_id %>>
+          </div>
+        </div>
+        <div class="dialog__footer">
+          <button type="submit" class="btn btn--secondary" formmethod="dialog" formnovalidate data-dialog-close data-action="dialog#dismiss">Cancel</button>
+          <button type="submit" class="btn btn--primary">OK</button>
+        </div>
+      <% end %>
+    </dialog>
   <% end %>
 </section>
 <% end %>
