@@ -61,7 +61,17 @@
   <% elsif @show_running_balance && @scheduled.any? %>
     <p class="register-page__hidden">Running balances are shown for posted transactions only.</p>
   <% end %>
-  <% if @hidden_by_filters.to_i.positive? %><p class="register-page__hidden" role="status"><%= @hidden_by_filters %> <%= "transaction".pluralize(@hidden_by_filters) %> hidden by filters. Clear the search or choose All dates to see <%= @hidden_by_filters == 1 ? "it" : "them" %>.</p><% end %>
+  <% if @hidden_by_filters.to_i.positive? %>
+    <p class="register-page__hidden" role="status">
+      <%= @hidden_by_filters %> <%= "transaction".pluralize(@hidden_by_filters) %> hidden by filters.
+      <% if @period != "all" && @search.blank? %>
+        <%# #62 REG-DATE-01: View All is offered for the date-only case; the link keeps other display choices. %>
+        <%= link_to "View All", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:period)), class: "budget-back-link" %>
+      <% else %>
+        Clear the search or choose All dates to see <%= @hidden_by_filters == 1 ? "it" : "them" %>.
+      <% end %>
+    </p>
+  <% end %>
   <% if @hidden_reconciled.to_i.positive? %><p class="register-page__hidden" role="status"><%= @hidden_reconciled %> reconciled <%= "transaction".pluralize(@hidden_reconciled) %> hidden. Use Show Reconciled to see them.</p><% end %>
   <% if @needs_category_count.to_i.positive? %><p class="register-page__hidden" role="status"><%= @needs_category_count %> <%= "transaction".pluralize(@needs_category_count) %> <%= @needs_category_count == 1 ? "needs" : "need" %> a category.</p><% end %>
   <% if @transactions.empty? && @scheduled.empty? %>
