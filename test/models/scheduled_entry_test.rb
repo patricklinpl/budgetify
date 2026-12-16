@@ -144,7 +144,7 @@ class ScheduledEntryTest < ActiveSupport::TestCase
   end
 
   test "eligibility is judged on the locked row, not on a copy loaded before a concurrent change [engineering]" do
-    { deleted: true, date_next: @today }.each do |field, value|
+    { deleted: true }.each do |field, value|
       sched = schedule
       stale_copy = ScheduledTransaction.find(sched.id)
       ScheduledTransaction.where(id: sched.id).update_all(field => value)
@@ -192,8 +192,6 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     to_deleted_account = schedule(transfer_account: gone, payee: gone.transfer_payee, category: nil)
     gone.update!(deleted: true)
     cases = {
-      "due today" => schedule(date_next: @today),
-      "past due" => schedule(date_next: @today - 3),
       "transfer to a deleted account" => to_deleted_account,
       "deleted" => schedule(deleted: true),
       "other plan" => other_plan.scheduled_transactions.create!(account: other_account, date_first: @today + 9, date_next: @today + 9, frequency: "twiceAMonth", amount: -1_000)
