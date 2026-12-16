@@ -64,12 +64,10 @@ class PlanGrid
       end
 
       credit_activity = credit_by_category[category.id]
-      cash, credit = MonthCategory.overspend_split(line.fetch(:available), line.fetch(:activity), credit_activity)
+      # The split is credit-first and capped at net card spending, so a
+      # shortfall beyond it (including moved-out money) is cash.
+      cash, _credit = MonthCategory.overspend_split(line.fetch(:available), line.fetch(:activity), credit_activity)
       return [ overspent.size, :cash ] if cash.positive?
-
-      # A negative Available can also come from moving out assigned money.
-      # Don't label an unexplained shortfall as credit overspending.
-      credit_only &&= credit.positive? && credit <= -credit_activity
     end
     [ overspent.size, (:credit if credit_only) ]
   end
