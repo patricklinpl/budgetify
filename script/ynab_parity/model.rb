@@ -36,6 +36,7 @@ module YnabParity
       owed = 0
       @months.to_h do |month|
         ready += @income[month] - owed - assigned_in(month)
+        # A net uncategorized inflow adds nothing to the next month [engineering, unverified].
         owed = [ -@uncategorized[month], 0 ].max
         funded = Hash.new(0)
         categories = @plan.categories.to_h do |id|

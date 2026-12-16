@@ -3,65 +3,42 @@
 # Credit Card Cash Advances. Starting balance is the stored account
 # balance less its live transaction total; transaction edits therefore
 # recalculate classification rather than freezing the original effects.
+#
+# An instance is for one read: it memoizes the rows and their split lines,
+# so build a new one after any transaction or split changes.
 class CreditCardLedger
   def initialize(budget)
     @budget = budget
   end
 
-  def credit_amount(transaction, amount = transaction.amount)
-    amount = amount.to_i
-    return amount if amount >= 0
-
-    -entries.fetch(transaction.id, {}).fetch(:new_debt, -amount)
+  # What a card row moves between its category and the payment category:
+  # its debt part (#entries). Negative for new borrowing, positive for a
+  # refund or inflow that pays debt off.
+  def credit_amount(transaction)
+    entries.dig(transaction.id, :debt).to_i
   end
 
-  def sub_credit_amount(sub, parts: nil)
-    return sub.amount if sub.amount >= 0
-
-    remaining = entries.fetch(sub.transaction_id, {}).fetch(:new_debt, 0)
-    parts ||= sub.parent_transaction.sub_transactions.not_deleted.order(:created_at, :id)
-    parts.each do |part|
-      next unless part.amount.negative?
-      portion = [ -part.amount, remaining ].min
-      return -portion if part.id == sub.id
-      remaining -= portion
-    end
-    0
+  # The same for one line of a split.
+  def sub_credit_amount(sub)
+    entries.dig(sub.transaction_id, :lines, sub)&.debt.to_i
   end
 
   def category_credit_activity(category_id, month)
-    total = 0
-    transactions.each do |transaction|
-      next unless transaction.month == month
-      if transaction.sub_transactions.not_deleted.any?
-        transaction.sub_transactions.not_deleted.each do |sub|
-          total += sub_credit_amount(sub) if sub.category_id == category_id
-        end
-      elsif transaction.category_id == category_id
-        total += credit_amount(transaction)
-      end
-    end
-    total
+    category_credit_activity_for_month([ category_id ], month)[category_id]
   end
 
-  # Read-only bulk lookup for the plan header. Use the same ledger amounts
-  # and split order as the single-category lookup, but use the associations
-  # already preloaded by #transactions instead of re-querying each split.
+  # Read-only bulk lookup for the plan header; the single-category lookup
+  # reads through it.
   def category_credit_activity_for_month(category_ids, month)
     ids = category_ids.to_set
     totals = Hash.new(0)
     return totals if ids.empty?
 
-    transactions.each do |transaction|
-      next unless transaction.month == month
+    entries.each_value do |entry|
+      next unless entry[:month] == month
 
-      parts = transaction.sub_transactions.reject(&:deleted?).sort_by { |part| [ part.created_at, part.id ] }
-      if parts.empty?
-        totals[transaction.category_id] += credit_amount(transaction) if ids.include?(transaction.category_id)
-      else
-        parts.each do |part|
-          totals[part.category_id] += sub_credit_amount(part, parts: parts) if ids.include?(part.category_id)
-        end
+      entry[:lines].each do |line, part|
+        totals[line.category_id] += part.debt if ids.include?(line.category_id)
       end
     end
     totals
@@ -71,7 +48,50 @@ class CreditCardLedger
     entries.values.select { |entry| entry[:month] <= month }.sum { |entry| entry[:debt_inflow] }
   end
 
+  # The correction Ready to Assign adds to the stored activity of the
+  # internal "Inflow: Ready to Assign" category, through the month. A row
+  # or split line in that category on an on-budget card is money to assign
+  # only for its cash part; the rest pays down debt
+  # [reference: accounts/change_balance/line_of_credit_to_zero.json]. The
+  # part past zero, and the same rule for negative rows, are [inferred].
+  # Derived on read, so an earlier-dated row added later reclassifies these.
+  def internal_inflow_adjustment_through(month)
+    transactions.sum do |transaction|
+      entry = entries.fetch(transaction.id)
+      next 0 unless entry[:month] <= month && transaction.account.on_budget?
+
+      entry[:lines].sum do |line, part|
+        next 0 unless internal_category_ids.include?(line.category_id)
+
+        part.cash - line.amount.to_i
+      end
+    end
+  end
+
   private
+    # A line's change to the account balance, divided at zero: the part
+    # below it is debt and the part above it is cash. Both are signed, and
+    # they add up to the line's amount. Dividing a row at zero is
+    # [reference: fixtures/undocumented/month_rollover/preview/positive_card_balance.json]:
+    # a +70.00 payment on a card at -20.00 has cash_amount 50000 and
+    # credit_amount 20000. A row with a category that crosses zero is
+    # [inferred].
+    #
+    # The exception is a transfer between a card and a cash account. The
+    # transfer itself already counts its cash part (debt_inflow, from the
+    # undivided parts), so a category on the row or on its lines moves its
+    # full amount to or from the payment category: all debt, no cash
+    # [inferred]. Dividing it again would count the cash part twice.
+    Parts = Struct.new(:debt, :cash) do
+      def self.between(before, after)
+        new([ after, 0 ].min - [ before, 0 ].min, [ after, 0 ].max - [ before, 0 ].max)
+      end
+    end
+
+    # The single walk over each card's rows. A row is one line, or the live
+    # lines of its split in creation order, each starting from the balance
+    # the line before it left [engineering]. Funding and Ready to Assign
+    # both read the parts stored here.
     def entries
       @entries ||= begin
         result = {}
@@ -81,20 +101,36 @@ class CreditCardLedger
           rows.sort_by { |t| [ t.date, t.created_at, t.id ] }.each do |transaction|
             before = balance
             balance += transaction.amount.to_i
-            new_debt = [ [ -balance, 0 ].max - [ -before, 0 ].max, 0 ].max
+            whole = Parts.between(before, balance)
+            cash_transfer = transaction.transfer_account && cash_account_ids.include?(transaction.transfer_account_id)
             inflow = 0
-            if transaction.transfer_account && cash_account_ids.include?(transaction.transfer_account_id)
-              if transaction.amount.negative?
-                inflow = new_debt
-              else
-                inflow = [ balance, 0 ].max - [ before, 0 ].max
-              end
+            if cash_transfer
+              inflow = transaction.amount.negative? ? -whole.debt : whole.cash
             end
-            result[transaction.id] = { new_debt: new_debt, debt_inflow: inflow, month: transaction.month }
+            result[transaction.id] = {
+              month: transaction.month, debt_inflow: inflow,
+              debt: cash_transfer ? transaction.amount.to_i : whole.debt,
+              lines: line_parts(transaction, before, cash_transfer)
+            }
           end
         end
         result
       end
+    end
+
+    def line_parts(transaction, before, cash_transfer)
+      lines = transaction.sub_transactions.reject(&:deleted?).sort_by { |line| [ line.created_at, line.id ] }
+      lines = [ transaction ] if lines.empty?
+      balance = before
+      lines.to_h do |line|
+        previous = balance
+        balance += line.amount.to_i
+        [ line, cash_transfer ? Parts.new(line.amount.to_i, 0) : Parts.between(previous, balance) ]
+      end
+    end
+
+    def internal_category_ids
+      @internal_category_ids ||= @budget.categories.where(internal: true).pluck(:id).to_set
     end
 
     def transactions

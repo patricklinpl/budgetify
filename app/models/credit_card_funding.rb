@@ -100,9 +100,11 @@ class CreditCardFunding
             entries << [ transaction.date, transaction.created_at, transaction.account_id, ledger.credit_amount(transaction) ]
           end
         end
-        # Refunds reduce net funded spending but also release funds for
-        # other purchases. Start with the gross covered pool; subtract
-        # refunds once, during replay (including refund-only months).
+        # Every amount here is the ledger's debt part, so a refund counts
+        # only as far as it pays off debt (#433) [inferred]. Refunds reduce
+        # net funded spending but also release funds for other purchases.
+        # Start with the gross covered pool; subtract refunds once, during
+        # replay (including refund-only months).
         pool += entries.sum { |_date, _created_at, _account_id, amount| [ amount, 0 ].max }
         pool = [ pool, 0 ].max
         entries.sort_by! { |date, created_at, _account_id, _amount| [ date, created_at ] }

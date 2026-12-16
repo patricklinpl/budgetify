@@ -68,10 +68,12 @@ class OverspentChipKindTest < ActionDispatch::IntegrationTest
     ledger = CreditCardLedger.new(@plan)
     ids = [ @groceries.id, @dining.id ]
     current = ledger.category_credit_activity_for_month(ids, @month)
-    assert_equal({ @groceries.id => -1_500, @dining.id => -10_000 }, current)
+    # [engineering] The card is at +20: the split's first line uses exactly
+    # that cash, so the second line is the one that borrows, as with two rows.
+    assert_equal({ @groceries.id => -11_500, @dining.id => 0 }, current)
     assert_equal ids.index_with { |id| ledger.category_credit_activity(id, @month) }, current
-    # The earlier, unrequested child still gets its original part of the debt.
-    assert_equal({ @groceries.id => -1_500 }, ledger.category_credit_activity_for_month([ @groceries.id ], @month))
+    # [engineering] The earlier, unrequested line still moves the balance.
+    assert_equal({ @groceries.id => -11_500 }, ledger.category_credit_activity_for_month([ @groceries.id ], @month))
     assert_equal({ @groceries.id => -3_000 }, ledger.category_credit_activity_for_month(ids, @month.prev_month))
   end
 
