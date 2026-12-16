@@ -24,7 +24,8 @@
 # A category's money covers its card purchases earliest date first. Purchases
 # on the same date go in order of the transaction's public id, and the lines
 # of one split in their own order (created_at, id), so neither the order of
-# entry nor an edit decides which card is funded. Entry order is ruled out
+# entry nor an edit decides which card is funded, unless an inflow on that
+# date takes a card past zero (see CreditCardLedger). Entry order is ruled out
 # [reference: month_rollover/preview/same_date_multi_card.json and
 # same_date_multi_card_reverse_entry.json]; lowest id first fits the recorded
 # pairs but is not proven by them [inferred] (#404).
