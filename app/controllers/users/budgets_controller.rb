@@ -124,6 +124,9 @@ module Users
         @month = Date.current.beginning_of_month
         @show_hidden = params[:hidden] == "1"
         @grid, @hidden_count = PlanGrid.build(@budget, show_hidden: @show_hidden)
+        editable_groups = @budget.category_groups.editable_in_plan
+        @editable_group_ids = editable_groups.pluck(:id).to_set
+        @hidden_group_count = editable_groups.where(hidden: true).count
         @saved_views = @budget.saved_views.to_a
         @view_rows = SavedView.ordered_rows(@budget, @saved_views)
         @saved_views = @view_rows.filter_map(&:third)

@@ -59,7 +59,7 @@ Rails.application.routes.draw do
         end
         collection { post :combine }
       end
-      resources :category_groups, only: %i[create], param: :public_id do
+      resources :category_groups, only: %i[create edit update destroy], param: :public_id do
         resources :categories, only: %i[create], param: :public_id
       end
       resources :saved_views, only: %i[create update destroy] do
