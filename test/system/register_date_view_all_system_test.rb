@@ -17,9 +17,17 @@ class RegisterDateViewAllSystemTest < ApplicationSystemTestCase
     totals = find(".shell-balance-summary").text
     assert_includes totals, "$88.00"
     assert_no_link "View All", exact: true
+    # Register display state travels in the toggle links' hrefs, rendered
+    # from the current page's params: clicking a stale link would drop the
+    # previous toggle. Wait for each toggle's post-navigation page (its link
+    # text flips, and the running-balance column appears) before the next.
     click_link "Show Reconciled", exact: true
+    assert_link "Hide Reconciled", exact: true
     click_link "Show Running Balance", exact: true
+    assert_link "Hide Running Balance", exact: true
+    assert_selector 'td[data-label="Running Balance"]'
     click_link "Hide Flags", exact: true
+    assert_link "Show Flags", exact: true
     purchase_state = purchase.reload.attributes
     knowledge = plan.reload.server_knowledge
 
