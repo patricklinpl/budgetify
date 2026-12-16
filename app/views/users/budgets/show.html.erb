@@ -133,11 +133,16 @@
   </section>
   <p>
     <% if @show_hidden %>
-      <%= link_to "Hide hidden categories", users_budget_path(@budget.public_id, (@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
+      <%= link_to (@hidden_group_count.to_i.positive? ? "Hide hidden categories and groups" : "Hide hidden categories"), users_budget_path(@budget.public_id, (@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% elsif @hidden_count.positive? %>
       <%= link_to "Show #{@hidden_count} hidden #{'category'.pluralize(@hidden_count)}", users_budget_path(@budget.public_id, { hidden: 1 }.merge(@filter == "all" ? {} : { filter: @filter }).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %>
     <% end %>
   </p>
+  <%# CAT-05 [engineering]: include hidden groups in the whole-plan grid,
+      even when a saved view or category filter would omit them. %>
+  <% if @hidden_group_count.to_i.positive? && (!@show_hidden || @active_view || @filter != "all") %>
+    <p><%= link_to "Show #{@hidden_group_count} hidden #{'group'.pluralize(@hidden_group_count)}", users_budget_path(@budget.public_id, hidden: 1), class: "budget-back-link" %></p>
+  <% end %>
   <% if @active_view && @view_hidden.to_i.positive? %>
     <%# #59 VIEW-02 [reference] YNAB: "Some categories are hidden by your current view." with a View All link; no count, no view name. %>
     <p class="plan-settings__notice" role="status" data-view-notice>Some categories are hidden by your current view. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
@@ -173,7 +178,11 @@
         <% @grid.each do |entry| %>
           <% group = entry[:group] %>
           <tr class="data-table__group" data-group-id="<%= group.public_id %>">
-            <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %> <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %></td>
+            <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %>
+              <% if @editable_group_ids&.include?(group.id) %>
+                <%= link_to "Edit", edit_users_budget_category_group_path(@budget.public_id, group.public_id), class: "budget-back-link", "aria-label": "Edit group #{group.name}" %>
+              <% end %>
+              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %></td>
             <td class="data-table__money" data-label="Assigned"><%= grid_money(fmt, entry[:assigned]) %></td>
             <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, entry[:activity]) %></td>
             <td class="data-table__money" data-label="Available"><%= grid_money(fmt, entry[:available]) %></td>
