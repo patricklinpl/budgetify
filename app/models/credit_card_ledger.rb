@@ -3,6 +3,9 @@
 # Credit Card Cash Advances. Starting balance is the stored account
 # balance less its live transaction total; transaction edits therefore
 # recalculate classification rather than freezing the original effects.
+#
+# An instance is for one read: it memoizes the rows and their split lines,
+# so build a new one after any transaction or split changes.
 class CreditCardLedger
   def initialize(budget)
     @budget = budget
@@ -18,8 +21,15 @@ class CreditCardLedger
   def sub_credit_amount(sub, parts: nil)
     return sub.amount if sub.amount >= 0
 
-    remaining = entries.fetch(sub.transaction_id, {}).fetch(:new_debt, 0)
+    entry = entries[sub.transaction_id]
+    return 0 unless entry
+
     parts ||= sub.parent_transaction.sub_transactions.not_deleted.order(:created_at, :id)
+    # Each line's own new debt, not the parent's net: a later inflow line
+    # in the same split must not cancel the debt an earlier purchase made.
+    remaining = walk_lines(parts, entry[:before]).sum do |_part, previous, balance|
+      new_debt_between(previous, balance)
+    end
     parts.each do |part|
       next unless part.amount.negative?
       portion = [ -part.amount, remaining ].min
@@ -100,7 +110,7 @@ class CreditCardLedger
           rows.sort_by { |t| [ t.date, t.created_at, t.id ] }.each do |transaction|
             before = balance
             balance += transaction.amount.to_i
-            new_debt = [ [ -balance, 0 ].max - [ -before, 0 ].max, 0 ].max
+            new_debt = new_debt_between(before, balance)
             inflow = 0
             if transaction.transfer_account && cash_account_ids.include?(transaction.transfer_account_id)
               if transaction.amount.negative?
@@ -119,14 +129,29 @@ class CreditCardLedger
     def income_adjustment(transaction, before)
       parts = transaction.sub_transactions.reject(&:deleted?).sort_by { |part| [ part.created_at, part.id ] }
       parts = [ transaction ] if parts.empty?
-      balance = before
-      parts.sum do |part|
-        previous = balance
-        balance += part.amount.to_i
+      walk_lines(parts, before).sum do |part, previous, balance|
         next 0 unless internal_category_ids.include?(part.category_id)
+        # A transfer with a cash account already counts through debt_inflow.
+        next -part.amount.to_i if cash_account_ids.include?(transaction.transfer_account_id)
 
         [ balance, 0 ].max - [ previous, 0 ].max - part.amount.to_i
       end
+    end
+
+    # [part, balance before it, balance after it] for each line in order.
+    # Funding and the Ready to Assign rule both read split lines through
+    # this, so they cannot disagree about a line.
+    def walk_lines(parts, before)
+      balance = before
+      parts.map do |part|
+        previous = balance
+        balance += part.amount.to_i
+        [ part, previous, balance ]
+      end
+    end
+
+    def new_debt_between(before, after)
+      [ [ -after, 0 ].max - [ -before, 0 ].max, 0 ].max
     end
 
     def internal_category_ids

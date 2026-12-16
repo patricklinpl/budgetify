@@ -147,7 +147,89 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     assert_rta 1_000_000
   end
 
-  test "[engineering] the plan page's query count does not grow with the number of card rows" do
+  # A split line makes its own new debt, from the balance the line before it
+  # left [engineering]. Each case: opening card balance, lines, then Ready to
+  # Assign, the category's available and the payment category's available,
+  # after 100 is assigned to the category. No fixture records these
+  # [unverified].
+  {
+    "purchase then Ready to Assign line, card at 0" => [ 0, [ [ -50_000, :groceries ], [ 50_000, :inflow ] ], [ 900_000, 50_000, 50_000 ] ],
+    "purchase then smaller Ready to Assign line, card at 0" => [ 0, [ [ -60_000, :groceries ], [ 20_000, :inflow ] ], [ 900_000, 40_000, 60_000 ] ],
+    "purchase then Ready to Assign line, card at -100" => [ -100_000, [ [ -50_000, :groceries ], [ 150_000, :inflow ] ], [ 900_000, 50_000, 50_000 ] ],
+    "purchase and refund in one category, card at 0" => [ 0, [ [ -60_000, :groceries ], [ 20_000, :groceries ] ], [ 900_000, 60_000, 40_000 ] ],
+    "Ready to Assign line then purchase, card at 0" => [ 0, [ [ 50_000, :inflow ], [ -50_000, :groceries ] ], [ 950_000, 50_000, 0 ] ],
+    "smaller Ready to Assign line then purchase, card at 0" => [ 0, [ [ 20_000, :inflow ], [ -60_000, :groceries ] ], [ 920_000, 40_000, 40_000 ] ],
+    "Ready to Assign line then purchase, card at -100" => [ -100_000, [ [ 150_000, :inflow ], [ -50_000, :groceries ] ], [ 950_000, 50_000, 0 ] ],
+    "purchase then Ready to Assign line, card above zero" => [ 30_000, [ [ -50_000, :groceries ], [ 20_000, :inflow ] ], [ 930_000, 50_000, 20_000 ] ]
+  }.each do |name, (opening, lines, expected)|
+    %i[split rows].each do |shape|
+      test "#{name}, as #{shape}: nothing is lost" do
+        card = funded_card(opening)
+        resolved = lines.map { |amount, key| [ amount, key == :inflow ? @inflow : @groceries ] }
+        if shape == :split
+          split card, resolved
+        else
+          resolved.each { |amount, category| write card, amount, category }
+        end
+        assert_money card, expected
+      end
+    end
+  end
+
+  # [unverified] A refund onto a card at zero, before the purchase, is taken
+  # out of the payment category in full, so 20 is missing there. This is
+  # older funding behavior with the same values before #399, as a split and
+  # as separate rows. Pinned here only so the two shapes stay the same.
+  %i[split rows].each do |shape|
+    test "refund then purchase in one category, as #{shape}: unchanged by #399" do
+      card = funded_card(0)
+      if shape == :split
+        split card, [ [ 20_000, @groceries ], [ -60_000, @groceries ] ]
+      else
+        [ 20_000, -60_000 ].each { |amount| write card, amount, @groceries }
+      end
+      assert_equal [ 900_000, 60_000, 20_000 ], money(card)
+    end
+  end
+
+  # [engineering] Splits whose lines have one sign keep their values from
+  # before #399.
+  {
+    "two purchases, card at 0" => [ 0, [ -30_000, -40_000 ], [ 900_000, 30_000, 70_000 ] ],
+    "two purchases, card above zero" => [ 50_000, [ -30_000, -40_000 ], [ 950_000, 30_000, 20_000 ] ],
+    "two refunds, card at -100" => [ -100_000, [ 20_000, 30_000 ], [ 900_000, 150_000, -50_000 ] ]
+  }.each do |name, (opening, amounts, expected)|
+    test "one-sign split, #{name}" do
+      card = funded_card(opening)
+      split card, amounts.map { |amount| [ amount, @groceries ] }
+      assert_equal expected, money(card)
+    end
+  end
+
+  test "the bulk and single category lookups agree on mixed splits" do
+    card = funded_card(0)
+    other = @group.categories.create!(budget: @plan, name: "Other test")
+    split card, [ [ -60_000, @groceries ], [ 20_000, @inflow ], [ -15_000, other ], [ 5_000, @groceries ] ]
+    split @card, [ [ -50_000, other ], [ 150_000, @inflow ] ]
+    ids = [ @groceries.id, other.id ]
+    bulk = CreditCardLedger.new(@plan).category_credit_activity_for_month(ids, DEC)
+    ledger = CreditCardLedger.new(@plan)
+    assert_equal({ @groceries.id => -55_000, other.id => -65_000 }, bulk)
+    assert_equal ids.index_with { |id| ledger.category_credit_activity(id, DEC) }, bulk
+  end
+
+  test "a card payment from checking that carries the internal category counts once" do
+    row = write @card, 150_000, nil, payee: @checking.transfer_payee
+    assert_equal @checking.id, row.transfer_account_id
+    assert_rta 1_050_000
+    put "/v1/plans/#{@plan.public_id}/transactions/#{row.public_id}", headers: api_headers, as: :json,
+      params: { transaction: { category_id: @inflow.public_id } }
+    assert_response :success
+    assert_equal @inflow.id, row.reload.category_id
+    assert_rta 1_050_000
+  end
+
+  test "[engineering] the plan page's query count does not grow with the number of card rows in Ready to Assign" do
     sign_in_as(@user)
     inflow @card, 1_000
     get users_budget_path(@plan.public_id)
@@ -169,10 +251,35 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
       write account, amount, @inflow, date: date
     end
 
-    def write(account, amount, category, date: Date.current)
+    def write(account, amount, category, date: Date.current, payee: nil)
       writer = TransactionWriter.new(@plan)
-      writer.persist_new!(writer.build("account_id" => account.public_id, "date" => date.iso8601, "amount" => amount,
-        "category_id" => category.public_id, "cleared" => "cleared"))
+      writer.persist_new!(writer.build({ "account_id" => account.public_id, "date" => date.iso8601, "amount" => amount,
+        "category_id" => category&.public_id, "payee_id" => payee&.public_id, "cleared" => "cleared" }.compact))
+    end
+
+    def funded_card(opening)
+      card = opening == -100_000 ? @card : account("Split card", "creditCard", opening)
+      @groceries.month_categories.find_or_initialize_by(month: DEC).update!(budgeted: 100_000)
+      card
+    end
+
+    def money(card)
+      month = MonthSerializer.detail_as_json(@plan.reload, DEC)
+      available = month[:categories].index_by { |category| category[:id] }
+      payment = @plan.categories.find_by!(payment_account_id: card.id)
+      [ month[:to_be_budgeted], available.dig(@groceries.public_id, :balance), available.dig(payment.public_id, :balance) ]
+    end
+
+    # Ready to Assign plus every available equals cash plus the cards'
+    # balances above zero. A balance below zero is debt, held against the
+    # payment category and not subtracted from the plan.
+    def assert_money(card, expected)
+      values = money(card)
+      assert_equal expected, values
+      accounts = @plan.accounts.not_deleted.to_a
+      cash = accounts.reject(&:credit?).sum(&:balance)
+      cards = accounts.select(&:credit?).sum { |a| [ a.balance, 0 ].max }
+      assert_equal cash + cards, values.sum, "money was lost or created"
     end
 
     def split(account, lines)
