@@ -87,7 +87,9 @@ class LoanCloseReopenTest < ActionDispatch::IntegrationTest
     assert_equal Account::ADJUSTMENT_PAYEE_NAME, @loan.transactions.not_deleted.order(:id).last.payee.name
   end
 
-  test "closing a nonzero on-budget account is still refused" do
+  # #405: a nonzero on-budget account closes now, but only for the balance
+  # its confirmation showed.
+  test "closing a nonzero on-budget account without the confirmed balance is refused" do
     assert_no_difference -> { Transaction.count } do
       post "#{@base}/accounts/#{@cash.public_id}/close"
     end

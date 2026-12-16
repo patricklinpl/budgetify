@@ -49,8 +49,12 @@ module Api
       end
 
       # PATCH /v1/plans/:plan_id/accounts/:account_id (Budgetify extension,
-      # not in the YNAB schema): name, note, closed, and a tracking-account
-      # balance target recorded as a Manual Balance Adjustment.
+      # not in the YNAB schema): name, note, closed, and a balance target in
+      # milliunits. Both balance and closed work for on-budget, tracking and
+      # loan accounts, through Account#adjust_balance! and Account#close!
+      # (#405): an on-budget adjustment is categorized to "Inflow: Ready to
+      # Assign", and closing with a nonzero balance writes a zeroing
+      # adjustment first. There is no shown-balance check and no Undo step.
       def update
         account = plan.accounts.not_deleted.find_by(public_id: params[:account_id])
         return render_api_error(:not_found, "No account was found with the given id.", id: "404.2", name: "resource_not_found") if account.nil?

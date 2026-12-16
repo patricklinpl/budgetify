@@ -136,9 +136,20 @@ module Users
                   notice: (starred ? "Account starred." : "Account unstarred.")
     end
 
+    # #405: the form carries the balance the page showed, in milliunits. A form
+    # without it is taken to have shown zero, so it can never write an
+    # adjustment nobody confirmed. A loan at zero sends 0 and is checked like
+    # any other account; a loan's nonzero close sends no balance and is not.
     def close
-      @account.close!
+      shown = Integer(params[:shown_balance].to_s, 10, exception: false)
+      shown ||= 0 unless @account.loan?
+      @account.close!(expected_balance: shown)
       redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account closed."
+    rescue Account::StaleBalance => e
+      @account.reload
+      @form = edit_form
+      @errors = [ "#{e.message} It is now #{@budget.currency_format.format_milliunits(@account.balance)}. Check the new amount and close again." ]
+      render :edit, status: :unprocessable_entity
     rescue Account::Blocked => e
       @form = edit_form
       @errors = [ e.message ]
@@ -147,7 +158,8 @@ module Users
 
     def reopen
       @account.reopen!
-      redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id), notice: "Account reopened at zero."
+      redirect_to edit_users_budget_account_path(@budget.public_id, @account.public_id),
+                  notice: (@account.balance.zero? ? "Account reopened at zero." : "Account reopened.")
     end
 
     # #66 LOAN-08 [reference, captured 2026-12-02]: the X on the celebration
@@ -167,15 +179,24 @@ module Users
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
     end
 
-    # Manual Balance Adjustment (TRACK-01): tracking accounts, and loans
-    # (#66 LOAN-08 Slice C2). Other on-budget adjustment has no tested
-    # reference behavior and is refused with a reason.
+    # Manual Balance Adjustment: tracking accounts (TRACK-01), loans (#66
+    # LOAN-08 Slice C2) and on-budget accounts (#405). An on-budget adjustment
+    # is an Undo step like any added row. The form also carries the balance
+    # the page showed, in milliunits: saving the prefilled amount untouched
+    # writes nothing, even if it was rounded to a whole cent or the balance
+    # has moved since. Without that field there is no such check.
     def adjust
       # Accept a prefilled or pasted currency value ("$9,750.00") under the
       # shared whole-cent rules; the typed text is kept on a refusal.
-      @adjustment_text = params.dig(:adjustment, :balance).to_s.strip
+      raw = params[:adjustment]
+      @adjustment_text = raw.is_a?(ActionController::Parameters) ? raw[:balance].to_s.strip : ""
       target, error = parse_money(@adjustment_text, subject: "The new balance",
         invalid: "Enter the new balance as a number such as 1000.00 or -50.25.")
+
+      shown = Integer(params[:shown_balance].to_s, 10, exception: false)
+      if error.nil? && shown && target == Account.whole_cents(@account.loan? ? -shown : shown)
+        return redirect_to(users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance unchanged.")
+      end
 
       # [reference, captured 2026-12-01] a loan's Today's Balance takes the
       # amount owed as a positive number; the automatic adjustment lands on
@@ -189,7 +210,8 @@ module Users
       end
       target = -target if @account.loan?
 
-      @account.adjust_balance!(target)
+      @account.adjust_balance!(target, history: undo_history)
+      announce_undo_notice
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Balance adjusted."
     rescue Account::Blocked => e
       @form = edit_form
