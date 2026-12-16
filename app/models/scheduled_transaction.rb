@@ -7,6 +7,8 @@ class ScheduledTransaction < ApplicationRecord
     never daily weekly everyOtherWeek twiceAMonth every4Weeks monthly
     everyOtherMonth every3Months every4Months twiceAYear yearly everyOtherYear
   ].freeze
+  DAY_STEPS = { "daily" => 1, "weekly" => 7, "everyOtherWeek" => 14, "every4Weeks" => 28 }.freeze
+  MONTH_STEPS = { "monthly" => 1, "everyOtherMonth" => 2, "every3Months" => 3, "every4Months" => 4, "twiceAYear" => 6, "yearly" => 12, "everyOtherYear" => 24 }.freeze
   FLAG_COLORS = Transaction::FLAG_COLORS
 
   belongs_to :budget
@@ -32,8 +34,7 @@ class ScheduledTransaction < ApplicationRecord
   # and day a + 15 of each month, each held to the month end [inferred from
   # fixtures/undocumented/scheduled/enter_now/twice_a_month_31_*.json].
   def self.occurrence(first, frequency, index)
-    days = { "daily" => 1, "weekly" => 7, "everyOtherWeek" => 14, "every4Weeks" => 28 }
-    return first + days.fetch(frequency) * index if days.key?(frequency)
+    return first + DAY_STEPS.fetch(frequency) * index if DAY_STEPS.key?(frequency)
     if frequency == "twiceAMonth"
       anchor = first.day <= 15 ? first.day : first.day - 15
       # A first date after the 15th is the second slot of its first month.
@@ -43,8 +44,7 @@ class ScheduledTransaction < ApplicationRecord
       return Date.new(month.year, month.month, [ day, month.end_of_month.day ].min)
     end
 
-    months = { "monthly" => 1, "everyOtherMonth" => 2, "every3Months" => 3, "every4Months" => 4, "twiceAYear" => 6, "yearly" => 12, "everyOtherYear" => 24 }
-    return first.advance(months: months.fetch(frequency) * index) if months.key?(frequency)
+    return first.advance(months: MONTH_STEPS.fetch(frequency) * index) if MONTH_STEPS.key?(frequency)
     first
   end
 
@@ -65,13 +65,29 @@ class ScheduledTransaction < ApplicationRecord
     self.class.step_after(frequency, date_first, date_next)
   end
 
+  # The first occurrence after `current`. The walk starts just before
+  # `current` instead of at `first`, so it takes a few steps however old
+  # `first` is.
   def self.step_after(frequency, first, current)
     return nil if frequency == "never"
 
-    index = 0
+    index = index_before(first, frequency, current)
     index += 1 while occurrence(first, frequency, index) <= current
     occurrence(first, frequency, index)
   end
+
+  # An index whose occurrence is not after `current`, or 0: every lower index
+  # is then not after it either.
+  def self.index_before(first, frequency, current)
+    index = if (days = DAY_STEPS[frequency])
+      (current - first).to_i / days
+    else
+      months = (current.year * 12 + current.month) - (first.year * 12 + first.month) - 1
+      frequency == "twiceAMonth" ? months * 2 : months / MONTH_STEPS.fetch(frequency)
+    end
+    [ index, 0 ].max
+  end
+  private_class_method :index_before
 
   def recompute_date_next!
     return if date_first.nil?
@@ -91,7 +107,7 @@ class ScheduledTransaction < ApplicationRecord
   # the listing already guarantees. [engineering] presentation of the entry
   # point; the engine remains the authority.
   def enterable_now?
-    !transfer_account&.deleted &&
+    !transfer_account&.deleted && !account.closed? && !transfer_account&.closed? &&
       scheduled_sub_transactions.not_deleted.none? && date_next.present?
   end
 

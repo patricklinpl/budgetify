@@ -38,7 +38,7 @@ module Users
       # #61 UI slice 1: this account's scheduled rows list above the posted
       # register rows. They change no balance and no activity (SCHED-01), and
       # the search/date filters below do not apply to them.
-      @scheduled = @budget.scheduled_transactions.not_deleted.where(account_id: @account.id).order(:date_next, :created_at).includes(:payee, :category)
+      @scheduled = @budget.scheduled_transactions.not_deleted.where(account_id: @account.id).order(:date_next, :created_at).includes(:payee, :category, :account, :transfer_account)
       # #60 TX-EMPTY-01 / TX-ADD-ANOTHER-01: a row saved without a category is
       # allowed and flagged for categorization. Transfers, splits, inflows (reference
       # behavior for an uncategorized inflow is unverified) and tracking
@@ -203,6 +203,7 @@ module Users
       restore_category_choice
       @errors = validate(@form)
       return render_form(:new) if @errors.any? || @field_errors.any?
+      return create_scheduled(future_date) if future_date
 
       begin
         Transaction.transaction { @saved = writer.persist_new!(writer.build(attributes_for(@form).merge("account_id" => @account.public_id))) }
@@ -213,11 +214,7 @@ module Users
       end
 
       announce_undo_notice
-      if params[:commit_action] == "another"
-        redirect_to new_users_budget_account_transaction_path(@budget.public_id, @account.public_id, date: @form[:date]), notice: "Transaction saved."
-      else
-        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction saved."
-      end
+      redirect_after_create(notice: "Transaction saved.")
     end
 
     def edit
@@ -275,6 +272,54 @@ module Users
     end
 
     private
+      def redirect_after_create(flash_message)
+        if params[:commit_action] == "another"
+          redirect_to new_users_budget_account_transaction_path(@budget.public_id, @account.public_id, date: @form[:date]), flash_message
+        else
+          redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), flash_message
+        end
+      end
+
+      # The typed date when it is after today, else nil. A bad date is left to
+      # the writer's message.
+      def future_date
+        date = valid_date_text(@form[:date])
+        Date.iso8601(date) if date && Date.iso8601(date) > Date.current
+      end
+
+      # #406 [reference: transactions/add/future_dated.json]: a new row dated
+      # after today is saved as a one-time schedule, so no balance, activity or
+      # Ready to Assign moves until it posts. Only this form does it: an edit
+      # and the v1 API still refuse a future date. The writer resolves payee,
+      # category and transfer exactly as for a posted row; its row is not saved.
+      def create_scheduled(date)
+        notice = "Transaction saved under Scheduled Transactions."
+        submission = ScheduleSubmission.new(@budget, @account, params[:submission_id], **@form.slice(:payee, :category_id, :memo), frequency: "never", date: date, amounts: @amounts)
+        repeated = nil
+        ScheduledTransaction.transaction do
+          unless (repeated = submission.repeat_flash(notice))
+            row = TransactionWriter.new(@budget).assign(@budget.transactions.new(account: @account), attributes_for(@form).except("date"))
+            scheduled = @budget.scheduled_transactions.create!(
+              public_id: submission.public_id, account: @account, date_first: date, date_next: date, frequency: "never",
+              amount: row.amount.to_i, payee: row.payee, category: row.category, transfer_account: row.transfer_account,
+              memo: row.memo.presence, flag_color: row.flag_color
+            )
+            image = scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json
+            undo_history&.record!(
+              kind: :create_scheduled,
+              before: { "tx" => {}, "sub" => {}, "sched" => { scheduled.id.to_s => image.merge("deleted" => true) } },
+              after: { "tx" => {}, "sub" => {}, "sched" => { scheduled.id.to_s => image } }
+            )
+          end
+        end
+        announce_undo_notice
+        redirect_after_create(repeated || { notice: notice })
+      rescue TransactionWriter::Invalid, ActiveRecord::RecordInvalid => e
+        @errors = [ e.is_a?(ActiveRecord::RecordInvalid) ? e.record.errors.full_messages.to_sentence : e.message ]
+        @field_errors = {}
+        render_form(:new)
+      end
+
       def bulk_refuse(message)
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: message
       end
@@ -515,6 +560,7 @@ module Users
         @field_errors = {}
         errors = []
         errors << "Enter a date." if form[:date].blank?
+        errors << "The date must be no more than five years ahead." if action_name == "create" && future_date && future_date > Date.current.advance(years: 5)
         @amounts = {}
         %i[outflow inflow].each do |key|
           next if form[key].blank?
