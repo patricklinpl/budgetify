@@ -1,6 +1,6 @@
 <% content_for :title, "#{@account.name} register" %>
 <% fmt = @budget.currency_format %>
-<% filter_params = { q: @search.presence, period: (@period == "all" ? nil : @period), running_balance: ("1" if @show_running_balance) }.compact %>
+<% filter_params = { q: @search.presence, period: (@period == "all" ? nil : @period), running_balance: ("1" if @show_running_balance), flags: ("0" unless @show_flags) }.compact %>
 <% register_params = filter_params.merge(reconciled: ("1" if @show_reconciled)).compact %>
 <% content_for :shell_header do %>
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
@@ -16,6 +16,8 @@
     <% if @running_balance_available %>
       <%= link_to(@show_running_balance ? "Hide Running Balance" : "Show Running Balance", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(running_balance: (@show_running_balance ? nil : "1"))), class: "shell-button") %>
     <% end %>
+    <%# #65 NAV-01: the flag column is a view choice; it never edits flags. %>
+    <%= link_to(@show_flags ? "Hide Flags" : "Show Flags", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(flags: (@show_flags ? "0" : nil))), class: "shell-button") %>
     <%= render "layouts/app_shell/undo_controls" %>
     <%= link_to "Back to the plan", users_budget_path(@budget.public_id, account: @account.public_id), class: "shell-button" %>
   </div></div></div>
@@ -44,6 +46,7 @@
     <%= form.hidden_field :period, value: @period unless @period == "all" %>
     <%= form.hidden_field :reconciled, value: "1" if @show_reconciled %>
     <%= form.hidden_field :running_balance, value: "1" if @show_running_balance %>
+    <%= form.hidden_field :flags, value: "0" unless @show_flags %>
     <%= form.submit "Search", name: nil, class: "shell-button" %>
     <% if @search.present? %><%= link_to "Clear search", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:q)), class: "shell-button" %><% end %>
   <% end %>
@@ -70,7 +73,7 @@
       <table class="data-table" aria-label="Register">
         <thead>
           <tr>
-            <th><input type="checkbox" aria-label="Select all transactions" data-selection-target="all" data-action="selection#toggleAll"></th><th><span class="data-table__sr">Flag</span></th><th>Date</th><th>Status</th><th><span class="data-table__sr">Approval</span></th><th>Payee</th><th>Category</th><th>Memo</th>
+            <th><input type="checkbox" aria-label="Select all transactions" data-selection-target="all" data-action="selection#toggleAll"></th><% if @show_flags %><th scope="col"><span class="data-table__sr">Flag</span></th><% end %><th>Date</th><th>Status</th><th><span class="data-table__sr">Approval</span></th><th>Payee</th><th>Category</th><th>Memo</th>
             <th class="data-table__money">Outflow</th><th class="data-table__money">Inflow</th><% if @show_running_balance %><th scope="col" class="data-table__money">Running Balance</th><% end %><th><span class="data-table__sr">Actions</span></th>
           </tr>
         </thead>
@@ -83,7 +86,7 @@
             <% sched_frequency = sched.frequency == "never" ? "scheduled" : "scheduled, #{Users::ScheduledTransactionsController::FREQUENCY_LABELS.fetch(sched.frequency)}" %>
             <tr class="data-table__row data-table__row--scheduled">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= sched.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
-              <td data-label="Flag" class="register-flag-cell"><%= sched.flag_color.present? ? flag_icon(sched.flag_color, label: row_flag_label(@budget, sched)) : flag_icon(nil) %></td>
+              <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= sched.flag_color.present? ? flag_icon(sched.flag_color, label: row_flag_label(@budget, sched)) : flag_icon(nil) %></td><% end %>
               <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
               <td data-label="Approval" class="register-approval"></td>
@@ -104,7 +107,7 @@
             <% selectable_outflow = cash_selection_totals && amount.negative? && !split && !transaction.opening_balance? && !transaction.balance_adjustment? && transaction.transfer_account_id.nil? && transaction.transfer_transaction_id.nil? && transaction.loan_kind.nil? %>
             <tr class="data-table__row">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>"<% if selectable_outflow %> data-selection-outflow="<%= amount %>"<% end %> form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
-              <td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td>
+              <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td><% end %>
               <td data-label="Date"><%= transaction.date.iso8601 %></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %></td>
