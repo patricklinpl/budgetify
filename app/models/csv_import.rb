@@ -349,21 +349,33 @@ class CsvImport
   LOOKUP_BATCH = 500
 
   def enrich(rows)
-    rows = rows.select { |row| row.payee.present? }
-    return if rows.empty?
     budget = @account.budget
-    first_by_key = rows.group_by { |row| row.payee.downcase }.transform_values(&:first)
-    originals = first_by_key.keys
-    remembered = remembered_payees(budget, originals)
-    names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
-    payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
-    categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact)
+    # #397 [reference: fixtures/undocumented/register/file_import/csv_import.json, qfx_import.json]
+    # A new imported inflow on an on-budget cash account defaults to "Inflow:
+    # Ready to Assign" when the payee has no usual category. Outflows do not
+    # change. [engineering] Keeping an existing payee's usual category is our
+    # choice per spec.
+    inflow_category = if @account.on_budget? && %w[checking savings cash].include?(@account.type)
+      budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
+    end
+    named = rows.select { |row| row.payee.present? }
+    if named.any?
+      first_by_key = named.group_by { |row| row.payee.downcase }.transform_values(&:first)
+      originals = first_by_key.keys
+      remembered = remembered_payees(budget, originals)
+      names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
+      payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
+      categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact)
+      named.each do |row|
+        row.payee_original = row.payee
+        name = names.fetch(row.payee.downcase)
+        payee = payees[name.downcase]
+        row.payee = payee ? payee.name : name
+        row.category = payee && categories[payee.id]
+      end
+    end
     rows.each do |row|
-      row.payee_original = row.payee
-      name = names.fetch(row.payee.downcase)
-      payee = payees[name.downcase]
-      row.payee = payee ? payee.name : name
-      row.category = payee && categories[payee.id]
+      row.category ||= inflow_category if inflow_category && row.amount.to_i.positive?
     end
   end
 

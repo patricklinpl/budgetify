@@ -621,10 +621,26 @@ module Users
       end
       helper_method :transfer_accounts
 
-      def category_options
-        @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+      # #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json,
+      # register/file_import/csv_import.json, qfx_import.json] "Inflow: Ready to
+      # Assign" is selectable only for on-budget cash accounts (checking/savings/
+      # cash). Cards/LOC must refuse it (amount counted is wrong until #399);
+      # tracking/loan accounts keep present behavior. The category stays hidden
+      # from assignment/move surfaces elsewhere.
+      def inflow_category_option
+        return nil unless @account.on_budget? && %w[checking savings cash].include?(@account.type)
+
+        @budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
       end
-      helper_method :category_options
+
+      def category_options
+        @category_options ||= begin
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          inflow = inflow_category_option
+          inflow ? ([ inflow ] + options) : options
+        end
+      end
+      helper_method :category_options, :inflow_category_option
 
       # #60 TX-01 [reference, captured 2026-12-15]: picking an existing payee in
       # Add Transaction fills Category with that payee's last-used category.

@@ -36,7 +36,11 @@
       <select class="field__input" id="transaction_category_id" name="transaction[category_id]" data-transfer-payee-target="category"<%= ' data-payee-category-target="category" data-action="change->payee-category#choose"'.html_safe unless transaction %><%= " disabled" if current_transfer %>>
         <option value="">No category</option>
         <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
-        <% category_options.each do |category| %>
+        <%# #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json] show RTA first. %>
+        <% if inflow_category_option %>
+          <option value="<%= inflow_category_option.public_id %>"<%= " selected" if inflow_category_option.public_id == @form[:category_id] && !current_transfer %>><%= Budget::INFLOW_CATEGORY_NAME %></option>
+        <% end %>
+        <% category_options.reject { |category| inflow_category_option && category.id == inflow_category_option.id }.each do |category| %>
           <option value="<%= category.public_id %>"<%= " selected" if category.public_id == @form[:category_id] && !current_transfer %>><%= category.name %></option>
         <% end %>
       </select>

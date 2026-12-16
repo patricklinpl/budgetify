@@ -47,9 +47,12 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     assert_select "form.import-confirm", false
   end
 
-  test "confirm adds new rows uncleared, unapproved and uncategorized, and links the match" do
+  # #397 [reference: fixtures/undocumented/register/file_import/csv_import.json, qfx_import.json]
+  # New imported inflow defaults to Inflow: Ready to Assign; outflows stay uncategorized.
+  test "confirm adds new rows uncleared, unapproved and categorizes inflow to ready to assign, and links the match" do
     preview
     before_balance = @account.reload.balance
+    rta = @budget.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
     assert_difference -> { live.count }, 1 do
       assert_difference -> { ImportDraft.count }, -1 do
         confirm
@@ -57,7 +60,7 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     end
     assert_redirected_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
     new_tx = live.find_by(import_id: "CSV:100000:2026-10-16:1")
-    assert_equal [ "uncleared", false, nil, 100_000 ], [ new_tx.cleared, new_tx.approved, new_tx.category_id, new_tx.amount ]
+    assert_equal [ "uncleared", false, rta.id, 100_000 ], [ new_tx.cleared, new_tx.approved, new_tx.category_id, new_tx.amount ]
     assert_equal "Pay", new_tx.payee.name
     assert_equal "Salary", new_tx.memo
     assert_equal before_balance + 100_000, @account.reload.balance

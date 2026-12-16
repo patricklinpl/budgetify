@@ -323,10 +323,23 @@ module Users
       end
       helper_method :transfer_accounts
 
-      def category_options
-        @category_options ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+      # #397 [reference: fixtures/undocumented/transactions/add/inflow_rta.json]
+      # Offer "Inflow: Ready to Assign" for on-budget cash accounts only; cards/LOC
+      # must not offer or accept it (wrong amount counted until #399).
+      def inflow_category_option
+        return nil unless @account.on_budget? && %w[checking savings cash].include?(@account.type)
+
+        @budget.categories.not_deleted.find_by(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
       end
-      helper_method :category_options
+
+      def category_options
+        @category_options ||= begin
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          inflow = inflow_category_option
+          inflow ? ([ inflow ] + options) : options
+        end
+      end
+      helper_method :category_options, :inflow_category_option
 
       def frequency_options
         ScheduledTransaction::FREQUENCIES.map { |frequency| [ FREQUENCY_LABELS.fetch(frequency), frequency ] }
