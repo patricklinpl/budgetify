@@ -93,6 +93,18 @@ class CategoryCreationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "data-dialog-open-on-load=\"dlg-add-category-#{own.public_id}\""
   end
 
+  test "the system-managed group gets no dialog markup and no reopen state" do
+    Account.open!(budget: @plan, attributes: { "name" => "Visa", "type" => "creditCard", "balance" => 0 })
+    managed = @plan.category_groups.not_deleted.find_by!(name: Budget::CREDIT_CARD_PAYMENTS_GROUP_NAME)
+    ordinary = @plan.category_groups.not_deleted.where(internal: false).where.not(id: managed.id).first
+
+    get @base, params: { add_category: managed.public_id }
+    assert_response :success
+    assert_no_match "data-dialog-open-on-load", response.body
+    assert_no_match "dlg-add-category-#{managed.public_id}", response.body
+    assert_includes response.body, "dlg-add-category-#{ordinary.public_id}"
+  end
+
   test "the system-managed Credit Card Payments group refuses manual creation" do
     Account.open!(budget: @plan, attributes: { "name" => "Visa", "type" => "creditCard", "balance" => 0 })
     group = @plan.category_groups.not_deleted.find_by!(name: Budget::CREDIT_CARD_PAYMENTS_GROUP_NAME)
