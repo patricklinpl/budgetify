@@ -14,10 +14,13 @@ module Users
 
       body = body.gsub(/\r\n?/, "\n")
       notes = budget.plan_month_notes
-      if body.blank?
-        notes.where(month: month).delete_all
-      elsif notes.find_by(month: month)&.body != body
-        notes.upsert({ month: month, body: body }, unique_by: %i[budget_id month])
+      PlanMonthNote.transaction do
+        if body.blank?
+          budget.stamp_month_summaries! if notes.where(month: month).delete_all.positive?
+        elsif notes.find_by(month: month)&.body != body
+          notes.upsert({ month: month, body: body }, unique_by: %i[budget_id month])
+          budget.stamp_month_summaries!
+        end
       end
 
       path = users_budget_path(budget.public_id, month: (token unless month == current))
