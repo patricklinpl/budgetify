@@ -677,7 +677,8 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     within("#hide-amounts-dialog") do
       settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
     end
-    hidden = shown.sub(amount, masked)
+    # Every occurrence masks: some sentences state more than one amount.
+    hidden = shown.gsub(amount, masked)
     assert_selector selector, exact_text: hidden
     assert_equal hidden, find(selector, text: hidden).evaluate_script("this.innerText").squish
   end
@@ -723,7 +724,7 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     visit edit_users_budget_category_path(@plan.public_id, @groceries.public_id)
     wait_for_shell
     assert_amount_sentence ".plan-settings__fresh p:first-of-type",
-      "This category has 0 transaction lines, 0 scheduled items, 1 money movement and 143 assigned in total.", "143"
+      "This category has 0 transaction lines, 0 scheduled items, 1 money movement, 143 assigned in total and 143 available in #{Date.current.strftime("%B %Y")}.", "143"
   end
 
   test "VIEW-05 masks the amount in the Cover refusal" do
