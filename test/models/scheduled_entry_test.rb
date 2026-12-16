@@ -156,7 +156,7 @@ class ScheduledEntryTest < ActiveSupport::TestCase
 
     split = schedule
     stale_copy = ScheduledTransaction.find(split.id)
-    split.scheduled_sub_transactions.create!(amount: -10_000)
+    split.scheduled_sub_transactions.create!(amount: -4_000)
     assert_raises(ScheduledEntry::Unsupported) { @entry.enter_now!(stale_copy) }
     assert_equal 0, @plan.transactions.where(deleted: false).count
   end
@@ -197,8 +197,8 @@ class ScheduledEntryTest < ActiveSupport::TestCase
       "other plan" => other_plan.scheduled_transactions.create!(account: other_account, date_first: @today + 9, date_next: @today + 9, frequency: "twiceAMonth", amount: -1_000)
     }
     split = schedule
-    split.scheduled_sub_transactions.create!(amount: -10_000)
-    cases["split"] = split
+    split.scheduled_sub_transactions.create!(amount: -4_000)
+    cases["split whose lines do not add up"] = split
 
     cases.each do |label, sched|
       before = [ counts, balances, sched.reload.date_next ]

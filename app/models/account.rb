@@ -460,7 +460,8 @@ class Account < ApplicationRecord
     live = transactions.not_deleted.to_a
     unless live.size == 1 && live.first.opening_balance? && live.first.transfer_account_id.nil? &&
         !Transaction.not_deleted.where(transfer_account_id: id).exists? &&
-        !ScheduledTransaction.where(deleted: false).where("account_id = ? OR transfer_account_id = ?", id, id).exists?
+        !ScheduledTransaction.where(deleted: false).where("account_id = ? OR transfer_account_id = ?", id, id).exists? &&
+        !ScheduledSubTransaction.not_deleted.joins(:scheduled_transaction).merge(ScheduledTransaction.not_deleted).where(transfer_account_id: id).exists?
       return "This account has transactions, transfers or scheduled items. Remove them before deleting it."
     end
 

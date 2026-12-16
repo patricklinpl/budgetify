@@ -7,12 +7,15 @@ class ScheduledTransactionSerializer
     new(scheduled).summary_as_json
   end
 
-  def self.detail_as_json(scheduled)
+  # Deleted lines are listed only in delta requests (spec:
+  # ScheduledSubTransactionBase.deleted); saving a split replaces its lines.
+  def self.detail_as_json(scheduled, deleted_lines: false)
+    lines = scheduled.scheduled_sub_transactions
     summary_as_json(scheduled).merge(
       account_name: scheduled.account.name,
       payee_name: scheduled.payee&.name,
-      category_name: scheduled.scheduled_sub_transactions.exists? ? "Split" : scheduled.category&.name,
-      subtransactions: scheduled.scheduled_sub_transactions.not_deleted.map { |sub| ScheduledSubTransactionSerializer.as_json(sub) }
+      category_name: scheduled.split? ? "Split" : scheduled.category&.name,
+      subtransactions: (deleted_lines ? lines : lines.not_deleted).map { |sub| ScheduledSubTransactionSerializer.as_json(sub) }
     )
   end
 

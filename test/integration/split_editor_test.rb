@@ -40,6 +40,12 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
     assert_select "input[name='split[rows][0][payee]'][list=split_payee_options]"
   end
 
+  test "a crafted split row that is not a hash is read as an empty row" do
+    patch split_path, params: split_params(rows: [ "x", row(@groceries, outflow: "10"), row(@dining, outflow: "20") ])
+    assert_redirected_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
+    assert_equal [ -20_000, -10_000 ], @transaction.reload.sub_transactions.where(deleted: false).pluck(:amount).sort
+  end
+
   test "TX-SPLIT-01: splitting moves the account once and each child its own category" do
     assert_equal(-30_000, @account.reload.balance)
     assert_equal(-30_000, activity(@groceries))

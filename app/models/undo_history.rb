@@ -70,7 +70,7 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
@@ -85,6 +85,8 @@ class UndoHistory
         live_sched = @budget.scheduled_transactions.where(id: (from["sched"] || {}).keys.map(&:to_i)).lock.index_by(&:id)
         check_current!(from, live, live_subs)
         check_scheduled!(from, live_sched)
+        check_lines!(from, to, live_sched)
+        check_references!(to)
         check_reset!(from)
         check_target!(from)
         check_snooze!(from)
@@ -94,6 +96,7 @@ class UndoHistory
         live.values.reject(&:deleted).each { |transaction| writer.effects!(transaction, -1) }
         restore!(to, live, live_subs)
         restore_scheduled!(to, live_sched)
+        restore_lines!(to)
         restore_reset!(to)
         restore_reconciled!(to, live_accts)
         restore_target!(to)
@@ -140,6 +143,56 @@ class UndoHistory
       (from["sched"] || {}).each do |id, attrs|
         row = live_sched[id.to_i]
         raise Refused, STALE if row.nil? || row.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json != attrs
+      end
+    end
+
+    # A step on a schedule holds its live split lines (#407): lines changed,
+    # added or removed since refuse it. A step recorded before lines were
+    # snapshotted has no key; it still applies unless it would give a schedule
+    # that is split now another amount, a category or a transfer account.
+    def check_lines!(from, to, live_sched)
+      section = from[UndoSnapshot::LINES_KEY]
+      if section
+        raise Refused, STALE unless UndoSnapshot.lines_image(section.keys.map(&:to_i)) == section
+      else
+        live_sched.each do |id, row|
+          attrs = to["sched"].fetch(id.to_s)
+          raise Refused, STALE if row.split? && (attrs["amount"] != row.amount || attrs["category_id"] || attrs["transfer_account_id"])
+        end
+      end
+    end
+
+    # A schedule that is written back live, and its lines, must not point at a
+    # category, payee or account deleted (or combined away) since the step: it
+    # could not be entered. A step without lines brings back the lines the
+    # schedule has now. Checked before anything is written.
+    def check_references!(to)
+      (to["sched"] || {}).each do |id, attrs|
+        next if attrs["deleted"]
+
+        lines = (to[UndoSnapshot::LINES_KEY] || UndoSnapshot.lines_image([ id.to_i ])).fetch(id, {}).values
+        raise Refused, STALE unless [ attrs, *lines ].all? { |image| references_live?(image) }
+      end
+    end
+
+    def references_live?(attrs)
+      { "category_id" => @budget.categories, "payee_id" => @budget.payees, "account_id" => @budget.accounts, "transfer_account_id" => @budget.accounts }.all? do |key, scope|
+        attrs[key].nil? || scope.not_deleted.exists?(id: attrs[key])
+      end
+    end
+
+    # Lines are soft rows: the ones the step left are marked deleted and the
+    # ones it restores are written back.
+    def restore_lines!(to)
+      (to[UndoSnapshot::LINES_KEY] || {}).each do |id, lines|
+        all = ScheduledSubTransaction.where(scheduled_transaction_id: id.to_i)
+        all.not_deleted.where.not(id: lines.keys.map(&:to_i)).find_each { |line| line.update!(deleted: true) }
+        lines.each do |line_id, attrs|
+          line = all.find_by(id: line_id.to_i)
+          raise Refused, STALE if line.nil?
+
+          line.update!(attrs.except("public_id"))
+        end
       end
     end
 

@@ -171,6 +171,61 @@ class ScheduledTransactionsApiTest < ActionDispatch::IntegrationTest
     assert_equal "Transfer : Savings", scheduled["payee_name"]
   end
 
+  test "a split schedule's amount, category and transfer cannot be changed so that its lines no longer fit [engineering]" do
+    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000)
+    scheduled.scheduled_sub_transactions.create!(amount: -20000, category: @groceries)
+    scheduled.scheduled_sub_transactions.create!(amount: -10000, transfer_account: savings, payee: savings.transfer_payee)
+    path = "/v1/plans/#{@plan.public_id}/scheduled_transactions/#{scheduled.public_id}"
+    put_with = ->(extra) do
+      put path, headers: auth_headers, as: :json, params: { scheduled_transaction: { account_id: @account.public_id, date: @future.iso8601 }.merge(extra) }
+    end
+    before = scheduled.reload.attributes
+
+    [
+      [ { amount: -40000 }, "The amount of a split scheduled transaction must equal the sum of its subtransactions." ],
+      [ { category_id: @groceries.public_id }, "A split scheduled transaction cannot be given a category." ],
+      [ { transfer_account_id: savings.public_id }, "A split scheduled transaction cannot be a transfer." ],
+      [ { payee_id: savings.transfer_payee.public_id }, "A split scheduled transaction cannot be a transfer." ],
+      [ { account_id: savings.public_id }, "The account of a split scheduled transaction with transfer subtransactions cannot be changed." ]
+    ].each do |extra, detail|
+      put_with.call(extra)
+      assert_response :bad_request, extra.inspect
+      assert_equal detail, response.parsed_body.dig("error", "detail")
+      assert_equal before, scheduled.reload.attributes
+    end
+
+    put_with.call(amount: -30000, category_id: nil, memo: "kept whole")
+    assert_response :ok
+    body = response.parsed_body.dig("data", "scheduled_transaction")
+    assert_equal [ -30000, "Split", "kept whole", [ -20000, -10000 ] ], [ body["amount"], body["category_name"], body["memo"], body["subtransactions"].map { |sub| sub["amount"] } ]
+  end
+
+  test "replaced lines are listed as deleted in a delta request only [spec]" do
+    scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000)
+    old = scheduled.scheduled_sub_transactions.create!(amount: -30000, category: @groceries)
+    knowledge = @plan.reload.server_knowledge
+    old.update!(deleted: true)
+    scheduled.scheduled_sub_transactions.create!(amount: -30000)
+    scheduled.save!
+
+    get "/v1/plans/#{@plan.public_id}/scheduled_transactions", headers: auth_headers
+    assert_equal [ false ], response.parsed_body.dig("data", "scheduled_transactions", 0, "subtransactions").map { |sub| sub["deleted"] }
+
+    get "/v1/plans/#{@plan.public_id}/scheduled_transactions", params: { last_knowledge_of_server: knowledge }, headers: auth_headers
+    assert_equal [ true, false ], response.parsed_body.dig("data", "scheduled_transactions", 0, "subtransactions").map { |sub| sub["deleted"] }
+  end
+
+  test "detail is not Split once every line is deleted [engineering]" do
+    scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, category: @groceries)
+    scheduled.scheduled_sub_transactions.create!(amount: -30000, deleted: true)
+
+    get "/v1/plans/#{@plan.public_id}/scheduled_transactions/#{scheduled.public_id}", headers: auth_headers
+
+    body = response.parsed_body.dig("data", "scheduled_transaction")
+    assert_equal [ "Groceries", [] ], [ body["category_name"], body["subtransactions"] ]
+  end
+
   test "detail shows Split category_name when subtransactions exist" do
     scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -80000)
     scheduled.scheduled_sub_transactions.create!(amount: -30000, category: @groceries)

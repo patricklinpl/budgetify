@@ -21,10 +21,15 @@
 #   account (Cash outflow 10, Savings inflow 10) and advances; Undo removes
 #   the pair and restores the schedule.
 #
-# Not grounded by the audit, so refused rather than guessed ([engineering]
-# refusals, not reference behavior): split schedules, a transfer whose other
-# account was deleted, and a schedule whose account or transfer account is
-# closed (as the posting job).
+# A split schedule (#407) posts one split: the row comes from the schedule and
+# its live lines become the row's lines, in their stored order [reference:
+# fixtures/undocumented/scheduled/enter_now/scheduled_split.json]. The schedule
+# keeps its lines.
+#
+# Refused rather than guessed ([engineering], not reference behavior): a
+# transfer (of the schedule or of one of its lines) whose other account was
+# deleted or closed, a schedule whose account is closed (as the posting job),
+# and a split whose lines do not add up to its amount.
 #
 # A schedule that is due today or overdue can be entered too, so none is ever
 # stuck if the posting job has not run yet [engineering]. That posting is the
@@ -38,6 +43,22 @@ class ScheduledEntry
   # A deleted schedule, including a "never" schedule whose one occurrence
   # was already entered (a replayed Enter Now lands here).
   ALREADY_GONE = "That scheduled transaction was already entered or deleted. Nothing was changed.".freeze
+  SPLIT_TRANSFER = "That schedule is both a split and a transfer, so it cannot be entered.".freeze
+  LINES_MISMATCH = "The split lines of that schedule do not add up to its total, so it cannot be entered.".freeze
+
+  # Why this schedule's accounts or lines keep it from posting, or nil. Enter
+  # Now, a save with a date that has come and the posting job all ask here.
+  def self.refusal(scheduled)
+    lines = scheduled.lines.includes(:transfer_account).to_a
+    return SPLIT_TRANSFER if scheduled.transfer_account_id && lines.any?
+
+    others = [ scheduled.transfer_account, *lines.map(&:transfer_account) ].compact
+    return "The transfer account of that schedule was deleted, so it cannot be entered." if others.any?(&:deleted)
+    return "The account of that schedule is closed, so it cannot be entered." if scheduled.account.closed?
+    return "The transfer account of that schedule is closed, so it cannot be entered." if others.any?(&:closed?)
+
+    LINES_MISMATCH if lines.any? && lines.sum(&:amount) != scheduled.amount.to_i
+  end
 
   def initialize(plan, history: nil)
     @plan = plan
@@ -109,10 +130,8 @@ class ScheduledEntry
     def check_supported!(scheduled)
       raise Unsupported, "That scheduled transaction is not in this plan." unless scheduled.budget_id == @plan.id
       raise Unsupported, ALREADY_GONE if scheduled.deleted
-      raise Unsupported, "Split scheduled transactions cannot be entered yet." if scheduled.scheduled_sub_transactions.not_deleted.exists?
-      raise Unsupported, "The transfer account of that schedule was deleted, so it cannot be entered." if scheduled.transfer_account&.deleted
-      raise Unsupported, "The account of that schedule is closed, so it cannot be entered." if scheduled.account.closed?
-      raise Unsupported, "The transfer account of that schedule is closed, so it cannot be entered." if scheduled.transfer_account&.closed?
+      problem = self.class.refusal(scheduled)
+      raise Unsupported, problem if problem
     end
 
     def check_expected!(scheduled, expected)
@@ -123,13 +142,25 @@ class ScheduledEntry
     end
 
     def attributes(scheduled, on)
-      {
+      lines = scheduled.lines.includes(:payee, :category, :transfer_account).to_a
+      row = {
         "account_id" => scheduled.account.public_id, "date" => on.iso8601, "amount" => scheduled.amount,
         "memo" => scheduled.memo, "cleared" => (scheduled.account.type == "cash" ? "cleared" : "uncleared"), "payee_id" => scheduled.payee&.public_id,
         "category_id" => scheduled.category&.public_id, "flag_color" => scheduled.flag_color,
         # A transfer posts through the writer's transfer path, which creates
         # and links the counterpart in the other account (sync_transfer!).
         "transfer_account_id" => scheduled.transfer_account&.public_id
+      }.compact
+      return row if lines.empty?
+
+      # The parent of a split has no category.
+      row.except("category_id").merge("subtransactions" => lines.map { |line| line_attributes(line) })
+    end
+
+    def line_attributes(line)
+      {
+        "amount" => line.amount, "memo" => line.memo, "category_id" => line.category&.public_id,
+        "payee_id" => line.payee&.public_id, "transfer_account_id" => line.transfer_account&.public_id
       }.compact
     end
 
@@ -141,8 +172,11 @@ class ScheduledEntry
       writer = TransactionWriter.new(@plan)
       # A transfer to a loan posts with its interest and escrow rows (#402).
       ids = writer.loan_rows_for(transaction).reduce(UndoSnapshot.reachable(transaction)) { |memo, row| memo | UndoSnapshot.reachable(row) }
-      after = UndoSnapshot.take(@plan, ids).merge("sched" => sched_image(scheduled.reload))
-      before = UndoSnapshot.blank_new_rows(UndoSnapshot.take(@plan, UndoSnapshot::Ids.new([], [])), after).merge("sched" => before_sched)
+      # Entering leaves the lines alone; they are in both images so that
+      # changing them later makes this step refuse.
+      lines = UndoSnapshot.lines_image([ scheduled.id ])
+      after = UndoSnapshot.take(@plan, ids).merge("sched" => sched_image(scheduled.reload), UndoSnapshot::LINES_KEY => lines)
+      before = UndoSnapshot.blank_new_rows(UndoSnapshot.take(@plan, UndoSnapshot::Ids.new([], [])), after).merge("sched" => before_sched, UndoSnapshot::LINES_KEY => lines)
       @history.record!(kind: kind, before: before, after: after)
     end
 end

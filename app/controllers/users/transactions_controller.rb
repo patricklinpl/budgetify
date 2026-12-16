@@ -310,8 +310,8 @@ module Users
             image = scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json
             undo_history&.record!(
               kind: :create_scheduled,
-              before: { "tx" => {}, "sub" => {}, "sched" => { scheduled.id.to_s => image.merge("deleted" => true) } },
-              after: { "tx" => {}, "sub" => {}, "sched" => { scheduled.id.to_s => image } }
+              before: { "tx" => {}, "sub" => {}, "sched" => { scheduled.id.to_s => image.merge("deleted" => true) }, UndoSnapshot::LINES_KEY => { scheduled.id.to_s => {} } },
+              after: { "tx" => {}, "sub" => {}, "sched" => { scheduled.id.to_s => image }, UndoSnapshot::LINES_KEY => { scheduled.id.to_s => {} } }
             )
           end
         end

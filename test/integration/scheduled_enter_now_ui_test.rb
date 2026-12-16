@@ -180,7 +180,7 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     to_deleted_account = create_schedule!(transfer_account: gone, payee: gone.transfer_payee, category: nil)
     gone.update!(deleted: true)
     split = create_schedule!
-    split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
+    split.scheduled_sub_transactions.create!(amount: -4_000, category: @groceries)
 
     [ to_deleted_account, split ].each do |scheduled|
       date_next = scheduled.date_next
@@ -204,13 +204,15 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
     gone = @budget.accounts.create!(name: "Old savings", type: "savings")
     create_schedule!(transfer_account: gone, payee: gone.transfer_payee, category: nil)
     gone.update!(deleted: true)
-    split = create_schedule!
+    split = create_schedule!(category: nil)
     split.scheduled_sub_transactions.create!(amount: -10_000, category: @groceries)
+    to_closed = @budget.accounts.create!(name: "Closed savings", type: "savings", closed: true)
+    create_schedule!(category: nil).scheduled_sub_transactions.create!(amount: -10_000, transfer_account: to_closed)
 
     get register_path
-    assert_select "tr.data-table__row--scheduled", count: 6
-    [ enterable, never, past, transfer ].each { |scheduled| assert_select "form[action=?]", enter_path(scheduled), count: 1 }
-    assert_select "tr.data-table__row--scheduled form", count: 4
+    assert_select "tr.data-table__row--scheduled", count: 7
+    [ enterable, never, past, transfer, split ].each { |scheduled| assert_select "form[action=?]", enter_path(scheduled), count: 1 }
+    assert_select "tr.data-table__row--scheduled form", count: 5
   end
 
   [ 0, 2 ].each do |days|
