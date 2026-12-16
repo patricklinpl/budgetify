@@ -110,7 +110,8 @@ module Users
     end
 
     # SCHED-01/BOUNDARY-01/02 enter half: posts one uncleared transaction
-    # dated today and advances the schedule, in one commit with its Undo step
+    # dated today (a due or overdue schedule: dated its own date, #398) and
+    # advances the schedule, in one commit with its Undo step
     # (ScheduledEntry). A "never" schedule posts once and leaves the list; a
     # transfer schedule posts the pair. What the audit did not ground is
     # refused, not guessed. The lookup includes deleted rows of this plan and
