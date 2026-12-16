@@ -21,6 +21,11 @@ class CategoryCreationSystemTest < ApplicationSystemTestCase
       assert_no_current_path users_sign_in_path
       visit users_budget_path(plan.public_id)
 
+      # Credit Card Payments is system-managed: no Add Category (+) there
+      # (#56 CAT-01 [engineering], paired-payment invariant).
+      assert_no_selector 'button[aria-label="Add Category to Credit Card Payments"]'
+      assert_selector 'button[aria-label="Add Category to Bills"]'
+
       # Cancel writes nothing and sends no request worth observing.
       click_button "Add Category Group"
       fill_in "Group Name", with: "AUD Group"
@@ -67,6 +72,22 @@ class CategoryCreationSystemTest < ApplicationSystemTestCase
         assert_selector "td[data-label=Available]", text: "$0.00"
       end
       save_screenshot("cat01_category_added.png")
+
+      # The reference places the next Add Category above the first
+      # (add_category/create_cat_b.json, captured 2026-12-14) [reference].
+      find('button[aria-label="Add Category to AUD Group"]').click
+      fill_in "Category Name", with: "AUD Cat B"
+      within("#dlg-add-category-#{group.public_id}") { click_button "OK" }
+      assert_text "Category added."
+      within("tr.data-table__group", text: "AUD Group") do
+        assert_selector "td[data-label=Assigned]", exact_text: "$0.00"
+      end
+      assert_selector "tr.data-table__row", text: "AUD Cat B"
+      assert_selector "tr.data-table__row", text: "AUD Cat A"
+      assert page.text.index("AUD Cat B") < page.text.index("AUD Cat A"), "AUD Cat B should sit above AUD Cat A"
+      visit users_budget_path(plan.public_id)
+      assert_selector "tr.data-table__row", text: "AUD Cat B"
+      assert page.text.index("AUD Cat B") < page.text.index("AUD Cat A"), "the reload keeps the reference order"
 
       find('button[aria-label="Add Category to AUD Group"]').click
       fill_in "Category Name", with: "AUD Cat A"
