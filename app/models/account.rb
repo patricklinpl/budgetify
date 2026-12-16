@@ -101,7 +101,9 @@ class Account < ApplicationRecord
     end
   end
 
-  # #66 LOAN-08 Slice B side-row kinds: written only by record_loan_payment!,
+  # #66 LOAN-08 Slice B side-row kinds: written by TransactionWriter for any
+  # payment to a loan (Record Payment, a register or API transfer, a posted
+  # schedule; #402),
   # never accepted by the loan activity dialog (LOAN_ACTIVITY keys only).
   LOAN_PAYMENT_SIDE_KINDS = %w[interest_estimated escrow].freeze
 

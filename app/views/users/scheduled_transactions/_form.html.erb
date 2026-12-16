@@ -1,6 +1,6 @@
 <%# Scheduled transaction editor (#61): date (the next occurrence), frequency, payee, category, memo, one of outflow or inflow.
     Money fields use the shared field controller (#70) and the payee field the
-    shared transfer-payee convention ("To/From <account>"), as the ordinary
+    shared transfer-payee convention ("To/From <account>", "Payment: <loan>"), as the ordinary
     transaction editor does. No split fields in this slice. %>
 <% url = scheduled ? users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, scheduled.public_id) : users_budget_account_scheduled_transactions_path(@budget.public_id, @account.public_id) %>
 <% if @errors.any? || @field_errors.any? %>
@@ -29,17 +29,17 @@
       <% end %>
     </select>
   </div>
-  <% transfer_labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten.to_h { |account| [ "#{Users::ScheduledTransactionsController::TRANSFER_PREFIX}#{account.name}", transfer_category_label(account) ] } %>
-  <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
-  <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= transfer_labels.to_json %>">
+  <% labels = transfer_labels %>
+  <% current_transfer = labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
+  <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= labels.to_json %>">
     <div class="field">
       <label class="field__label" for="scheduled_transaction_payee">Payee</label>
       <input class="field__input" id="scheduled_transaction_payee" name="scheduled_transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off" list="scheduled_transaction_payee_options" aria-describedby="scheduled_transaction_payee_hint" data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
       <datalist id="scheduled_transaction_payee_options">
-        <% transfer_labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
-        <% payee_suggestions(@budget).each do |name| %><option value="<%= name %>"></option><% end %>
+        <% labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
+        <% payee_suggestions(@budget).reject { |name| labels.keys.any? { |label| label.casecmp?(name) } }.each do |name| %><option value="<%= name %>"></option><% end %>
       </datalist>
-      <span class="field__hint" id="scheduled_transaction_payee_hint">Choose "To/From" and an account to schedule a transfer. It replaces the category.</span>
+      <span class="field__hint" id="scheduled_transaction_payee_hint">Choose "To/From" and an account to schedule a transfer, or "Payment:" and a loan to schedule a payment to it. It replaces the category.</span>
     </div>
     <div class="field">
       <label class="field__label" for="scheduled_transaction_category_id">Category</label>

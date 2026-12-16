@@ -11,9 +11,10 @@ module Users
   # paired category; its transfer mirror is the row on the loan register.
   # All writes go to the source row and TransactionWriter keeps the mirror
   # in sync. [engineering] any transfer row on a loan register is treated as
-  # a payment row: a transfer into a loan is how a payment is represented,
-  # and YNAB's own handling of a hand-made register transfer to a loan is
-  # uncaptured.
+  # a payment row, because a transfer into a loan is how a payment is
+  # represented. [reference: fixtures/undocumented/transfers/add/
+  # checking_to_car_loan.json] YNAB treats a hand-made register transfer to
+  # a loan as a payment too.
   class LoanPaymentsController < ApplicationController
     layout "app_shell"
 

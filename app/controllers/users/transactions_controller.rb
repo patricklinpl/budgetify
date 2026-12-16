@@ -5,13 +5,10 @@ module Users
   # is chosen in the Payee field as "To/From <account>" and needs no category.
   # Every lookup is scoped to the current user's plan; other ids are a 404.
   class TransactionsController < ApplicationController
+    include TransferPayeeText
+
     layout "app_shell"
 
-    TRANSFER_PREFIX = "To/From ".freeze
-    # #402 [reference] a transfer to a loan is shown and offered as
-    # "Payment: <loan name>". The stored transfer payee keeps its name, and
-    # "To/From <loan name>" keeps working when typed or sent.
-    PAYMENT_PREFIX = "Payment: ".freeze
     # #62 REG-DATE-01 plus the calendar-year presets seen in the reference View menu.
     # The reference Latest 3 Months preset includes the current calendar month
     # and the two before it. Custom From/To is a separate slice.
@@ -34,7 +31,7 @@ module Users
       @move_destinations = move_destinations if movable_register_account?(@account)
       @running_balance_available = @account.on_budget? && @account.type == "checking" && !@account.closed?
       @show_running_balance = @running_balance_available && params[:running_balance] == "1"
-      @transactions = scope.order(date: :desc, created_at: :desc).includes(:payee, :category)
+      @transactions = scope.order(date: :desc, created_at: :desc).includes(:payee, :category, :transfer_account)
       if @show_running_balance
         @transactions = @transactions.order(id: :desc)
         @running_balances = posted_running_balances(history, scope)
@@ -176,6 +173,9 @@ module Users
         flagged = Transaction::FLAG_COLORS.select { |c| c.include?(@search.downcase) || @budget.flag_label(c).downcase.include?(@search.downcase) }
         table = Transaction.arel_table
         matching = table[:payee_id].in(payees.arel).or(table[:flag_color].in(flagged)).or(table[:flag_name].lower.matches(pattern, "\\"))
+        # #402 [engineering] a loan payment is listed as "Payment: <loan>", which is not its stored payee name.
+        loans = @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).select { |a| payment_target?(a) && transfer_label(a).downcase.include?(@search.downcase) }
+        matching = matching.or(table[:transfer_account_id].in(loans.map(&:id))) if loans.any?
         scope = scope.where(matching.or(table[:memo].lower.matches(pattern, "\\")).or(table[:category_id].in(categories.arel)))
       end
       @hidden_by_filters = before - scope.count
@@ -486,7 +486,11 @@ module Users
       # False only for a memo-only edit. Every other field keeps the warning.
       def balance_field_changed?
         stored = form_from_transaction(@transaction)
-        return true if %i[date payee category_id].any? { |key| @form[key] != stored[key] }
+        # Changed payee text counts, so an edit that links or unlinks a
+        # transfer always asks. A kept transfer keeps its category too.
+        return true unless payee_kept?(@form)
+        return true if @form[:date] != stored[:date]
+        return true if @transaction.transfer_account_id.nil? && @form[:category_id] != stored[:category_id]
 
         @amounts[:inflow].to_i - @amounts[:outflow].to_i != @transaction.amount.to_i
       end
@@ -521,10 +525,14 @@ module Users
       end
       helper_method :stored_form
 
+      def payee_record
+        @transaction
+      end
+
       def form_from_transaction(transaction)
         amount = transaction.amount.to_i
         {
-          date: transaction.date.iso8601, payee: transaction.transfer_account ? transfer_label(transaction.transfer_account) : transaction.payee&.name.to_s, category_id: transaction.category&.public_id.to_s, memo: transaction.memo.to_s,
+          date: transaction.date.iso8601, payee: shown_payee(transaction), category_id: transaction.category&.public_id.to_s, memo: transaction.memo.to_s,
           outflow: amount.negative? ? plain_money(-amount) : "", inflow: amount.positive? ? plain_money(amount) : ""
         }
       end
@@ -555,12 +563,8 @@ module Users
         end
         errors << "Enter an outflow or an inflow, not both." if form[:outflow].present? && form[:inflow].present?
         errors << "Choose a category from the list." if form[:category_id].present? && category_options.none? { |category| category.public_id == form[:category_id] }
-        errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200
-        if form[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
-          matches = transfer_matches(form)
-          errors << "There is no other open account with that name. Choose a To/From entry from the list." if matches.empty?
-          errors << "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." if matches.size > 1
-        end
+        errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200 && !payee_kept?(form)
+        errors.concat(transfer_errors(form[:payee])) unless payee_kept?(form)
         errors
       end
 
@@ -571,7 +575,13 @@ module Users
           "date" => form[:date], "amount" => inflow - outflow, "memo" => form[:memo], "payee_name" => form[:payee].presence,
           "category_id" => form[:category_id].presence
         }.tap do |attributes|
-          if (target = transfer_target(form))
+          if payee_kept?(form)
+            # No payee or transfer key: the writer leaves both as they are.
+            attributes.delete("payee_name")
+            attributes.delete("category_id") if @transaction.transfer_account_id
+            next
+          end
+          if (target = transfer_target(form.fetch(:payee)))
             # The category is replaced, as in the reference: a card payment uses
             # the card's Credit Card Payments category, other transfers need none.
             attributes["transfer_account_id"] = target.public_id
@@ -594,39 +604,6 @@ module Users
       def unexposed_attributes
         { "flag_color" => @transaction.flag_color, "flag_name" => @transaction.flag_name }
       end
-
-      # "To/From <account>" names another open account of this plan. Text that
-      # starts with "To/From " and names none is refused, not saved as a payee.
-      def transfer_target(form)
-        matches = transfer_matches(form)
-        matches.first if matches.one?
-      end
-
-      def transfer_matches(form)
-        text = form[:payee].to_s
-        prefix = [ TRANSFER_PREFIX, PAYMENT_PREFIX ].find { |candidate| text.downcase.start_with?(candidate.downcase) }
-        return [] unless prefix
-
-        wanted = text[prefix.length..].strip.downcase
-        matches = transfer_accounts.select { |account| account.name.downcase == wanted }
-        # "Payment:" names a loan only; anything else is an ordinary payee.
-        matches = matches.select { |account| payment_target?(account) } if prefix == PAYMENT_PREFIX
-        # Editing keeps an existing transfer's current target valid even after
-        # that account was closed; only choosing a newly closed account is refused.
-        current = @transaction&.transfer_account
-        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted && (prefix == TRANSFER_PREFIX || payment_target?(current))
-        matches
-      end
-
-      # A transfer from this register into `target` is a loan payment.
-      def payment_target?(target)
-        target.loan? && TransactionWriter::LOAN_PAYMENT_SOURCE_TYPES.include?(@account.type)
-      end
-
-      def transfer_label(target)
-        "#{payment_target?(target) ? PAYMENT_PREFIX : TRANSFER_PREFIX}#{target.name}"
-      end
-      helper_method :transfer_label
 
       def register_payee_name(transaction)
         target = transaction.transfer_account
@@ -658,12 +635,6 @@ module Users
           Arel.sql("ROW_NUMBER() OVER (PARTITION BY payee_id ORDER BY date DESC, created_at DESC, id DESC) AS usage_rank"))
         Transaction.from(ranked, :transactions).where(usage_rank: 1).pluck(:payee_id, :category_id).to_h
       end
-
-      def transfer_accounts
-        # Only open accounts can receive a transfer; closed ones are not offered.
-        @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
-      end
-      helper_method :transfer_accounts
 
       def category_options
         @category_options ||= begin

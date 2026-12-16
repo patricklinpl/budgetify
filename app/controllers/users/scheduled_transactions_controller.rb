@@ -7,12 +7,14 @@ module Users
   # edit that changes neither the date nor the frequency keeps the schedule's
   # dates (#427). A future scheduled row has no balance or activity effect
   # until it is entered (SCHED-01). Payee text
-  # "To/From <account>" records a transfer schedule (same convention as the
-  # ordinary transaction editor; the API's transfer_account semantics). Split
+  # "To/From <account>" or "Payment: <loan>" records a transfer schedule (read
+  # by TransferPayeeText, as in the ordinary transaction editor; the API's transfer_account semantics). Split
   # schedules are not in this editor: the API refuses to create them, and
   # editing one here is refused rather than clobbering its lines. Every lookup
   # is scoped to the current user's plan and this account; other ids are a 404.
   class ScheduledTransactionsController < ApplicationController
+    include TransferPayeeText
+
     layout "app_shell"
 
     # [engineering] wording for the frequency select and the register rows.
@@ -24,10 +26,6 @@ module Users
       "every4Months" => "Every 4 months", "twiceAYear" => "Twice a year",
       "yearly" => "Yearly", "everyOtherYear" => "Every other year"
     }.freeze
-
-    # [engineering] same transfer convention as the ordinary transaction
-    # editor (Users::TransactionsController::TRANSFER_PREFIX).
-    TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
 
     DATE_RANGE = "The date must be within the last five years and no more than five years ahead.".freeze
 
@@ -224,10 +222,14 @@ module Users
         { date: raw[:date].to_s, frequency: raw[:frequency].to_s, payee: raw[:payee].to_s.strip, category_id: raw[:category_id].to_s, memo: raw[:memo].to_s, outflow: raw[:outflow].to_s.strip, inflow: raw[:inflow].to_s.strip }
       end
 
+      def payee_record
+        @scheduled if @scheduled&.persisted?
+      end
+
       def form_from_scheduled(scheduled)
         amount = scheduled.amount.to_i
         {
-          date: scheduled.date_next.iso8601, frequency: scheduled.frequency, payee: scheduled.transfer_account ? "#{TRANSFER_PREFIX}#{scheduled.transfer_account.name}" : scheduled.payee&.name.to_s,
+          date: scheduled.date_next.iso8601, frequency: scheduled.frequency, payee: shown_payee(scheduled),
           category_id: scheduled.category&.public_id.to_s, memo: scheduled.memo.to_s,
           outflow: amount.negative? ? plain_money(-amount) : "", inflow: amount.positive? ? plain_money(amount) : ""
         }
@@ -273,13 +275,9 @@ module Users
         errors << "Enter an outflow or an inflow, not both." if form[:outflow].present? && form[:inflow].present?
         errors << "Choose a frequency from the list." unless ScheduledTransaction::FREQUENCIES.include?(form[:frequency])
         errors << "Choose a category from the list." if form[:category_id].present? && category_options.none? { |category| category.public_id == form[:category_id] }
-        errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200
+        errors << "Payee must be 200 characters or fewer." if form[:payee].length > 200 && !payee_kept?(form)
         errors << "Memo must be 500 characters or fewer." if form[:memo].length > 500
-        if form[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
-          matches = transfer_matches(form)
-          errors << "There is no other open account with that name. Choose a To/From entry from the list." if matches.empty?
-          errors << "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." if matches.size > 1
-        end
+        errors.concat(transfer_errors(form[:payee])) unless payee_kept?(form)
         errors
       end
 
@@ -297,7 +295,10 @@ module Users
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i
           scheduled.memo = @form[:memo].presence
-          if (target = transfer_target(@form))
+          category = category_options.find { |option| option.public_id == @form[:category_id] } if @form[:category_id].present?
+          if payee_kept?(@form)
+            scheduled.category = category if scheduled.transfer_account_id.nil?
+          elsif (target = transfer_target(@form[:payee]))
             # API semantics: the payee is the account's transfer payee and the
             # category is replaced (the form disables it).
             scheduled.transfer_account = target
@@ -306,7 +307,7 @@ module Users
           else
             scheduled.transfer_account = nil
             scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_by!(name: @form[:payee], budget: @budget) : nil
-            scheduled.category = @form[:category_id].present? ? category_options.find { |category| category.public_id == @form[:category_id] } : nil
+            scheduled.category = category
           end
           scheduled.date_next = @date unless keep_dates
           unless scheduled.save
@@ -340,26 +341,6 @@ module Users
         scheduled.scheduled_sub_transactions.not_deleted.any?
       end
 
-      # "To/From <account>" names another open account of this plan. Text that
-      # starts with "To/From " and names none is refused, not saved as a payee.
-      def transfer_target(form)
-        matches = transfer_matches(form)
-        matches.first if matches.one?
-      end
-
-      def transfer_matches(form)
-        text = form[:payee].to_s
-        return [] unless text.downcase.start_with?(TRANSFER_PREFIX.downcase)
-
-        wanted = text[TRANSFER_PREFIX.length..].strip.downcase
-        matches = transfer_accounts.select { |account| account.name.downcase == wanted }
-        # Editing keeps an existing transfer's current target valid even after
-        # that account was closed; only choosing a newly closed account is refused.
-        current = @scheduled&.transfer_account
-        matches = [ current ] if matches.empty? && current && current.name.downcase == wanted
-        matches
-      end
-
       # What the Category field shows for a transfer: the card's payment
       # category (from either side) or "Category not needed".
       def transfer_category_label(target)
@@ -367,12 +348,6 @@ module Users
         card ? "Credit Card Payments: #{card.name}" : "Category not needed"
       end
       helper_method :transfer_category_label
-
-      def transfer_accounts
-        # Only open accounts can receive a transfer; closed ones are not offered.
-        @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
-      end
-      helper_method :transfer_accounts
 
       def category_options
         @category_options ||= begin
