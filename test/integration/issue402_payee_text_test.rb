@@ -457,6 +457,91 @@ class Issue402PayeeTextTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # The prefix needs no space, and any kind of space may follow it.
+
+  [ :transaction, :scheduled_transaction ].each do |scope|
+    [ "Payment:Auto Loan", "payment:\tAuto Loan", "Payment:\u00a0Auto Loan" ].each do |text|
+      test "#{scope} payment keeps its link and amounts with the payee text #{text.inspect}" do
+        row = payment_row(scope, "uncleared")
+        before = state
+        edit_payee row, text, scope: scope
+        assert_response :redirect
+        assert_nil flash[:alert]
+        assert_equal @loan.id, row.reload.transfer_account_id
+        assert_equal before, state
+      end
+    end
+
+    [ "Payment:", "Payment:Wrong", "To/From", "To/FromWrong" ].each do |text|
+      test "#{scope} payment refuses the payee text #{text.inspect}" do
+        assert_payee_refused payment_row(scope, "uncleared"), text, NO_ACCOUNT, scope: scope
+      end
+    end
+  end
+
+  def add_with(scope, payee)
+    scope == :transaction ? add_row(payee) : add_schedule(payee)
+  end
+
+  def newest(scope)
+    (scope == :transaction ? @checking.transactions.not_deleted : @plan.scheduled_transactions).order(:id).last
+  end
+
+  [ :transaction, :scheduled_transaction ].each do |scope|
+    test "new #{scope} with Payment:Auto Loan pays the loan" do
+      add_with scope, "Payment:Auto Loan"
+      assert_response :redirect
+      assert_equal @loan.id, newest(scope).transfer_account_id
+    end
+
+    test "new #{scope} with To/FromSavings transfers to savings" do
+      add_with scope, "To/FromSavings"
+      assert_response :redirect
+      assert_equal @savings.id, newest(scope).transfer_account_id
+    end
+
+    test "new #{scope} with a bare Payment: has an ordinary payee" do
+      add_with scope, "Payment:"
+      assert_response :redirect
+      assert_nil newest(scope).transfer_account_id
+      assert_equal "Payment:", newest(scope).payee.name
+    end
+
+    test "new #{scope} with a bare To/From is refused" do
+      before = state
+      add_with scope, "To/From"
+      assert_response :unprocessable_entity
+      assert_match NO_ACCOUNT, response.body
+      assert_equal before, state
+    end
+
+    test "#{scope} memo edit of an ordinary payee named To/From" do
+      payee = @plan.payees.create!(name: "Grocer")
+      payee.update_columns(name: "To/From")
+      row = if scope == :transaction
+        writer = TransactionWriter.new(@plan)
+        writer.persist_new!(writer.build("account_id" => @checking.public_id, "date" => Date.current.iso8601, "amount" => -50_000,
+          "payee_id" => payee.public_id, "category_id" => @category.public_id))
+      else
+        schedule(payee: payee, category: @category)
+      end
+      assert_only_memo_changes row, scope: scope
+      assert_nil row.transfer_account_id
+      assert_equal "To/From", row.payee.name
+    end
+  end
+
+  test "the label of a kept payment to a loan whose stored name ends in a space is stripped" do
+    row = payment_row(:transaction, "uncleared")
+    @loan.update_columns(name: "Auto Loan ")
+    get edit_users_budget_account_transaction_path(@plan.public_id, @checking.public_id, row.public_id)
+    assert_response :success
+    labels = JSON.parse(css_select("[data-transfer-payee-labels-value]").first["data-transfer-payee-labels-value"])
+    assert_includes labels.keys, "Payment: Auto Loan"
+    refute_includes labels.keys, "Payment: Auto Loan "
+    assert_select "#transaction_category_id[disabled]"
+  end
+
   # Register list
 
   test "searching the register for payment finds a loan payment" do

@@ -19,7 +19,7 @@ module Users
     private
       # What the edit form shows in the Payee field for this row.
       def shown_payee(record)
-        record.transfer_account ? transfer_label(record.transfer_account) : record.payee&.name.to_s
+        record.transfer_account ? transfer_label(record.transfer_account).strip : record.payee&.name.to_s
       end
 
       # [engineering] Text the user did not change is never looked up again: the
@@ -63,29 +63,42 @@ module Users
           .reject { |label, _| own&.casecmp?(label.strip) }
         return labels unless current
 
+        # Stripped, as the page script compares it.
         kept = shown_payee(payee_record)
-        labels.reject { |label, _| label.casecmp?(kept) }.merge(kept => transfer_category_label(current))
+        labels.reject { |label, _| label.strip.casecmp?(kept) }.merge(kept => transfer_category_label(current))
+      end
+
+      # The one reading of payee text: its prefix, in any letter case and with
+      # or without a space after it, and the name that follows. nil without a prefix.
+      def split_payee(text)
+        prefix = [ TRANSFER_PREFIX, PAYMENT_PREFIX ].find { |candidate| text.downcase.start_with?(candidate.strip.downcase) }
+        [ prefix, trim_name(text[prefix.strip.length..]) ] if prefix
+      end
+
+      def trim_name(name)
+        name.gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
       end
 
       def payee_prefix(text)
-        [ TRANSFER_PREFIX, PAYMENT_PREFIX ].find { |prefix| text.downcase.start_with?(prefix.downcase) }
+        split_payee(text)&.first
       end
 
-      def names_account?(account, text, prefix)
-        account.name.strip.downcase == text[prefix.length..].strip.downcase
+      def names_account?(account, text)
+        name = split_payee(text)&.last
+        name.present? && trim_name(account.name).downcase == name.downcase
       end
 
       def transfer_matches(text)
         prefix = payee_prefix(text)
         return [] unless prefix
 
-        matches = transfer_accounts.select { |account| names_account?(account, text, prefix) }
+        matches = transfer_accounts.select { |account| names_account?(account, text) }
         # "Payment:" names a loan only.
         matches = matches.select(&:loan?) if prefix == PAYMENT_PREFIX
         # Editing keeps an existing transfer's current target valid even after
         # that account was closed; only choosing a newly closed account is refused.
         current = payee_record&.transfer_account
-        matches = [ current ] if matches.empty? && current && names_account?(current, text, prefix) && (prefix == TRANSFER_PREFIX || current.loan?)
+        matches = [ current ] if matches.empty? && current && names_account?(current, text) && (prefix == TRANSFER_PREFIX || current.loan?)
         matches
       end
 
@@ -110,7 +123,7 @@ module Users
         linked = payee_record&.transfer_account.present?
         if prefix == PAYMENT_PREFIX && !linked
           return [] unless pays_loans?
-          return [] if @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).none? { |loan| names_account?(loan, text, prefix) }
+          return [] if @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).none? { |loan| names_account?(loan, text) }
         end
 
         matches = transfer_matches(text)
