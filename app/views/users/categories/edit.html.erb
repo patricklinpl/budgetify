@@ -35,13 +35,14 @@
 
   <section class="plan-settings__fresh">
     <% current_month = Date.current.beginning_of_month %>
+    <% format = @budget.currency_format %>
     <h2>Delete category</h2>
     <p>
       This category has <%= pluralize(@impact[:transactions] + @impact[:split_lines], "transaction line") %>,
       <%= pluralize(@impact[:scheduled_transactions], "scheduled item") %>,
       <%= pluralize(@impact[:money_movements], "money movement") %>,
-      <%= money_span(@budget.currency_format.format_milliunits(@impact[:assigned])) %> assigned in total and
-      <%= money_span(CategorySerializer.as_json(@category, month: current_month).fetch(:balance_formatted)) %> available in <%= current_month.strftime("%B %Y") %>.
+      <%= money_with_exact(format, @impact[:assigned]) %> assigned in total and
+      <%= money_with_exact(format, CategorySerializer.as_json(@category, month: current_month).fetch(:balance)) %> available in <%= current_month.strftime("%B %Y") %>.
     </p>
     <% if @impact[:targets].positive? %>
       <p>It has a target. Target behavior on delete is not established, so deleting is refused until the target is removed.</p>
