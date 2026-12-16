@@ -41,12 +41,21 @@ class CategoryCreationTest < ActionDispatch::IntegrationTest
     assert_equal "This group name already exists", flash[:category_group_error]
   end
 
-  test "a new category joins its group, and validation writes nothing" do
+  test "a new category joins its group at the top, and validation writes nothing" do
     group = @plan.category_groups.not_deleted.where(internal: false).first
     assert_difference -> { group.categories.count }, 1 do
       post "#{@base}/category_groups/#{group.public_id}/categories", params: { category: { name: "AUD Cat A" } }
     end
     assert_equal "AUD Cat A", group.categories.order(:id).last.name
+
+    # The reference places the second Add Category above the first
+    # (add_category/create_cat_b.json, captured 2026-12-14) [reference].
+    existing = group.categories.not_deleted.order(:position, :id).map(&:name)
+    assert_difference -> { group.categories.count }, 1 do
+      post "#{@base}/category_groups/#{group.public_id}/categories", params: { category: { name: "AUD Cat B" } }
+    end
+    grid = PlanGrid.build(@plan).first.find { |entry| entry[:group] == group }
+    assert_equal [ "AUD Cat B", *existing ], grid[:rows].map { |row| row[:category].name }
 
     assert_no_difference -> { group.categories.count } do
       post "#{@base}/category_groups/#{group.public_id}/categories", params: { category: { name: "" } }
@@ -57,6 +66,40 @@ class CategoryCreationTest < ActionDispatch::IntegrationTest
       post "#{@base}/category_groups/#{group.public_id}/categories", params: { category: { name: "AUD Cat A" } }
     end
     assert_equal "A category with this name already exists in this group", flash[:category_error]
+  end
+
+  test "a hostile or foreign add_category reopen is ignored and writes nothing" do
+    foreign = PlanLifecycle.create_plan(@user, name: "Other plan").category_groups.not_deleted.first
+    counts = -> { [ Category.count, CategoryGroup.count ] }
+    before = counts.call
+    get @base, params: { add_category: '\"><script>alert(1)</script>' }
+    assert_response :success
+    assert_no_match "data-dialog-open-on-load", response.body
+    assert_equal before, counts.call
+
+    get @base, params: { add_category: foreign.public_id }
+    assert_response :success
+    assert_no_match "data-dialog-open-on-load", response.body
+    assert_equal before, counts.call
+
+    get @base, params: { add_group: "2" }
+    assert_response :success
+    assert_no_match "data-dialog-open-on-load", response.body
+    assert_equal before, counts.call
+
+    own = @plan.category_groups.not_deleted.where(internal: false).first
+    get @base, params: { add_category: own.public_id }
+    assert_response :success
+    assert_includes response.body, "data-dialog-open-on-load=\"dlg-add-category-#{own.public_id}\""
+  end
+
+  test "the system-managed Credit Card Payments group refuses manual creation" do
+    Account.open!(budget: @plan, attributes: { "name" => "Visa", "type" => "creditCard", "balance" => 0 })
+    group = @plan.category_groups.not_deleted.find_by!(name: Budget::CREDIT_CARD_PAYMENTS_GROUP_NAME)
+    assert_no_difference -> { Category.count } do
+      post "#{@base}/category_groups/#{group.public_id}/categories", params: { category: { name: "Stowaway" } }
+    end
+    assert_response :not_found
   end
 
   test "another plan's group id is a 404 and writes nothing" do
