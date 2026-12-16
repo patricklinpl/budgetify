@@ -146,9 +146,14 @@ module Users
             MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
           end
         else
-          return render_target_error("Choose how often the target repeats.") unless %w[monthly weekly repeating_dated].include?(@cadence)
-          if @cadence != "repeating_dated" && (@by_date_text.present? || @repeat_interval_text.present?)
-            return render_target_error("Choose Repeating by date to set a date and interval.")
+          dated = %w[repeating_dated one_time_dated].include?(@cadence)
+          return render_target_error("Choose how often the target repeats.") unless dated || %w[monthly weekly].include?(@cadence)
+          if !dated && (@by_date_text.present? || @repeat_interval_text.present?)
+            message = @repeat_interval_text.present? ? "Choose Repeating by date to set a date and interval." : "Choose a dated target to set a date."
+            return render_target_error(message)
+          end
+          if @cadence == "one_time_dated" && @repeat_interval_text.present?
+            return render_target_error("A one-time target does not repeat.")
           end
 
           case @cadence
@@ -159,7 +164,7 @@ module Users
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
               MonthlyTarget.set_weekly!(@category, parsed.milliunits, weekday: weekday, month: cover_month)
             end
-          when "repeating_dated"
+          when "repeating_dated", "one_time_dated"
             by_date = begin
               Date.iso8601(@by_date_text) if @by_date_text.to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/)
             rescue Date::Error
@@ -168,10 +173,16 @@ module Users
             interval = @repeat_interval_text.to_s.match?(/\A\d{1,2}\z/) ? @repeat_interval_text.to_i : nil
             return render_target_error("Choose a valid date in the calendar.") unless by_date
             return render_target_error("Choose today or a later date.") if by_date < Date.current
-            return render_target_error("Choose how many months between repeats (2 to 99).") unless interval&.between?(2, 99)
+            if @cadence == "repeating_dated" && !interval&.between?(2, 99)
+              return render_target_error("Choose how many months between repeats (2 to 99).")
+            end
 
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
-              MonthlyTarget.set_repeating_dated!(@category, parsed.milliunits, date: by_date, month: cover_month, repeat_interval: interval)
+              if @cadence == "repeating_dated"
+                MonthlyTarget.set_repeating_dated!(@category, parsed.milliunits, date: by_date, month: cover_month, repeat_interval: interval)
+              else
+                MonthlyTarget.set_one_time_fill!(@category, parsed.milliunits, date: by_date, month: cover_month)
+              end
             end
           else
             # #58 TARGET-05: the monthly editor's observed next-month choices.
