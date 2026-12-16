@@ -10,6 +10,9 @@
 # missed while the app was down is [inferred]. A "never" schedule posts once
 # and is soft-deleted, as with Enter Now.
 #
+# Undoing Enter Now on an overdue schedule puts date_next back, which makes the
+# schedule due again, so the next run posts it.
+#
 # Split schedules (#407), and schedules whose account or transfer account is
 # deleted or closed, or whose plan is deleted, are left as they are
 # [engineering]. No Undo step is recorded [engineering].
@@ -35,7 +38,9 @@ class ScheduledPosting
     end
 
     # One database transaction per schedule. The id list may be stale by now
-    # (another run, or Enter Now), so everything is judged on the locked row.
+    # (another run, or Enter Now), so everything is judged on the row as read
+    # inside it. SQLite has no row locks (`lock` adds nothing): Rails opens its
+    # transactions as IMMEDIATE, so only one writer is inside at a time.
     def post(id)
       ScheduledTransaction.transaction do
         scheduled = ScheduledTransaction.lock.find_by(id: id)

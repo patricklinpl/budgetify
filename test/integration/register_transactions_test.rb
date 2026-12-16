@@ -140,8 +140,10 @@ class RegisterTransactionsTest < ActionDispatch::IntegrationTest
     assert_equal(-2_500, @account.reload.balance)
   end
 
-  test "future dates, bad dates and unknown categories are refused with nothing saved" do
-    [ { date: (@today + 1).iso8601 }, { date: "2026-13-45" }, { category_id: "nope" } ].each do |bad|
+  # A future date is no longer refused here: it saves a one-time schedule
+  # (#406, scheduled_dates_test.rb).
+  test "bad dates and unknown categories are refused with nothing saved" do
+    [ { date: "2026-13-45" }, { category_id: "nope" } ].each do |bad|
       assert_no_difference -> { Transaction.count } do
         post list_path, params: valid_params(bad)
       end
