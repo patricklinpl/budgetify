@@ -35,7 +35,7 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
   end
 
   # The captured repeating save uses NEED/cadence 1/frequency 2 and false
-  # for needs-whole. Existing one-time dated targets are outside the editor.
+  # for needs-whole. Exact one-time Fill and older dated targets differ.
   test "explicit repeating by date stores the captured target fields" do
     due = Date.current.next_month.end_of_month
     patch @path.call(:target_update), params: { target: { amount: "200", cadence: "repeating_dated", by_date: due.iso8601, repeat_interval: "2" } }
@@ -71,7 +71,7 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "legacy dated targets retain their editor limits and existing grid and Auto-Assign needs" do
+  test "one-time Fill and other legacy dated targets keep the existing grid and Auto-Assign needs" do
     travel_to Date.new(2026, 11, 23) do
       nov = Date.current.beginning_of_month
       due = Date.new(2026, 12, 31)
@@ -82,8 +82,12 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
         assert_equal 43_210, MonthlyTarget.auto_need(@cat, nov)
         assert_equal 143_210, MonthlyTarget.auto_need(@cat, due.beginning_of_month)
         get @path.call(:target)
-        assert_select "p", text: /this editor does not support yet/
-        assert_select "input#target_by_date", count: 0
+        if type == "TBD"
+          assert_select "p", text: /this editor does not support yet/
+          assert_select "input#target_by_date", count: 0
+        else
+          assert_select "input[name='target[cadence]'][value=one_time_dated][checked]", count: 1
+        end
         get users_budget_path(@budget.public_id)
         assert_select ".budget-grid__need-text", text: /\$43\.21 more needed this month/
         assert_equal 43_210, AutoAssign.underfunded_total(@budget, month: nov)
