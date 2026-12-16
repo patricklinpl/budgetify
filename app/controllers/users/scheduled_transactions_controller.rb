@@ -1,8 +1,8 @@
 module Users
   # Scheduled transaction editor (#61): create, edit and delete with Undo of
   # each; the rows list at the top of the account register. Writes follow the
-  # JSON API's semantics: the date is the next occurrence (at most five years
-  # ahead) and payee text finds or creates one payee. Unlike the API, a date of
+  # JSON API's semantics: the date is the next occurrence (within the last five
+  # years and at most five years ahead) and payee text finds or creates one payee. Unlike the API, a date of
   # today or earlier is accepted and posts that occurrence at once (#406). An
   # edit that changes neither the date nor the frequency keeps the schedule's
   # dates (#427). A future scheduled row has no balance or activity effect
@@ -29,10 +29,13 @@ module Users
     # editor (Users::TransactionsController::TRANSFER_PREFIX).
     TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
 
+    DATE_RANGE = "The date must be within the last five years and no more than five years ahead.".freeze
+
     before_action :set_budget
     before_action :set_account
     before_action :refuse_closed_account, only: %i[new create]
-    before_action :set_scheduled, only: %i[edit update destroy]
+    before_action :set_scheduled, only: %i[edit destroy]
+    before_action :set_scheduled_for_update, only: :update
 
     def new
       @form = blank_form
@@ -40,18 +43,16 @@ module Users
       @field_errors = {}
     end
 
-    # [engineering] submission_id is the form's one-time id and becomes the
-    # schedule's public id, so the same form posted twice saves (and, for a
-    # date that has come, posts) once.
     def create
       @form = form_from_params
       @errors = validate(@form)
       return render_form(:new) if @errors.any? || @field_errors.any?
 
-      @scheduled = @budget.scheduled_transactions.new(account: @account, public_id: submission_id)
+      submission = ScheduleSubmission.new(@budget, @account, params[:submission_id], **@form.slice(:frequency, :payee, :category_id, :memo), date: @date, amounts: @amounts)
+      @scheduled = @budget.scheduled_transactions.new(account: @account, public_id: submission.public_id)
       ScheduledTransaction.transaction do
-        if @scheduled.public_id && @budget.scheduled_transactions.exists?(public_id: @scheduled.public_id)
-          redirect_to register_path, notice: "Scheduled transaction saved."
+        if (repeated = submission.repeat_flash("Scheduled transaction saved."))
+          redirect_to register_path, repeated
           return
         end
         return render_form(:new) unless assign_and_save(@scheduled)
@@ -97,13 +98,21 @@ module Users
         # untouched date from a form that is now stale is refused too, or it
         # would move the schedule back onto an occurrence already entered.
         @scheduled.lock!
-        keep_dates = @date == @scheduled.date_next && @form[:frequency] == @scheduled.frequency
+        if @scheduled.deleted
+          redirect_to register_path, alert: ScheduledEntry::ALREADY_GONE
+          return
+        end
+        keep_dates = untouched_dates?
         due = !keep_dates && @date <= Date.current
         expected = params[:expected_date].to_s
         stale = expected != @scheduled.date_next.iso8601 && (due || expected == @date.iso8601)
         if stale
           redirect_to register_path, alert: "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
           return
+        end
+        unless keep_dates || date_in_range?
+          @errors = [ DATE_RANGE ]
+          return render_form(:edit)
         end
         before = sched_image(@scheduled)
         return render_form(:edit) unless assign_and_save(@scheduled, keep_dates: keep_dates)
@@ -171,14 +180,29 @@ module Users
         @scheduled = @budget.scheduled_transactions.not_deleted.find_by!(public_id: params[:public_id], account_id: @account.id)
       end
 
-      def post_saved!(before, kind)
-        ScheduledEntry.new(@budget, history: undo_history).post_saved!(@scheduled, before, kind: kind)
+      # Saving a "never" schedule with a date that has come posts it and removes
+      # it, so a repeat of that edit finds it deleted and is answered as Enter
+      # Now answers [engineering]. Any other deleted schedule stays a 404.
+      def set_scheduled_for_update
+        @scheduled = @budget.scheduled_transactions.find_by!(public_id: params[:public_id], account_id: @account.id)
+        return unless @scheduled.deleted
+        raise ActiveRecord::RecordNotFound unless @scheduled.frequency == "never"
+
+        redirect_to register_path, alert: ScheduledEntry::ALREADY_GONE
       end
 
-      def submission_id
-        id = params[:submission_id].to_s
-        # Scoped to the plan, so a sent id can never name another plan's schedule.
-        Digest::UUID.uuid_v5(Digest::UUID::OID_NAMESPACE, "#{@budget.id}/#{id}") if id.present?
+      def untouched_dates?
+        @scheduled.present? && @date == @scheduled.date_next && @form[:frequency] == @scheduled.frequency
+      end
+
+      # [engineering] also keeps a crafted date out of the posting and the
+      # stepping, which run inside the write transaction.
+      def date_in_range?
+        @date.between?(Date.current.advance(years: -5), Date.current.advance(years: 5))
+      end
+
+      def post_saved!(before, kind)
+        ScheduledEntry.new(@budget, history: undo_history).post_saved!(@scheduled, before, kind: kind)
       end
 
       def register_path
@@ -229,8 +253,8 @@ module Users
           end
           if @date.nil?
             errors << "The date is not valid; use ISO format (e.g. 2016-12-01)."
-          elsif @date > Date.current.advance(years: 5)
-            errors << "The date must be no more than five years ahead."
+          elsif !date_in_range? && !untouched_dates?
+            errors << DATE_RANGE
           end
         end
         @amounts = {}

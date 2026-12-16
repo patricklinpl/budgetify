@@ -213,10 +213,68 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     assert_equal [ TODAY - 1 ], rows.pluck(:date)
   end
 
-  test "there is no lower limit on the date, as in Add Transaction [engineering]" do
-    schedule Date.new(2001, 3, 10), "yearly"
-    assert_equal [ Date.new(2001, 3, 10) ], rows.pluck(:date)
-    assert_equal Date.new(2027, 3, 10), schedules.sole.date_next
+  RANGE_MESSAGE = "The date must be within the last five years and no more than five years ahead."
+
+  test "five years back is allowed and one day more is refused [engineering]" do
+    schedule TODAY.advance(years: -5), "yearly"
+    assert_equal [ TODAY.advance(years: -5) ], rows.pluck(:date)
+    assert_equal Date.new(2027, 12, 15), schedules.sole.date_next
+    assert_no_difference [ -> { Transaction.count }, -> { ScheduledTransaction.count }, -> { UndoStep.count } ] do
+      schedule TODAY.advance(years: -5, days: -1), "yearly"
+    end
+    assert_response :unprocessable_entity
+    assert_select "[role=alert]", text: /#{RANGE_MESSAGE}/
+  end
+
+  [ "-999999-01-01", "9999-12-31", "0000-01-01", "2026-02-30", "+12026-01-01" ].each do |crafted|
+    message = crafted == "2026-02-30" ? "The date is not valid" : RANGE_MESSAGE
+
+    test "a new schedule dated #{crafted} is refused quickly and nothing is saved [engineering]" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_no_difference [ -> { Transaction.count }, -> { ScheduledTransaction.count }, -> { Payee.count }, -> { UndoStep.count } ] do
+        schedule crafted, "daily", payee: "Brand New"
+      end
+      assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2
+      assert_response :unprocessable_entity
+      assert_select "[role=alert]", text: /#{message}/
+    end
+
+    test "editing a schedule to #{crafted} is refused quickly and nothing is saved [engineering]" do
+      scheduled = create_schedule!(TODAY + 10)
+      before = scheduled.reload.attributes
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_no_difference [ -> { Transaction.count }, -> { Payee.count }, -> { UndoStep.count } ] do
+        edit_schedule scheduled, crafted, "daily", payee: "Brand New"
+      end
+      assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2
+      assert_response :unprocessable_entity
+      assert_select "[role=alert]", text: /#{message}/
+      assert_equal before, scheduled.reload.attributes
+    end
+
+    test "Add Transaction dated #{crafted} saves no schedule [engineering]" do
+      assert_no_difference -> { ScheduledTransaction.count } do
+        add crafted
+      end
+    end
+  end
+
+  test "an edit that leaves an old date and its frequency untouched is allowed [engineering]" do
+    scheduled = create_schedule!(Date.new(2015, 3, 1), Date.new(2015, 3, 1))
+    edit_schedule scheduled, Date.new(2015, 3, 1), memo: "new memo"
+    assert_redirected_to register_path
+    assert_equal "new memo", scheduled.reload.memo
+    assert_equal [ Date.new(2015, 3, 1), Date.new(2015, 3, 1) ], dates(scheduled)
+    assert_empty rows
+  end
+
+  test "changing the frequency of a schedule whose date is older than five years is refused [engineering]" do
+    scheduled = create_schedule!(Date.new(2015, 3, 1), Date.new(2015, 3, 1))
+    edit_schedule scheduled, Date.new(2015, 3, 1), "daily"
+    assert_response :unprocessable_entity
+    assert_select "[role=alert]", text: /#{RANGE_MESSAGE}/
+    assert_equal "monthly", scheduled.reload.frequency
+    assert_empty rows
   end
 
   test "Jan 31 monthly with many missed dates posts once and keeps the month end" do
@@ -284,7 +342,15 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     assert_equal(-10_000, @account.reload.balance)
   end
 
-  test "an amount is still required to be valid, and errors keep what was typed [engineering]" do
+  test "monthly from Nov 1 with no amount posts a 0.00 row [reference: scheduled/validation/past_date_no_amount.json]" do
+    schedule Date.new(2026, 11, 1), outflow: "", inflow: ""
+    assert_redirected_to register_path
+    assert_equal [ [ Date.new(2026, 11, 1), 0, false ] ], rows.pluck(:date, :amount, :approved)
+    assert_equal [ Date.new(2026, 11, 1), Date.new(2027, 1, 1) ], dates(schedules.sole)
+    assert_equal 0, schedules.sole.amount
+  end
+
+  test "an amount that is not valid is refused, and errors keep what was typed [engineering]" do
     schedule TODAY - 3, outflow: "abc", memo: "typed memo"
     assert_response :unprocessable_entity
     assert_select "input[name='scheduled_transaction[date]'][value=?]", (TODAY - 3).iso8601
@@ -307,6 +373,129 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     ensure
       TransactionWriter.define_method(:persist_new!, original)
     end
+  end
+
+  # --- one form, sent again ---
+
+  ALREADY = "This form was already submitted. Nothing more was saved."
+  FORMS = {
+    "Add Transaction" => [ ->(t, **fields) { t.add(TODAY + 5, extra: { submission_id: "form-1" }, **fields) }, "Transaction saved under Scheduled Transactions." ],
+    "new schedule" => [ ->(t, **fields) { t.schedule(TODAY + 5, extra: { submission_id: "form-1" }, **fields) }, "Scheduled transaction saved." ]
+  }.freeze
+
+  FORMS.each do |name, (send_form, saved)|
+    changes = { "amount" => { outflow: "7" }, "payee" => { payee: "Another Payee" }, "category" => { category_id: "" }, "memo" => { memo: "changed" } }
+    changes.each do |what, fields|
+      test "#{name}: the same form sent again with a changed #{what} saves its own schedule [engineering]" do
+        send_form.call(self)
+        send_form.call(self, **fields)
+        assert_equal saved, flash[:notice]
+        assert_nil flash[:alert]
+        assert_equal 2, schedules.count
+        send_form.call(self, **fields)
+        assert_equal 2, schedules.count
+      end
+    end
+
+    test "#{name}: the same request twice saves once and is answered as saved both times [engineering]" do
+      2.times do
+        send_form.call(self)
+        assert_equal saved, flash[:notice]
+      end
+      assert_equal 1, @budget.scheduled_transactions.count
+    end
+
+    test "#{name}: the same amount written another way is the same request [engineering]" do
+      send_form.call(self, outflow: "5")
+      send_form.call(self, outflow: "5.00")
+      assert_equal 1, @budget.scheduled_transactions.count
+    end
+
+    test "#{name}: the same request after Undo saves nothing and says so [engineering]" do
+      send_form.call(self)
+      undo
+      assert_no_difference [ -> { ScheduledTransaction.count }, -> { Transaction.count }, -> { Payee.count }, -> { UndoStep.count } ] do
+        send_form.call(self)
+      end
+      assert_redirected_to register_path
+      assert_equal ALREADY, flash[:alert]
+      assert_nil flash[:notice]
+      assert_empty schedules
+    end
+
+    test "#{name}: the same request after the schedule was deleted saves nothing and says so [engineering]" do
+      send_form.call(self)
+      delete sched_path(schedules.sole), headers: TURBO
+      get register_path
+      assert_no_difference -> { ScheduledTransaction.count } do
+        send_form.call(self)
+      end
+      assert_equal ALREADY, flash[:alert]
+      assert_nil flash[:notice]
+      assert_empty schedules
+    end
+  end
+
+  test "Add Transaction: the same form sent again with a changed date saves its own schedule [engineering]" do
+    [ TODAY + 5, TODAY + 6 ].each { |date| add date, extra: { submission_id: "form-1" } }
+    assert_equal [ TODAY + 5, TODAY + 6 ], schedules.order(:date_next).pluck(:date_next)
+  end
+
+  test "Add Transaction: the same form sent again from another account saves its own schedule [engineering]" do
+    other = @budget.accounts.create!(name: "Spare", type: "checking")
+    add TODAY + 5, extra: { submission_id: "form-1" }
+    add TODAY + 5, account: other, extra: { submission_id: "form-1" }
+    assert_equal [ @account.id, other.id ].sort, schedules.pluck(:account_id).sort
+  end
+
+  test "new schedule: the same form sent again with a changed date or frequency saves its own schedule [engineering]" do
+    schedule TODAY + 5, extra: { submission_id: "form-1" }
+    schedule TODAY + 6, extra: { submission_id: "form-1" }
+    schedule TODAY + 5, "weekly", extra: { submission_id: "form-1" }
+    assert_equal [ [ TODAY + 5, "monthly" ], [ TODAY + 5, "weekly" ], [ TODAY + 6, "monthly" ] ], schedules.pluck(:date_next, :frequency).sort
+  end
+
+  test "new schedule: the same form sent again from another account saves its own schedule [engineering]" do
+    other = @budget.accounts.create!(name: "Spare", type: "checking")
+    schedule TODAY + 5, extra: { submission_id: "form-1" }
+    post users_budget_account_scheduled_transactions_path(@budget.public_id, other.public_id), params: form(TODAY + 5).merge(submission_id: "form-1"), headers: TURBO
+    assert_equal [ @account.id, other.id ].sort, schedules.pluck(:account_id).sort
+  end
+
+  test "new schedule: a past-dated one-time schedule sent twice posts once and then says so [engineering]" do
+    schedule TODAY - 3, "never", extra: { submission_id: "form-1" }
+    assert_equal "Scheduled transaction saved.", flash[:notice]
+    get register_path
+    assert_no_difference [ -> { ScheduledTransaction.count }, -> { Transaction.count }, -> { UndoStep.count } ] do
+      schedule TODAY - 3, "never", extra: { submission_id: "form-1" }
+    end
+    assert_equal ALREADY, flash[:alert]
+    assert_nil flash[:notice]
+    assert_equal(-10_000, @account.reload.balance)
+  end
+
+  test "Add Transaction: without a submission_id each request saves [engineering]" do
+    2.times { add TODAY + 5 }
+    assert_equal 2, schedules.count
+  end
+
+  test "new schedule: without a submission_id each request saves [engineering]" do
+    2.times { schedule TODAY + 5 }
+    assert_equal 2, schedules.count
+  end
+
+  test "Save and add another: a repeat saves once, a changed repeat saves again, and a repeat after Undo says so [engineering]" do
+    another = { submission_id: "form-1", commit_action: "another" }
+    2.times { add TODAY + 5, extra: another }
+    assert_equal 1, schedules.count
+    add TODAY + 5, extra: another, outflow: "7"
+    assert_equal 2, schedules.count
+    undo
+    add TODAY + 5, extra: another, outflow: "7"
+    assert_redirected_to new_users_budget_account_transaction_path(@budget.public_id, @account.public_id, date: (TODAY + 5).iso8601)
+    assert_equal ALREADY, flash[:alert]
+    assert_nil flash[:notice]
+    assert_equal 1, schedules.count
   end
 
   test "another user's plan is a 404 for a new or edited schedule" do
@@ -382,6 +571,30 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     2.times { edit_schedule scheduled, TODAY - 2, "daily", expected: TODAY + 10 }
     assert_match(/already entered or has changed/, flash[:alert])
     assert_equal 1, rows.count
+  end
+
+  test "repeating a past-date edit of a one-time schedule says it was already entered [engineering]" do
+    scheduled = create_schedule!(TODAY + 10, TODAY + 10, "never")
+    edit_schedule scheduled, TODAY - 2, expected: TODAY + 10
+    assert_equal "Scheduled transaction saved.", flash[:notice]
+    assert_no_difference [ -> { Transaction.count }, -> { UndoStep.count } ] do
+      edit_schedule scheduled, TODAY - 2, "never", expected: TODAY + 10
+    end
+    assert_redirected_to register_path
+    assert_equal ScheduledEntry::ALREADY_GONE, flash[:alert]
+    assert_equal 1, rows.count
+  end
+
+  test "a deleted repeating schedule and another plan's posted one-time schedule stay a 404 for an edit [engineering]" do
+    edit_schedule create_schedule!(TODAY + 10, deleted: true), TODAY - 2
+    assert_response :not_found
+    other = PlanLifecycle.create_plan(User.create!(email_address: "other-dates@example.com", password: "password123"), name: "Other")
+    account = other.accounts.create!(name: "Theirs", type: "checking")
+    theirs = other.scheduled_transactions.create!(account: account, date_first: TODAY - 2, date_next: TODAY - 2, frequency: "never", amount: -1_000, deleted: true)
+    patch users_budget_account_scheduled_transaction_path(other.public_id, account.public_id, theirs.public_id), params: form(TODAY - 2, "never"), headers: TURBO
+    assert_response :not_found
+    patch users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, theirs.public_id), params: form(TODAY - 2, "never"), headers: TURBO
+    assert_response :not_found
   end
 
   test "a validation error on an edit keeps what was typed" do

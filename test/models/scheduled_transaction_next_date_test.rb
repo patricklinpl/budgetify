@@ -66,4 +66,51 @@ class ScheduledTransactionNextDateTest < ActiveSupport::TestCase
       first = first.tomorrow
     end
   end
+
+  # The loop step_after used to be: one occurrence at a time, from index 0.
+  def walked_step_after(frequency, first, current)
+    return nil if frequency == "never"
+
+    index = 0
+    index += 1 while ScheduledTransaction.occurrence(first, frequency, index) <= current
+    ScheduledTransaction.occurrence(first, frequency, index)
+  end
+
+  ScheduledTransaction::FREQUENCIES.each do |frequency|
+    test "step_after for #{frequency} gives what the walk from the first date gave [engineering]" do
+      # Every first day of a 31-day month, plus February's ends in and out of leap years.
+      firsts = (1..31).map { |day| Date.new(2024, 1, day) } + (1..29).map { |day| Date.new(2024, 2, day) } +
+        [ Date.new(2023, 2, 28), Date.new(2024, 4, 30), Date.new(2024, 12, 31), Date.new(2027, 2, 28), Date.new(2028, 2, 29) ]
+      offsets = [ -400, -40, -1, 0, 1, 6, 7, 13, 14, 15, 16, 27, 28, 29, 30, 31, 32, 58, 59, 60, 61, 89, 90, 91, 120, 121,
+        181, 182, 183, 184, 364, 365, 366, 367, 729, 730, 731, 732, 1095, 1096, 1460, 1461, 1462, 1900 ]
+      firsts.each do |first|
+        offsets.each do |offset|
+          current = first + offset
+          expected = walked_step_after(frequency, first, current)
+          actual = ScheduledTransaction.step_after(frequency, first, current)
+          message = "#{frequency}, first #{first}, current #{current}"
+          expected.nil? ? assert_nil(actual, message) : assert_equal(expected, actual, message)
+        end
+      end
+    end
+  end
+
+  (ScheduledTransaction::FREQUENCIES - %w[never]).each do |frequency|
+    test "step_after for #{frequency} does not walk from a first date far in the past [engineering]" do
+      first = Date.new(-999_999, 1, 1)
+      current = Date.new(2026, 12, 15)
+      calls = 0
+      original = ScheduledTransaction.method(:occurrence)
+      ScheduledTransaction.define_singleton_method(:occurrence) do |*args|
+        calls += 1
+        raise "step_after is walking" if calls > 20
+        original.call(*args)
+      end
+      begin
+        assert_operator ScheduledTransaction.step_after(frequency, first, current), :>, current
+      ensure
+        ScheduledTransaction.singleton_class.define_method(:occurrence, original)
+      end
+    end
+  end
 end

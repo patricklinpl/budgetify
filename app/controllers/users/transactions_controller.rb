@@ -214,7 +214,7 @@ module Users
       end
 
       announce_undo_notice
-      redirect_after_create("Transaction saved.")
+      redirect_after_create(notice: "Transaction saved.")
     end
 
     def edit
@@ -272,11 +272,11 @@ module Users
     end
 
     private
-      def redirect_after_create(notice)
+      def redirect_after_create(flash_message)
         if params[:commit_action] == "another"
-          redirect_to new_users_budget_account_transaction_path(@budget.public_id, @account.public_id, date: @form[:date]), notice: notice
+          redirect_to new_users_budget_account_transaction_path(@budget.public_id, @account.public_id, date: @form[:date]), flash_message
         else
-          redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: notice
+          redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), flash_message
         end
       end
 
@@ -292,15 +292,15 @@ module Users
       # Ready to Assign moves until it posts. Only this form does it: an edit
       # and the v1 API still refuse a future date. The writer resolves payee,
       # category and transfer exactly as for a posted row; its row is not saved.
-      # [engineering] submission_id is the form's one-time id and becomes the
-      # schedule's public id, so the same form posted twice saves one schedule.
       def create_scheduled(date)
+        notice = "Transaction saved under Scheduled Transactions."
+        submission = ScheduleSubmission.new(@budget, @account, params[:submission_id], **@form.slice(:payee, :category_id, :memo), frequency: "never", date: date, amounts: @amounts)
+        repeated = nil
         ScheduledTransaction.transaction do
-          id = submission_id
-          unless id && @budget.scheduled_transactions.exists?(public_id: id)
+          unless (repeated = submission.repeat_flash(notice))
             row = TransactionWriter.new(@budget).assign(@budget.transactions.new(account: @account), attributes_for(@form).except("date"))
             scheduled = @budget.scheduled_transactions.create!(
-              public_id: id, account: @account, date_first: date, date_next: date, frequency: "never",
+              public_id: submission.public_id, account: @account, date_first: date, date_next: date, frequency: "never",
               amount: row.amount.to_i, payee: row.payee, category: row.category, transfer_account: row.transfer_account,
               memo: row.memo.presence, flag_color: row.flag_color
             )
@@ -313,17 +313,11 @@ module Users
           end
         end
         announce_undo_notice
-        redirect_after_create("Transaction saved under Scheduled Transactions.")
+        redirect_after_create(repeated || { notice: notice })
       rescue TransactionWriter::Invalid, ActiveRecord::RecordInvalid => e
         @errors = [ e.is_a?(ActiveRecord::RecordInvalid) ? e.record.errors.full_messages.to_sentence : e.message ]
         @field_errors = {}
         render_form(:new)
-      end
-
-      def submission_id
-        id = params[:submission_id].to_s
-        # Scoped to the plan, so a sent id can never name another plan's schedule.
-        Digest::UUID.uuid_v5(Digest::UUID::OID_NAMESPACE, "#{@budget.id}/#{id}") if id.present?
       end
 
       def bulk_refuse(message)
