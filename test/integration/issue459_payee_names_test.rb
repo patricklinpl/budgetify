@@ -170,6 +170,87 @@ class Issue459PayeeNamesTest < ActionDispatch::IntegrationTest
     assert_match(/Nothing was changed: name has already been taken/, flash[:undo_status])
   end
 
+  def combine_two(payees, name)
+    get users_budget_payees_path(@budget.public_id)
+    post combine_users_budget_payees_path(@budget.public_id), params: { payee_ids: payees.map(&:public_id), name: name }, headers: TURBO
+    assert_redirected_to users_budget_payees_path(@budget.public_id)
+  end
+
+  def undo_step
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_match(/Undid combining the payees/, flash[:undo_status])
+  end
+
+  def redo_step
+    post users_budget_redo_path(@budget.public_id), headers: TURBO
+    assert_match(/Redid combining the payees/, flash[:undo_status])
+  end
+
+  def payee_state = @budget.payees.order(:id).pluck(:id, :name, :deleted)
+
+  [ 3, 4 ].each do |count|
+    [ "Épicerie", "Market" ].each do |name|
+      how = name == "Épicerie" ? "under the same name" : "with the kept payee renamed"
+      test "combining two of #{count} existing duplicates #{how} can be undone, redone and undone again" do
+        dups = Array.new(count) { duplicate("Épicerie") }
+        rows = dups.map { |payee| add(payee) }
+        original = payee_state
+        combine_two(dups.first(2), name)
+        combined = payee_state
+        assert_not_equal original, combined
+
+        undo_step
+        assert_equal original, payee_state
+        assert_equal dups.map(&:id), rows.map { |row| row.reload.payee_id }
+        redo_step
+        assert_equal combined, payee_state
+        undo_step
+        assert_equal original, payee_state
+      end
+    end
+  end
+
+  test "Undo of a combine of duplicates is refused when a new payee took the name after it" do
+    dups = Array.new(3) { duplicate("Épicerie") }
+    combine_two(dups.first(2), "Market")
+    dups.last.update!(name: "Elsewhere")
+    @budget.payees.create!(name: "ÉPICERIE")
+    before = payee_state
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_match(/Nothing was changed: name has already been taken/, flash[:undo_status])
+    assert_equal before, payee_state
+  end
+
+  test "Undo of a combine of duplicates is refused when another payee was renamed to the name after it" do
+    dups = Array.new(3) { duplicate("Épicerie") }
+    other = @budget.payees.create!(name: "Bakery")
+    combine_two(dups.first(2), "Market")
+    dups.last.update!(name: "Elsewhere")
+    other.update!(name: "épicerie")
+    before = payee_state
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_match(/Nothing was changed: name has already been taken/, flash[:undo_status])
+    assert_equal before, payee_state
+  end
+
+  test "a combine step recorded before twins were stored keeps the old behavior" do
+    dups = Array.new(3) { duplicate("Épicerie") }
+    combine_two(dups.first(2), "Market")
+    step = UndoStep.where(kind: "combine_payees").last
+    assert_equal [ dups.last.id ], step.before.fetch("twins")
+    step.update!(before_json: JSON.generate(step.before.except("twins")))
+    before = payee_state
+
+    post users_budget_undo_path(@budget.public_id), headers: TURBO
+    assert_match(/Nothing was changed: name has already been taken/, flash[:undo_status])
+    assert_equal before, payee_state
+
+    dups.last.update!(name: "Elsewhere")
+    undo_step
+  end
+
   test "the category suggestion is offered for Épicerie" do
     add(@budget.payees.create!(name: "Épicerie"))
     get new_users_budget_account_transaction_path(@budget.public_id, @account.public_id)
