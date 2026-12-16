@@ -194,6 +194,46 @@ class ScheduledTransactionsApiTest < ActionDispatch::IntegrationTest
     assert_equal 0, (scheduled.date_next - first) % 7
   end
 
+  # [inferred] The v1 API only accepts future dates as input, so a past
+  # date_first is recomputed on the model and then read back through
+  # getScheduledTransactionById (spec: ScheduledTransactionSummary.date_next).
+  test "past twiceAMonth first dates recompute onto anchored dates visible through the API" do
+    travel_to Date.new(2026, 12, 20) do
+      {
+        Date.new(2025, 1, 14) => Date.new(2026, 12, 29),
+        Date.new(2025, 1, 15) => Date.new(2026, 12, 30),
+        Date.new(2025, 1, 30) => Date.new(2026, 12, 30),
+        Date.new(2025, 1, 31) => Date.new(2026, 12, 31)
+      }.each do |first, expected_next|
+        scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: first, date_next: first, amount: -100, frequency: "twiceAMonth")
+        scheduled.recompute_date_next!
+        scheduled.save!
+        assert_equal expected_next, scheduled.date_next
+
+        get "/v1/plans/#{@plan.public_id}/scheduled_transactions/#{scheduled.public_id}", headers: auth_headers
+
+        assert_response :ok
+        detail = response.parsed_body.dig("data", "scheduled_transaction")
+        assert_equal first.iso8601, detail.fetch("date_first")
+        assert_equal expected_next.iso8601, detail.fetch("date_next")
+      end
+    end
+  end
+
+  test "POST with a future date on the 31st returns that date as date_next" do
+    travel_to Date.new(2026, 12, 15) do
+      first = Date.new(2027, 1, 31)
+      post "/v1/plans/#{@plan.public_id}/scheduled_transactions",
+        params: { scheduled_transaction: { account_id: @account.public_id, date: first.iso8601, amount: -10_000, frequency: "twiceAMonth", payee_name: "Synthetic Landlord" } },
+        headers: auth_headers, as: :json
+
+      assert_response :created
+      detail = response.parsed_body.dig("data", "scheduled_transaction")
+      assert_equal first.iso8601, detail.fetch("date_first")
+      assert_equal first.iso8601, detail.fetch("date_next")
+    end
+  end
+
   test "past dates remain invalid even for repeating schedules" do
     post "/v1/plans/#{@plan.public_id}/scheduled_transactions",
       params: { scheduled_transaction: { account_id: @account.public_id, date: (Date.current - 10).iso8601, frequency: "weekly" } },
@@ -231,6 +271,10 @@ class ScheduledTransactionsApiTest < ActionDispatch::IntegrationTest
     first = Date.new(2027, 1, 31)
     assert_equal Date.new(2027, 2, 28), ScheduledTransaction.occurrence(first, "monthly", 1)
     assert_equal Date.new(2027, 3, 31), ScheduledTransaction.occurrence(first, "monthly", 2)
+    assert_equal Date.new(2027, 2, 16), ScheduledTransaction.occurrence(first, "twiceAMonth", 1)
+    assert_equal Date.new(2027, 2, 28), ScheduledTransaction.occurrence(first, "twiceAMonth", 2)
+    assert_equal Date.new(2027, 3, 16), ScheduledTransaction.occurrence(first, "twiceAMonth", 3)
+    assert_equal Date.new(2027, 3, 31), ScheduledTransaction.occurrence(first, "twiceAMonth", 4)
     first = Date.new(2027, 1, 5)
     assert_equal Date.new(2027, 1, 20), ScheduledTransaction.occurrence(first, "twiceAMonth", 1)
     assert_equal Date.new(2027, 2, 5), ScheduledTransaction.occurrence(first, "twiceAMonth", 2)

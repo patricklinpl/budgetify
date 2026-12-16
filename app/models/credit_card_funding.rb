@@ -7,9 +7,9 @@
 #   the card's payment category. Ready to Assign is unaffected: the money
 #   was already assigned to the spending category. The funded portion of
 #   a category's credit spending is what remains once the month's
-#   shortfall is attributed cash-first (MonthCategory.overspend_split):
-#   credit spending is covered before cash, so only the shortfall beyond
-#   the month's cash outflows is credit overspending.
+#   shortfall is attributed credit-first (MonthCategory.overspend_split):
+#   the category's money covers cash spending before card spending, so the
+#   shortfall is credit overspending up to the month's net card spending.
 # - Overspent credit spending does NOT move: it becomes card
 #   underfunding (the payment category simply does not receive it).
 # - Payments (transfers into the credit account) spend the payment

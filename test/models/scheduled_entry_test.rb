@@ -87,6 +87,24 @@ class ScheduledEntryTest < ActiveSupport::TestCase
     assert_equal Date.new(year, 2, 28), sched.reload.date_next
   end
 
+  # The first two advances are [reference] from the committed Enter Now
+  # recordings for a Jan 31 schedule; Mar 16 and Mar 31 are [inferred] from
+  # the same anchored rule.
+  test "entering a Jan 31 twiceAMonth schedule keeps its two days through February [reference, inferred]" do
+    travel_to Date.new(2026, 12, 15) do
+      first = Date.new(2027, 1, 31)
+      sched = schedule(date_first: first, date_next: first)
+
+      [ Date.new(2027, 2, 16), Date.new(2027, 2, 28), Date.new(2027, 3, 16), Date.new(2027, 3, 31) ].each do |expected|
+        assert_difference -> { @plan.transactions.where(deleted: false).count }, 1 do
+          @entry.enter_now!(sched)
+        end
+        assert_equal expected, sched.reload.date_next
+      end
+      assert_equal(-40_000, @account.reload.balance)
+    end
+  end
+
   test "one Undo restores the schedule date and removes the transaction; Redo reapplies both [engineering]" do
     first = Date.new(@today.year + 1, 12, 5)
     sched = schedule(date_next: first)
