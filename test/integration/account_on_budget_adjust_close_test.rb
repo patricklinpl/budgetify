@@ -373,6 +373,29 @@ class AccountOnBudgetAdjustCloseTest < ActionDispatch::IntegrationTest
     assert_equal(-250_000, @savings.reload.balance)
   end
 
+  test "v1 PATCH refuses a balance whose cleared balance would not fit in 64 bits" do
+    add_row(@savings, 250_000)
+    add_row(@savings, -500_000, cleared: "uncleared")
+    before = @savings.reload.then { |a| [ a.balance, a.cleared_balance, a.uncleared_balance ] }
+    assert_equal [ 0, 500_000, -500_000 ], before
+    assert_no_difference -> { Transaction.count } do
+      patch_api(@savings, balance: 9223372036854775807)
+    end
+    assert_response :unprocessable_entity
+    assert_match "too large to record", response.parsed_body.dig("error", "detail")
+    assert_equal before, @savings.reload.then { |a| [ a.balance, a.cleared_balance, a.uncleared_balance ] }
+  end
+
+  test "a string adjustment parameter is treated as an empty amount" do
+    assert_no_difference -> { Transaction.count } do
+      post "#{@base}/accounts/#{@savings.public_id}/adjust", params: { adjustment: "x" }
+    end
+    assert_response :unprocessable_entity
+    assert_select "#adjustment_balance"
+    assert_match "Enter the new balance as a number such as 1000.00 or -50.25.", response.body
+    assert_equal 250_000, @savings.reload.balance
+  end
+
   test "the form refuses a balance whose difference does not fit in 64 bits" do
     @savings.update_column(:balance, -(2**63) + 1000)
     assert_no_difference -> { Transaction.count } do

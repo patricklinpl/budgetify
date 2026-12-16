@@ -240,7 +240,7 @@ class Account < ApplicationRecord
 
       delta = target - balance
       next nil if delta.zero?
-      unless AMOUNT_RANGE.cover?(delta)
+      unless AMOUNT_RANGE.cover?(delta) && AMOUNT_RANGE.cover?(cleared_balance + delta)
         raise Blocked, "The difference between the new balance and the current balance is too large to record."
       end
 

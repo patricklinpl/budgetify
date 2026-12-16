@@ -188,7 +188,8 @@ module Users
     def adjust
       # Accept a prefilled or pasted currency value ("$9,750.00") under the
       # shared whole-cent rules; the typed text is kept on a refusal.
-      @adjustment_text = params.dig(:adjustment, :balance).to_s.strip
+      raw = params[:adjustment]
+      @adjustment_text = raw.is_a?(ActionController::Parameters) ? raw[:balance].to_s.strip : ""
       target, error = parse_money(@adjustment_text, subject: "The new balance",
         invalid: "Enter the new balance as a number such as 1000.00 or -50.25.")
 
