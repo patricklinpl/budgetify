@@ -273,20 +273,42 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "the schedule editor edits date, frequency, payee and memo and ignores a crafted amount and category" do
+  test "the schedule editor of a split edits date, frequency, payee and memo and sends no amount or category" do
     split!
     get edit_path
     assert_response :success
     assert_select "input[name='scheduled_transaction[outflow]']", count: 0
+    assert_select "input[name='scheduled_transaction[inflow]']", count: 0
     assert_select "select[name='scheduled_transaction[category_id]']", count: 0
     assert_select "p", text: "-$30.00"
     assert_select "a[href=?]", edit_split_path, text: "Edit the split rows"
 
-    patch sched_path, params: { expected_date: JAN.iso8601, scheduled_transaction: { date: "2027-01-05", frequency: "weekly", payee: "Grocer", memo: "changed", outflow: "999.00", category_id: @vacation.public_id } }, headers: TURBO
+    patch sched_path, params: { expected_date: JAN.iso8601, scheduled_transaction: { date: "2027-01-05", frequency: "weekly", payee: "Grocer", memo: "changed" } }, headers: TURBO
     assert_redirected_to register_path
     @sched.reload
     assert_equal [ Date.new(2027, 1, 5), "weekly", "Grocer", "changed", -30_000, nil ],
       [ @sched.date_next, @sched.frequency, @sched.payee.name, @sched.memo, @sched.amount, @sched.category_id ]
+    assert_equal [ [ -20_000, "Groceries", "" ], [ -10_000, "Vacation", "" ] ], lines
+  end
+
+  [ { outflow: "99.00" }, { inflow: "99.00" }, { category: true } ].each do |typed|
+    test "a form loaded before another tab split the schedule is refused with #{typed.keys.first}" do
+      get edit_path
+      assert_select "input[name='scheduled_transaction[outflow]']"
+      split!
+      before = [ @sched.reload.attributes, lines, UndoStep.count, @budget.payees.count ]
+
+      sent = typed[:category] ? { category_id: @vacation.public_id } : typed
+      patch sched_path, params: { expected_date: JAN.iso8601, scheduled_transaction: { date: "2027-01-05", frequency: "weekly", payee: "Grocer", memo: "stale", **sent } }, headers: TURBO
+      assert_redirected_to register_path
+      assert_equal "That scheduled transaction was already entered or has changed. Reload the register to see its next date.", flash[:alert]
+      assert_equal before, [ @sched.reload.attributes, lines, UndoStep.count, @budget.payees.count ]
+    end
+  end
+
+  test "a crafted split row that is not a hash is read as an empty row" do
+    patch split_path, params: { split_action: "save", split: { outflow: "30.00", rows: { "0" => "x", "1" => row(-20_000, category: @groceries), "2" => row(-10_000, category: @vacation) } } }, headers: TURBO
+    assert_redirected_to register_path
     assert_equal [ [ -20_000, "Groceries", "" ], [ -10_000, "Vacation", "" ] ], lines
   end
 
@@ -396,6 +418,155 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     @sched.scheduled_sub_transactions.create!(amount: -30_000, category: @vacation)
     assert_raises(UndoHistory::Refused) { history.undo! }
     assert_equal(-30_000, @sched.reload.amount)
+  end
+
+  def assert_refused(direction = :undo)
+    before = [ @sched.reload.attributes, lines, rows.count, UndoStep.order(:id).pluck(:id, :undone) ]
+    error = assert_raises(UndoHistory::Refused) { history_step(direction) }
+    assert_equal UndoHistory::STALE, error.message
+    assert_equal before, [ @sched.reload.attributes, lines, rows.count, UndoStep.order(:id).pluck(:id, :undone) ]
+  end
+
+  def edit!(payee: "Market", category: @groceries)
+    patch sched_path, params: { expected_date: JAN.iso8601, scheduled_transaction: { date: JAN.iso8601, frequency: "monthly", payee: payee, category_id: category&.public_id.to_s, memo: "sched split", outflow: "30.00" } }, headers: TURBO
+    assert_redirected_to register_path
+  end
+
+  def assert_enters
+    enter!
+    assert_equal "Entered the scheduled transaction.", flash[:notice]
+  end
+
+  test "Undo of a split is refused after the schedule's own category was deleted" do
+    gamma = @groceries.category_group.categories.create!(budget: @budget, name: "Gamma")
+    @sched.update!(category: gamma)
+    split!
+    delete users_budget_category_path(@budget.public_id, gamma.public_id), headers: TURBO
+    assert gamma.reload.deleted
+
+    assert_refused
+    assert @sched.reload.split?
+    assert_nil @sched.category_id
+    assert_enters
+  end
+
+  test "Undo of a category edit is refused after the earlier category was deleted" do
+    edit!(category: @vacation)
+    @groceries.update!(deleted: true)
+    assert_refused
+    assert_equal @vacation.id, @sched.reload.category_id
+    assert_enters
+  end
+
+  test "Redo of a category edit is refused after that category was deleted" do
+    edit!(category: @vacation)
+    history_step(:undo)
+    @vacation.update!(deleted: true)
+    assert_refused(:redo)
+    assert_enters
+  end
+
+  test "Redo of a split is refused after a line's category was deleted" do
+    split!
+    history_step(:undo)
+    @vacation.update!(deleted: true)
+    assert_refused(:redo)
+    assert_enters
+  end
+
+  test "Undo and Redo are refused when the schedule's transfer account was deleted" do
+    edit!(payee: "To/From Savings", category: nil)
+    assert_equal @savings.id, @sched.reload.transfer_account_id
+    edit!
+    @savings.update!(deleted: true)
+    assert_refused
+    assert_enters
+
+    UndoStep.delete_all
+    @savings.update!(deleted: false)
+    @sched.reload.update!(date_first: JAN, date_next: JAN)
+    edit!(payee: "To/From Savings", category: nil)
+    history_step(:undo)
+    @savings.update!(deleted: true)
+    assert_refused(:redo)
+  end
+
+  test "Undo is refused when the schedule's account was deleted" do
+    edit!(category: @vacation)
+    other = @budget.accounts.create!(name: "Gone", type: "checking", deleted: true)
+    step = UndoStep.order(:position).last
+    before = step.before
+    before["sched"][@sched.id.to_s]["account_id"] = other.id
+    step.update!(before_json: JSON.generate(before))
+    assert_refused
+  end
+
+  test "Undo and Redo are refused when the schedule's payee was combined away" do
+    edit!(payee: "Grocer")
+    grocer = @sched.reload.payee
+    other = @budget.payees.create!(name: "Bakery")
+    Payee.transaction { PayeeCombine.new(budget: @budget, payee_ids: [ @payee.public_id, other.public_id ], name: "Bakery").call! }
+    assert @payee.reload.deleted
+    assert_refused
+    assert_equal grocer.id, @sched.reload.payee_id
+    assert_enters
+
+    @payee.update!(deleted: false)
+    UndoStep.delete_all
+    @sched.reload.update!(date_first: JAN, date_next: JAN, payee: grocer)
+    edit!
+    history_step(:undo)
+    @payee.update!(deleted: true)
+    assert_refused(:redo)
+  end
+
+  test "Undo and Redo are refused when a replaced line's payee was combined away" do
+    split!(row(-20_000, category: @groceries, payee: "Airline"), row(-10_000, category: @vacation))
+    split!
+    airline = @budget.payees.find_by!(name: "Airline")
+    Payee.transaction { PayeeCombine.new(budget: @budget, payee_ids: [ airline.public_id, @payee.public_id ], name: "Market").call! }
+    assert airline.reload.deleted
+    assert_refused
+    assert_enters
+
+    UndoStep.delete_all
+    airline.update!(deleted: false)
+    @sched.reload.update!(date_first: JAN, date_next: JAN)
+    split!(row(-20_000, category: @groceries, payee: "Airline"), row(-10_000, category: @vacation))
+    history_step(:undo)
+    airline.update!(deleted: true)
+    assert_refused(:redo)
+  end
+
+  test "an old Undo step that would make a split schedule a transfer is refused" do
+    @sched.update!(category: nil)
+    after = @sched.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json
+    before = after.merge("payee_id" => @savings.transfer_payee.id, "transfer_account_id" => @savings.id)
+    split!
+    UndoStep.delete_all
+    patch sched_path, params: { expected_date: JAN.iso8601, scheduled_transaction: { date: JAN.iso8601, frequency: "monthly", payee: "Market", memo: "sched split" } }, headers: TURBO
+    step = UndoStep.sole
+    step.update!(before_json: JSON.generate({ "tx" => {}, "sub" => {}, "sched" => { @sched.id.to_s => before } }),
+      after_json: JSON.generate({ "tx" => {}, "sub" => {}, "sched" => { @sched.id.to_s => @sched.reload.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json } }))
+
+    assert_refused
+    assert_nil @sched.reload.transfer_account_id
+    assert_enters
+    assert_equal [ -30_000, 0 ], [ balance, balance(@savings) ]
+    assert_empty rows.where(account_id: @savings.id)
+  end
+
+  test "a schedule that is both a split and a transfer is refused by Enter Now and left by the job" do
+    split!
+    @sched.update!(transfer_account: @savings, payee: @savings.transfer_payee)
+    enter!
+    assert_redirected_to register_path
+    assert_equal "That schedule is both a split and a transfer, so it cannot be entered.", flash[:alert]
+
+    @sched.update!(date_first: TODAY, date_next: TODAY)
+    ScheduledPosting.run!
+    assert_empty rows
+    assert_equal TODAY, @sched.reload.date_next
   end
 
   { closed: "closed, so it cannot be entered.", deleted: "deleted, so it cannot be entered." }.each do |state, ending|

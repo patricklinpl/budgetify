@@ -86,6 +86,7 @@ class UndoHistory
         check_current!(from, live, live_subs)
         check_scheduled!(from, live_sched)
         check_lines!(from, to, live_sched)
+        check_references!(to)
         check_reset!(from)
         check_target!(from)
         check_snooze!(from)
@@ -148,7 +149,7 @@ class UndoHistory
     # A step on a schedule holds its live split lines (#407): lines changed,
     # added or removed since refuse it. A step recorded before lines were
     # snapshotted has no key; it still applies unless it would give a schedule
-    # that is split now another amount or a category.
+    # that is split now another amount, a category or a transfer account.
     def check_lines!(from, to, live_sched)
       section = from[UndoSnapshot::LINES_KEY]
       if section
@@ -156,30 +157,42 @@ class UndoHistory
       else
         live_sched.each do |id, row|
           attrs = to["sched"].fetch(id.to_s)
-          raise Refused, STALE if row.split? && (attrs["amount"] != row.amount || attrs["category_id"])
+          raise Refused, STALE if row.split? && (attrs["amount"] != row.amount || attrs["category_id"] || attrs["transfer_account_id"])
         end
       end
     end
 
+    # A schedule that is written back live, and its lines, must not point at a
+    # category, payee or account deleted (or combined away) since the step: it
+    # could not be entered. Checked before anything is written.
+    def check_references!(to)
+      (to["sched"] || {}).each do |id, attrs|
+        next if attrs["deleted"]
+
+        lines = to.dig(UndoSnapshot::LINES_KEY, id)&.values || []
+        raise Refused, STALE unless [ attrs, *lines ].all? { |image| references_live?(image) }
+      end
+    end
+
+    def references_live?(attrs)
+      { "category_id" => @budget.categories, "payee_id" => @budget.payees, "account_id" => @budget.accounts, "transfer_account_id" => @budget.accounts }.all? do |key, scope|
+        attrs[key].nil? || scope.not_deleted.exists?(id: attrs[key])
+      end
+    end
+
     # Lines are soft rows: the ones the step left are marked deleted and the
-    # ones it restores are written back. A category or transfer account
-    # deleted in the meantime refuses the step.
+    # ones it restores are written back.
     def restore_lines!(to)
       (to[UndoSnapshot::LINES_KEY] || {}).each do |id, lines|
         all = ScheduledSubTransaction.where(scheduled_transaction_id: id.to_i)
         all.not_deleted.where.not(id: lines.keys.map(&:to_i)).find_each { |line| line.update!(deleted: true) }
         lines.each do |line_id, attrs|
           line = all.find_by(id: line_id.to_i)
-          raise Refused, STALE if line.nil? || !line_references_live?(attrs)
+          raise Refused, STALE if line.nil?
 
           line.update!(attrs.except("public_id"))
         end
       end
-    end
-
-    def line_references_live?(attrs)
-      (attrs["category_id"].nil? || @budget.categories.not_deleted.exists?(id: attrs["category_id"])) &&
-        (attrs["transfer_account_id"].nil? || @budget.accounts.not_deleted.exists?(id: attrs["transfer_account_id"]))
     end
 
     # A Reset Available step guards every figure it relied on (assigned,

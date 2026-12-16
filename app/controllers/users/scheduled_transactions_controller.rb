@@ -10,8 +10,8 @@ module Users
   # "To/From <account>" or "Payment: <loan>" records a transfer schedule (read
   # by TransferPayeeText, as in the ordinary transaction editor; the API's transfer_account semantics).
   # A split schedule (#407) is edited here for its date, frequency, payee and
-  # memo; its amount and lines are edited in ScheduledSplitsController, and a
-  # submitted amount or category is ignored. Every lookup is scoped to the
+  # memo; its amount and lines are edited in ScheduledSplitsController, and an
+  # update that carries an amount or category is refused as a stale form. Every lookup is scoped to the
   # current user's plan and this account; other ids are a 404.
   class ScheduledTransactionsController < ApplicationController
     include TransferPayeeText
@@ -27,6 +27,8 @@ module Users
       "every4Months" => "Every 4 months", "twiceAYear" => "Twice a year",
       "yearly" => "Yearly", "everyOtherYear" => "Every other year"
     }.freeze
+
+    STALE_FORM = "That scheduled transaction was already entered or has changed. Reload the register to see its next date.".freeze
 
     SPLIT_TRANSFER = "A split scheduled transaction can't be a transfer. To move money to another account, give a split row the To/From payee instead.".freeze
 
@@ -80,6 +82,11 @@ module Users
 
     def update
       @form = form_from_params
+      # The form of a split schedule sends neither: this one was loaded before the split.
+      if split? && @form.values_at(:outflow, :inflow, :category_id).any?(&:present?)
+        redirect_to register_path, alert: STALE_FORM
+        return
+      end
       @errors = validate(@form)
       return render_form(:edit) if @errors.any? || @field_errors.any?
 
@@ -97,7 +104,7 @@ module Users
         end
         # Split in another tab since the form was checked: nothing of the form is trusted.
         if @scheduled.split? != split?
-          redirect_to register_path, alert: "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
+          redirect_to register_path, alert: STALE_FORM
           return
         end
         keep_dates = untouched_dates?
@@ -105,7 +112,7 @@ module Users
         expected = params[:expected_date].to_s
         stale = expected != @scheduled.date_next.iso8601 && (due || expected == @date.iso8601)
         if stale
-          redirect_to register_path, alert: "That scheduled transaction was already entered or has changed. Reload the register to see its next date."
+          redirect_to register_path, alert: STALE_FORM
           return
         end
         unless keep_dates || date_in_range?

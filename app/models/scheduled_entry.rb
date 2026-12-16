@@ -43,12 +43,15 @@ class ScheduledEntry
   # A deleted schedule, including a "never" schedule whose one occurrence
   # was already entered (a replayed Enter Now lands here).
   ALREADY_GONE = "That scheduled transaction was already entered or deleted. Nothing was changed.".freeze
+  SPLIT_TRANSFER = "That schedule is both a split and a transfer, so it cannot be entered.".freeze
   LINES_MISMATCH = "The split lines of that schedule do not add up to its total, so it cannot be entered.".freeze
 
   # Why this schedule's accounts or lines keep it from posting, or nil. Enter
   # Now, a save with a date that has come and the posting job all ask here.
   def self.refusal(scheduled)
     lines = scheduled.lines.includes(:transfer_account).to_a
+    return SPLIT_TRANSFER if scheduled.transfer_account_id && lines.any?
+
     others = [ scheduled.transfer_account, *lines.map(&:transfer_account) ].compact
     return "The transfer account of that schedule was deleted, so it cannot be entered." if others.any?(&:deleted)
     return "The account of that schedule is closed, so it cannot be entered." if scheduled.account.closed?

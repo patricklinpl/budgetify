@@ -104,7 +104,7 @@ module Users
 
         rows = raw[:rows].respond_to?(:values) ? raw[:rows].values : []
         @rows = rows.first(MAX_ROWS).map do |entry|
-          entry = entry.permit(:payee, :category_id, :memo, :outflow, :inflow)
+          entry = entry.is_a?(ActionController::Parameters) ? entry.permit(:payee, :category_id, :memo, :outflow, :inflow) : {}
           { payee: entry[:payee].to_s.strip, category_id: entry[:category_id].to_s, memo: entry[:memo].to_s, outflow: entry[:outflow].to_s.strip, inflow: entry[:inflow].to_s.strip }
         end
         @rows.each_with_index do |row, index|
