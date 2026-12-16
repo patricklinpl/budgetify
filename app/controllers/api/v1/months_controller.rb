@@ -74,6 +74,11 @@ module Api
         # cannot be found from the rows (#426). What YNAB returns here is
         # [unverified]; its spec only says changed entities are included.
         #
+        # A non-empty delta replaces the client's list. A month leaves the
+        # list when its only row was uncategorized and is deleted or moved,
+        # and no deleted month is returned for it (the spec's
+        # MonthSummaryBase.deleted), so merging by month would keep it.
+        #
         # Known limit: when a new calendar month starts and nothing was
         # written, the delta is empty although the full list has one more
         # month.

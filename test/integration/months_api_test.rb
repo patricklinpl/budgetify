@@ -226,11 +226,13 @@ class MonthsApiTest < ActionDispatch::IntegrationTest
 
     test "a row that leaves the first month shortens the list and the delta is that list" do
       @plan.update_column(:created_at, Time.utc(2026, 12, 1))
-      row = add(amount: -10_000, date: "2026-09-05")
-      _before, knowledge = snapshot
+      # Uncategorized, so no month amount is left behind in September.
+      row = add(amount: -10_000, date: "2026-09-05", category: nil)
+      before, knowledge = snapshot
+      assert_includes before.map { |m| m["month"] }, "2026-09-01"
       update_row(row, "date" => "2026-11-05")
+      assert_not_includes full_months.map { |m| m["month"] }, "2026-09-01"
       assert_equal full_months, delta_months(knowledge)
-      assert_not_includes full_months.map { |m| m["month"] }, "2026-08-01"
     end
 
     test "adding a split" do
