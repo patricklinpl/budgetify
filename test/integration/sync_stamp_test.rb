@@ -135,7 +135,43 @@ class SyncStampTest < ActionDispatch::IntegrationTest
     assert_includes delta_plans(client), @plan.public_id
   end
 
+  # After a rollback the object still holds the rolled-back stamp, and the next
+  # increment returns that same number. The save must write it all the same.
+  {
+    "a plan" => [ -> { Budget.find(@plan.id) }, :name ],
+    "an account" => [ -> { Account.find(@account.id) }, :note ],
+    "a category" => [ -> { Category.find(@category.id) }, :name ],
+    "a category group" => [ -> { CategoryGroup.find(@category.category_group_id) }, :name ],
+    "a payee" => [ -> { @plan.payees.create!(name: "Corner shop") }, :name ],
+    "a payee location" => [ -> { PayeeLocation.create!(payee: @plan.payees.create!(name: "Corner shop"), latitude: "1", longitude: "2") }, :latitude ],
+    "a transaction" => [ -> { new_transaction }, :memo ],
+    "a subtransaction" => [ -> { SubTransaction.create!(parent_transaction: new_transaction, amount: -7000) }, :memo ],
+    "a scheduled transaction" => [ -> { ScheduledTransaction.create!(budget: @plan, account: @account, amount: -5000, date_first: Date.current + 7, date_next: Date.current + 7, frequency: "monthly") }, :memo ],
+    "a money movement" => [ -> { MoneyMovement.create!(budget: @plan, month: Date.current.beginning_of_month, amount: 7000) }, :note ],
+    "a money movement group" => [ -> { MoneyMovementGroup.create!(budget: @plan, month: Date.current.beginning_of_month, group_created_at: Time.current) }, :note ]
+  }.each do |label, (build, attribute)|
+    test "#{label} saved again after a rolled-back save stores its stamp" do
+      record = instance_exec(&build)
+      ApplicationRecord.transaction(requires_new: true) do
+        record.update!(attribute => "1.5")
+        raise ActiveRecord::Rollback
+      end
+      rolled_back = record.knowledge
+
+      record.update!(attribute => "2.5")
+
+      counter = record.is_a?(Budget) ? User.find(@user.id).server_knowledge : Budget.find(@plan.id).server_knowledge
+      assert_equal rolled_back, record.knowledge, "the increment did not repeat the rolled-back number"
+      assert_equal record.knowledge, record.class.find(record.id).knowledge
+      assert_equal counter, record.class.find(record.id).knowledge
+    end
+  end
+
   private
+    def new_transaction
+      Transaction.create!(budget: @plan, account: @account, date: Date.current, amount: -7000)
+    end
+
     def assert_stamp(stamp)
       assert_operator stamp, :>, @earlier, "stamp is not higher than every earlier one"
       assert_operator stamp, :>, @client, "stamp is not higher than what the client holds"

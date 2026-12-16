@@ -22,5 +22,6 @@ class MoneyMovementGroup < ApplicationRecord
     # last_knowledge_of_server).
     def stamp_knowledge
       self.knowledge = budget.next_knowledge!
+      knowledge_will_change!
     end
 end

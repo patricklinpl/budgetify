@@ -114,6 +114,7 @@ class Budget < ApplicationRecord
     # for later last_knowledge_of_server values.
     def assign_knowledge
       self.knowledge = user.next_server_knowledge!
+      knowledge_will_change!
     end
 
     # Creates the plan's built-in internal category group and its "Inflow:
