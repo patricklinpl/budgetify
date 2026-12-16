@@ -46,7 +46,10 @@ class MonthSerializer
     end
 
     # Inflows are recorded as activity on the internal "Inflow: Ready to
-    # Assign" category (spec: MonthSummary.income).
+    # Assign" category (spec: MonthSummary.income). This stays the full
+    # amount, card rows included: the spec defines income as the total of
+    # transactions categorized to it. Only #to_be_budgeted counts a card
+    # row for just the part above a zero balance.
     def income
       month_categories.where(categories: { internal: true }, month: @month).sum(:activity)
     end
@@ -81,7 +84,9 @@ class MonthSerializer
       # Cumulative through the month like the rest of the walk. Card
       # payments (cash -> credit) and balance transfers (credit ->
       # credit) move existing money or debt only, so neither counts.
-      total = debt_inflow_through(@month) - uncategorized_cash_overspending
+      # Card rows in Ready to Assign that only pay down debt are stored as
+      # activity in full but are not money to assign (#399).
+      total = debt_inflow_through(@month) + ledger.internal_inflow_adjustment_through(@month) - uncategorized_cash_overspending
       walk_entries_by_category.each_value do |entries|
         balance = 0
         entries.each do |entry|
@@ -123,7 +128,7 @@ class MonthSerializer
       # its parent as well. A transfer counts only when it leaves the budget.
       whole = rows.where(category_id: nil)
         .where(transfer_account_id: nil).or(rows.where(category_id: nil, transfer_account_id: off_budget))
-        .where.not(id: SubTransaction.where(deleted: false).select(:transaction_id))
+        .where.not(id: SubTransaction.where(deleted: false, transaction_id: rows.select(:id)).select(:transaction_id))
         .group(month_key).sum(:amount)
       lines = SubTransaction.where(deleted: false, category_id: nil)
         .where(transfer_account_id: nil).or(SubTransaction.where(deleted: false, category_id: nil, transfer_account_id: off_budget))

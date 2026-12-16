@@ -33,9 +33,10 @@ class CreditCardLedger
     total = 0
     transactions.each do |transaction|
       next unless transaction.month == month
-      if transaction.sub_transactions.not_deleted.any?
-        transaction.sub_transactions.not_deleted.each do |sub|
-          total += sub_credit_amount(sub) if sub.category_id == category_id
+      parts = transaction.sub_transactions.reject(&:deleted?).sort_by { |part| [ part.created_at, part.id ] }
+      if parts.any?
+        parts.each do |sub|
+          total += sub_credit_amount(sub, parts: parts) if sub.category_id == category_id
         end
       elsif transaction.category_id == category_id
         total += credit_amount(transaction)
@@ -71,6 +72,24 @@ class CreditCardLedger
     entries.values.select { |entry| entry[:month] <= month }.sum { |entry| entry[:debt_inflow] }
   end
 
+  # The correction Ready to Assign adds to the stored activity of the
+  # internal "Inflow: Ready to Assign" category, through the month. A row
+  # in that category on an on-budget card is money to assign only for the
+  # part that takes the balance above zero; the rest pays down debt
+  # [reference: accounts/change_balance/line_of_credit_to_zero.json]. The
+  # part past zero, and the same rule for negative rows, are [inferred].
+  # Split lines are walked in the order #sub_credit_amount uses, each from
+  # the balance the line before it left [engineering]. Derived on read, so
+  # an earlier-dated row added later reclassifies these.
+  def internal_inflow_adjustment_through(month)
+    transactions.sum do |transaction|
+      entry = entries.fetch(transaction.id)
+      next 0 unless entry[:month] <= month && transaction.account.on_budget?
+
+      income_adjustment(transaction, entry[:before])
+    end
+  end
+
   private
     def entries
       @entries ||= begin
@@ -90,11 +109,28 @@ class CreditCardLedger
                 inflow = [ balance, 0 ].max - [ before, 0 ].max
               end
             end
-            result[transaction.id] = { new_debt: new_debt, debt_inflow: inflow, month: transaction.month }
+            result[transaction.id] = { before: before, new_debt: new_debt, debt_inflow: inflow, month: transaction.month }
           end
         end
         result
       end
+    end
+
+    def income_adjustment(transaction, before)
+      parts = transaction.sub_transactions.reject(&:deleted?).sort_by { |part| [ part.created_at, part.id ] }
+      parts = [ transaction ] if parts.empty?
+      balance = before
+      parts.sum do |part|
+        previous = balance
+        balance += part.amount.to_i
+        next 0 unless internal_category_ids.include?(part.category_id)
+
+        [ balance, 0 ].max - [ previous, 0 ].max - part.amount.to_i
+      end
+    end
+
+    def internal_category_ids
+      @internal_category_ids ||= @budget.categories.where(internal: true).pluck(:id).to_set
     end
 
     def transactions
