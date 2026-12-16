@@ -61,5 +61,6 @@ class Category < ApplicationRecord
     # for later last_knowledge_of_server values.
     def assign_knowledge
       self.knowledge = budget.next_knowledge!
+      knowledge_will_change!
     end
 end

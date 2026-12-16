@@ -128,5 +128,6 @@ class ScheduledTransaction < ApplicationRecord
     # last_knowledge_of_server).
     def assign_knowledge
       self.knowledge = budget.next_knowledge!
+      knowledge_will_change!
     end
 end

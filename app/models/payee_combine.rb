@@ -133,10 +133,7 @@ class PayeeCombine
       end
 
       def move_rows!(budget, moved, &target)
-        # The payee saves above stamp knowledge through their own copy of the
-        # plan, so this copy is reloaded first: the moved rows must carry the
-        # newest value, or a delta request could skip them.
-        knowledge = budget.reload.next_knowledge!
+        knowledge = budget.next_knowledge!
         moved.each do |key, by_source|
           scope = ROWS.fetch(key).call(budget)
           by_source.each do |source, ids|
