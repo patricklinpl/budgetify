@@ -677,8 +677,7 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     within("#hide-amounts-dialog") do
       settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
     end
-    # Every occurrence masks: some sentences state more than one amount.
-    hidden = shown.gsub(amount, masked)
+    hidden = shown.sub(amount, masked)
     assert_selector selector, exact_text: hidden
     assert_equal hidden, find(selector, text: hidden).evaluate_script("this.innerText").squish
   end
@@ -719,12 +718,42 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_amount_sentence "p.plan-settings__notice", "Assigned 269 across 2 categories. Undo reverses it.", "269"
   end
 
-  test "VIEW-05 masks the amount in the category delete impact sentence" do
+  test "VIEW-05 category delete impact shows exact nonzero amounts and masks both values" do
     zero_digit_hidden_symbol!
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => @cash.public_id, "date" => Date.current.iso8601,
+      "amount" => -143_000, "payee_name" => "Impact check", "category_id" => @groceries.public_id, "cleared" => "uncleared"))
+    visit_plan
+    within("tr.data-table__row", text: "Groceries") do
+      assert_selector "td[data-label=Available] .money", exact_text: "0"
+      assert_selector "td[data-label=Available] .budget-grid__exact", exact_text: "exact 0.210"
+    end
     visit edit_users_budget_category_path(@plan.public_id, @groceries.public_id)
     wait_for_shell
-    assert_amount_sentence ".plan-settings__fresh p:first-of-type",
-      "This category has 0 transaction lines, 0 scheduled items, 1 money movement, 143 assigned in total and 143 available in #{Date.current.strftime("%B %Y")}.", "143"
+    month = Date.current.strftime("%B %Y")
+    selector = ".plan-settings__fresh p:first-of-type"
+    shown = "This category has 1 transaction line, 0 scheduled items, 1 money movement, 143 (exact 143.210) assigned in total and 0 (exact 0.210) available in #{month}."
+    assert_selector selector, exact_text: shown
+    assert_equal shown, find(selector).evaluate_script("this.innerText").squish
+    within(selector) do
+      assert_selector "span.money", exact_text: "143 (exact 143.210)"
+      assert_selector "span.money", exact_text: "0 (exact 0.210)"
+    end
+    save_screenshot("cat04_exact_delete_impact.png")
+
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    masked_amount = "#{MASK} (#{MASK})"
+    hidden = "This category has 1 transaction line, 0 scheduled items, 1 money movement, #{masked_amount} assigned in total and #{masked_amount} available in #{month}."
+    assert_selector selector, exact_text: hidden
+    assert_equal hidden, find(selector).evaluate_script("this.innerText").squish
+    within(selector) do
+      assert_selector "span.money", exact_text: masked_amount, count: 2
+      assert_no_text(/143|0\.210|exact/)
+    end
+    save_screenshot("cat04_exact_delete_impact_masked.png")
   end
 
   test "VIEW-05 masks the amount in the Cover refusal" do
