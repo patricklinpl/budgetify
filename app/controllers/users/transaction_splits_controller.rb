@@ -35,7 +35,12 @@ module Users
         end
 
         begin
-          Transaction.transaction { writer.update!(@transaction, attributes_for(total, entries), rebuild_subs: true) }
+          Transaction.transaction do
+            @transaction.lock!
+            raise TransactionWriter::Invalid, stale_message if stale?(@transaction.sub_transactions.not_deleted.reorder(:id).to_a)
+
+            writer.update!(@transaction, attributes_for(total, entries), rebuild_subs: true)
+          end
         rescue TransactionWriter::Invalid => e
           return fail_with(e.message)
         end
@@ -56,6 +61,10 @@ module Users
       def stored_lines
         @stored_lines ||= @transaction.sub_transactions.not_deleted.includes(:category).order(:id).to_a
       end
+
+      def split_record = @transaction
+
+      def stale_message = "This transaction changed since the page was loaded. Reload it to see the current version."
 
       def stored_total = money_pair(@transaction.amount.to_i)
       helper_method :stored_total

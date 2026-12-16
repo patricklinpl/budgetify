@@ -10,18 +10,21 @@ module Users
 
     EXTRA_ROWS = 2
     MAX_ROWS = 30
-    TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
 
     included do
       layout "app_shell"
       before_action :set_budget
       before_action :set_account
-      helper_method :category_options_for, :transfer_options, :category_options, :milliunits_text
+      helper_method :category_options_for, :transfer_options, :row_transfer_labels, :row_kept_ordinary_payee, :category_options, :milliunits_text
     end
 
     def update
+      @fingerprint = params[:fingerprint]
       read_form
       action = params[:split_action].to_s
+      # Refused before the row errors: those were read against the stored lines,
+      # which are no longer the ones the form showed.
+      return fail_with(stale_message) if %w[add_row update_total adjust].exclude?(action) && stale?(stored_lines)
       return rerender(:unprocessable_entity) if @errors.any? || @field_errors.any? || @row_errors.any?
 
       case action
@@ -43,6 +46,7 @@ module Users
 
     private
       def load_editor(amount)
+        @fingerprint = fingerprint(stored_lines)
         @total = money_pair(amount.to_i)
         @rows = stored_lines.map { |line| row_from(line) }
         @rows.concat(Array.new(EXTRA_ROWS) { blank_row }) if @rows.size < 2
@@ -50,6 +54,20 @@ module Users
         @row_errors = {}
         @errors = []
         @mismatch = nil
+      end
+
+      # What the editor showed (#414): the row's total and category and its live
+      # lines. A line's creation time is in it because a rebuilt line can get
+      # the id of the one it replaced. [engineering]
+      def fingerprint(lines)
+        shown = lines.map { |line| [ line.id, line.created_at.utc.iso8601(6), line.amount, line.category_id, line.payee_id, line.transfer_account_id, line.memo.to_s ] }
+        Digest::SHA256.hexdigest([ split_record.amount, split_record.category_id, shown ].to_json)
+      end
+
+      # A form that sends no fingerprint is accepted. Called before the save
+      # and again under the row's lock.
+      def stale?(lines)
+        !@fingerprint.nil? && @fingerprint.to_s != fingerprint(lines)
       end
 
       # The filled rows and their total when they can be saved; otherwise nil,
@@ -116,7 +134,7 @@ module Users
           if row[:category_id].present? && category_options.none? { |category| category.public_id == row[:category_id] }
             (@row_errors[index] ||= []) << "Choose a category from the list."
           end
-          row_payee_errors(row).each { |message| (@row_errors[index] ||= []) << message }
+          row_payee_errors(row, index).each { |message| (@row_errors[index] ||= []) << message }
           if !blank_row?(row) && row[:outflow].blank? && row[:inflow].blank?
             (@row_errors[index] ||= []) << "Enter an amount, or clear this row."
           end
@@ -165,22 +183,58 @@ module Users
       # A row's payee: blank, an ordinary payee name, or "To/From <account>" for
       # a split transfer. A transfer row needs no category, so one chosen with it
       # is refused rather than silently dropped (as in the register editor).
-      def row_payee_errors(row)
-        return [ "Payee must be 200 characters or fewer." ] if row[:payee].length > 200
-        return [] unless row[:payee].downcase.start_with?(TRANSFER_PREFIX.downcase)
+      def row_payee_errors(row, index)
+        line = kept_line(row, index)
+        return [ "Payee must be 200 characters or fewer." ] if row[:payee].length > 200 && !line
 
-        wanted = row[:payee][TRANSFER_PREFIX.length..].strip.downcase
-        matches = @budget.accounts.not_deleted.where.not(id: @account.id).select { |account| account.name.downcase == wanted }
-        open_matches = matches.reject(&:closed?)
-        # Editing keeps a row's current target valid after that account closed.
-        open_matches = matches.select { |account| current_transfer_account_ids.include?(account.id) } if open_matches.empty?
-        return [ "There is no other open account with that name. Choose a To/From entry from the list." ] if open_matches.empty?
-        return [ "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." ] if open_matches.size > 1
-        return [ "A split row can only transfer between two checking, savings or cash accounts for now." ] unless sub_transfer_eligible?(@account) && sub_transfer_eligible?(open_matches.first)
+        if line
+          # [engineering] Text the person did not change is never looked up
+          # again, as in the register: the line stays ordinary or keeps its account.
+          return [] unless (target = line.transfer_account)
+        else
+          # "Payment:" text is an ordinary payee here: a line cannot pay a loan.
+          return [] unless PayeeText.transfer?(row[:payee])
+
+          matches = @budget.accounts.not_deleted.where.not(id: @account.id).select { |account| PayeeText.names_account?(account, row[:payee]) }
+          open_matches = matches.reject(&:closed?)
+          # Editing keeps a row's current target valid after that account closed.
+          open_matches = matches.select { |account| current_transfer_account_ids.include?(account.id) } if open_matches.empty?
+          return [ "There is no other open account with that name. Choose a To/From entry from the list." ] if open_matches.empty?
+          return [ "More than one open account has that name, so the transfer would be ambiguous. Rename one of the accounts first." ] if open_matches.size > 1
+
+          target = open_matches.first
+        end
+        return [ "A split row can only transfer between two checking, savings or cash accounts for now." ] unless sub_transfer_eligible?(@account) && sub_transfer_eligible?(target)
         return [ "A transfer row does not use a category. Clear the category or the payee." ] if row[:category_id].present?
 
-        row[:transfer_account] = open_matches.first
+        row[:transfer_account] = target
         []
+      end
+
+      # What the Payee field of a stored line shows.
+      def line_payee(line)
+        line.transfer_account ? "#{PayeeText::TRANSFER_PREFIX}#{line.transfer_account.name}" : line.payee&.name.to_s
+      end
+
+      # The stored line whose payee text this row still shows, or nil. The editor
+      # lists the stored lines first and in order, and never removes a row.
+      def kept_line(row, index)
+        line = stored_lines[index]
+        line if line && row[:payee].present? && row[:payee] == line_payee(line).strip
+      end
+
+      def row_kept_ordinary_payee(row, index)
+        line = stored_lines[index]
+        line_payee(line).strip if line && line.transfer_account.nil? && line.payee
+      end
+
+      # The labels that turn this row's text into a transfer. A stored transfer
+      # line keeps its own, even to an account that has closed since.
+      def row_transfer_labels(index)
+        names = transfer_options
+        line = stored_lines[index]
+        names += [ line_payee(line).strip ] if line&.transfer_account
+        names.uniq.to_h { |name| [ name, "Category not needed" ] }
       end
 
       def current_transfer_account_ids
@@ -197,7 +251,7 @@ module Users
       def transfer_options
         @transfer_options ||= if sub_transfer_eligible?(@account)
           @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).select { |account| sub_transfer_eligible?(account) }
-            .group_by { |account| account.name.downcase }.values.select(&:one?).flatten.map { |account| "#{TRANSFER_PREFIX}#{account.name}" }
+            .group_by { |account| account.name.downcase }.values.select(&:one?).flatten.map { |account| "#{PayeeText::TRANSFER_PREFIX}#{account.name}" }
         else
           []
         end
@@ -241,8 +295,7 @@ module Users
       end
 
       def row_from(sub)
-        payee = sub.transfer_account ? "#{TRANSFER_PREFIX}#{sub.transfer_account.name}" : sub.payee&.name.to_s
-        { payee: payee, category_id: sub.category&.public_id.to_s, memo: sub.memo.to_s, field_errors: {} }.merge(money_pair(sub.amount.to_i))
+        { payee: line_payee(sub), category_id: sub.category&.public_id.to_s, memo: sub.memo.to_s, field_errors: {} }.merge(money_pair(sub.amount.to_i))
       end
 
       def money_pair(milliunits)

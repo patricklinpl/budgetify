@@ -22,6 +22,7 @@ module Users
           @scheduled.lock!
           raise TransactionWriter::Invalid, ScheduledEntry::ALREADY_GONE if @scheduled.deleted
           raise TransactionWriter::Invalid, TRANSFER_REFUSED if @scheduled.transfer_account_id
+          raise TransactionWriter::Invalid, stale_message if stale?(@scheduled.lines.to_a)
 
           before = images
           replace_lines(entries)
@@ -59,6 +60,10 @@ module Users
           UndoSnapshot::LINES_KEY => UndoSnapshot.lines_image([ id ])
         }
       end
+
+      def split_record = @scheduled
+
+      def stale_message = "This scheduled transaction changed since the page was loaded. Reload it to see the current version."
 
       def stored_lines
         @stored_lines ||= @scheduled.lines.includes(:category, :payee, :transfer_account).to_a
