@@ -38,5 +38,24 @@
       <p>This category group is empty.</p>
       <%= button_to "Delete group", users_budget_category_group_path(@budget.public_id, @group.public_id), method: :delete, class: "btn btn--destructive" %>
     </section>
+  <% elsif @assignment_return %>
+    <section class="plan-settings__fresh" data-controller="dialog">
+      <h2>Delete category group</h2>
+      <button type="button" class="btn btn--destructive" data-dialog-id="dlg-return-group-assignment" data-action="dialog#open">Delete group</button>
+      <dialog id="dlg-return-group-assignment" class="dialog dialog--destructive" aria-labelledby="dlg-return-group-title" data-dialog-name="Delete Category Group" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+        <%= form_with url: users_budget_category_group_path(@budget.public_id, @group.public_id), method: :delete do %>
+          <%= hidden_field_tag :return_assigned, "1" %>
+          <%= hidden_field_tag :return_digest, @assignment_return.digest %>
+          <div class="dialog__header"><h2 class="dialog__title" id="dlg-return-group-title">Delete Category Group</h2></div>
+          <div class="dialog__body">
+            <p>Deleting <%= @group.name %> will return <%= money_with_exact(@budget.currency_format, @assignment_return.row.budgeted) %> to Ready to Assign.</p>
+          </div>
+          <div class="dialog__footer">
+            <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+            <button type="submit" class="btn btn--destructive">Delete group and return money</button>
+          </div>
+        <% end %>
+      </dialog>
+    </section>
   <% end %>
 </section>
