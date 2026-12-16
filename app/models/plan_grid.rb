@@ -2,7 +2,7 @@
 # assigned, activity and available amounts, the same figures as the API.
 class PlanGrid
   def self.build(budget, show_hidden: false, month: Date.current.beginning_of_month)
-    groups = budget.category_groups.not_deleted.where(internal: false).order(:id)
+    groups = budget.category_groups.not_deleted.where(internal: false).order(:position, :id)
     groups = groups.where(hidden: false) unless show_hidden
     rows = groups.map do |group|
       categories = group.categories.not_deleted.where(internal: false).order(:id)
