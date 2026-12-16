@@ -88,6 +88,10 @@ module Users
       @cadence = params.dig(:target, :cadence).presence || "monthly"
       @mode_text = params.dig(:target, :mode).presence || "set_aside"
       @weekday_text = params.dig(:target, :weekday).to_s unless @category.loan_paired?
+      # #58 TARGET-DATED-01: the date and repeat submissions, kept for a
+      # refused re-render like the other choices.
+      @by_date_text = params.dig(:target, :by_date)&.to_s&.scrub
+      @repeat_interval_text = params.dig(:target, :repeat_interval)&.to_s&.scrub
       parsed = AssignedExpression.parse(@amount_text)
       @debt_choices = submitted_debt_choices if @category.loan_paired?
       # [reference] an empty or zero amount on a monthly target: fixtures
@@ -142,20 +146,35 @@ module Users
             MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
           end
         else
-          # #58 TARGET-03: "weekly" with a day of the week (0 = Sunday ..
-          # 6 = Saturday); anything but "weekly" or "monthly" is refused.
-          return render_target_error("Choose how often the target repeats.") unless %w[monthly weekly].include?(@cadence)
+          return render_target_error("Choose how often the target repeats.") unless %w[monthly weekly repeating_dated].include?(@cadence)
+          if @cadence != "repeating_dated" && (@by_date_text.present? || @repeat_interval_text.present?)
+            return render_target_error("Choose Repeating by date to set a date and interval.")
+          end
 
-          if @cadence == "weekly"
+          case @cadence
+          when "weekly"
             weekday = @weekday_text.match?(/\A[0-6]\z/) ? @weekday_text.to_i : nil
             return render_target_error("Choose a day of the week.") if weekday.nil?
 
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
               MonthlyTarget.set_weekly!(@category, parsed.milliunits, weekday: weekday, month: cover_month)
             end
+          when "repeating_dated"
+            by_date = begin
+              Date.iso8601(@by_date_text) if @by_date_text.to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+            rescue Date::Error
+              nil
+            end
+            interval = @repeat_interval_text.to_s.match?(/\A\d{1,2}\z/) ? @repeat_interval_text.to_i : nil
+            return render_target_error("Choose a valid date in the calendar.") unless by_date
+            return render_target_error("Choose today or a later date.") if by_date < Date.current
+            return render_target_error("Choose how many months between repeats (2 to 99).") unless interval&.between?(2, 99)
+
+            MonthlyTarget.change_with_undo!(@category, history: undo_history) do
+              MonthlyTarget.set_repeating_dated!(@category, parsed.milliunits, date: by_date, month: cover_month, repeat_interval: interval)
+            end
           else
-            # #58 TARGET-05: the monthly editor's "Next month I want to" choice
-            # (observed options "Set aside another" and "Refill up to").
+            # #58 TARGET-05: the monthly editor's observed next-month choices.
             return render_target_error("Choose what happens next month.") unless %w[set_aside refill].include?(@mode_text)
 
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
