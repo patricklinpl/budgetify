@@ -118,8 +118,10 @@ class PlanLifecycle
 
       new_name = name.presence || original.name.sub(ARCHIVED_SUFFIX, "")
       original.update!(name: archived_name(original.name))
+      # #65 FLAG-01: a Fresh Start retains the renamed Red label. Copy the
+      # plan setting so later edits stay local to each plan.
       fresh = original.user.budgets.create!(name: new_name, date_format: original.date_format,
-        currency_format: original[:currency_format])
+        currency_format: original[:currency_format], flag_names: original.flag_names.deep_dup)
       account_map = copy_accounts(original, fresh)
       category_map = copy_categories(original, fresh)
       map_payment_categories(original, fresh, account_map, category_map)
