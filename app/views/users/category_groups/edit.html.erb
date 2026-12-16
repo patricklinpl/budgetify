@@ -1,0 +1,42 @@
+<% content_for :title, "Edit category group" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow">Edit category group<%= " (hidden)" if @group.hidden %></p>
+    <h1 class="app-shell-page-title"><%= @group.name %></h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <% if @errors.any? %>
+    <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
+      <p>The category group was not changed.</p>
+      <ul><% @errors.each do |message| %><li><%= message %></li><% end %></ul>
+    </div>
+  <% end %>
+
+  <%= form_with url: users_budget_category_group_path(@budget.public_id, @group.public_id), method: :patch, scope: :category_group, class: "plan-settings__form" do %>
+    <div class="field">
+      <label class="field__label" for="category_group_name">Group name</label>
+      <input class="field__input" id="category_group_name" name="category_group[name]" value="<%= @name %>" maxlength="<%= CategoryGroup::MAX_NAME_LENGTH %>" aria-required="true">
+    </div>
+    <div class="field">
+      <label class="field__label" for="category_group_hidden">Visibility</label>
+      <select class="field__input" id="category_group_hidden" name="category_group[hidden]">
+        <option value="false" <%= "selected" unless @hidden %>>Shown in the budget</option>
+        <option value="true" <%= "selected" if @hidden %>>Hidden</option>
+      </select>
+    </div>
+    <div class="plan-settings__actions">
+      <button type="submit" class="btn btn--primary">Save group</button>
+      <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
+    </div>
+  <% end %>
+
+  <% if @empty %>
+    <section class="plan-settings__fresh">
+      <h2>Delete category group</h2>
+      <p>This category group is empty.</p>
+      <%= button_to "Delete group", users_budget_category_group_path(@budget.public_id, @group.public_id), method: :delete, class: "btn btn--destructive" %>
+    </section>
+  <% end %>
+</section>
