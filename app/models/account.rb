@@ -101,7 +101,9 @@ class Account < ApplicationRecord
     end
   end
 
-  # #66 LOAN-08 Slice B side-row kinds: written only by record_loan_payment!,
+  # #66 LOAN-08 Slice B side-row kinds: written by TransactionWriter for any
+  # payment to a loan (Record Payment, a register or API transfer, a posted
+  # schedule; #402),
   # never accepted by the loan activity dialog (LOAN_ACTIVITY keys only).
   LOAN_PAYMENT_SIDE_KINDS = %w[interest_estimated escrow].freeze
 
@@ -144,13 +146,9 @@ class Account < ApplicationRecord
         category: paired_category, transfer_account: self,
         cleared: "cleared", approved: true, memo: memo.presence, loan_request_id: request_id)
       begin
-        # [reference, audit 2026-12-01] interest-first month rule: while the
-        # month's interest is unrecorded, the estimated interest and escrow
-        # are held from the payment as loan-side rows; only the rest reduces
-        # principal. Once the month's interest is recorded the full amount
-        # moves ([reference] November LOAN-03/04 case).
-        side_rows = loan_payment_side_rows(amount.to_i, date, request_id)
-        TransactionWriter.new(budget, history: history).persist_new!(entry, extra_rows: side_rows)
+        # The writer holds back the estimated interest and escrow, as for any
+        # other transfer into a loan (#402).
+        TransactionWriter.new(budget, history: history).persist_new!(entry)
       rescue ActiveRecord::RecordNotUnique
         # [engineering] A concurrent same-id submission won the insert between
         # the replay check and the write; its row is the consumed record.
@@ -482,18 +480,18 @@ class Account < ApplicationRecord
   end
 
 
+  # The estimated-interest and escrow rows a payment holds back
+  # ([reference, audit 2026-12-01]: "Interest Charges This Month — Estimated"
+  # and "Escrow Held" lines; the balance moves by exactly payment minus
+  # both). Empty when the month's interest is already recorded. Called by
+  # TransactionWriter for every transfer into a loan.
+  def loan_payment_side_rows(amount, date, request_id)
+    return [] if month_interest_recorded?(date)
+
+    build_loan_payment_side_rows(estimated_interest_portion(amount, date), amount, date, request_id)
+  end
+
   private
-
-
-    # The estimated-interest and escrow rows a payment holds back
-    # ([reference, audit 2026-12-01]: "Interest Charges This Month — Estimated"
-    # and "Escrow Held" lines; the balance moves by exactly payment minus
-    # both). Empty when the month's interest is already recorded.
-    def loan_payment_side_rows(amount, date, request_id)
-      return [] if month_interest_recorded?(date)
-
-      build_loan_payment_side_rows(estimated_interest_portion(amount, date), amount, date, request_id)
-    end
 
     def build_loan_payment_side_rows(interest, amount, date, request_id)
       held = [ amount - interest, escrow.to_i ].min

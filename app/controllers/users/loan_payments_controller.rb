@@ -11,9 +11,10 @@ module Users
   # paired category; its transfer mirror is the row on the loan register.
   # All writes go to the source row and TransactionWriter keeps the mirror
   # in sync. [engineering] any transfer row on a loan register is treated as
-  # a payment row: a transfer into a loan is how a payment is represented,
-  # and YNAB's own handling of a hand-made register transfer to a loan is
-  # uncaptured.
+  # a payment row, because a transfer into a loan is how a payment is
+  # represented. [reference: fixtures/undocumented/transfers/add/
+  # checking_to_car_loan.json] YNAB treats a hand-made register transfer to
+  # a loan as a payment too.
   class LoanPaymentsController < ApplicationController
     layout "app_shell"
 
@@ -40,11 +41,8 @@ module Users
           # update! reverses the old account's effects, moves the row,
           # sync_transfer! re-links the mirror (transfer_account and payee)
           # and the new effects apply, all inside one Undo step.
-          replacing, side_rows = @account.revised_loan_payment_side_rows(@source,
-            (BigDecimal(@form[:amount]) * 1000).to_i, Date.iso8601(@form[:date]))
           writer.update!(@source, { "date" => @form[:date], "amount" => -(BigDecimal(@form[:amount]) * 1000).to_i,
-            "memo" => @form[:memo].presence }, rebuild_subs: false, move_to_account: new_from,
-            extra_rows: side_rows, replacing: replacing)
+            "memo" => @form[:memo].presence }, rebuild_subs: false, move_to_account: new_from)
         end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
@@ -57,7 +55,7 @@ module Users
     # [reference] Delete Payment removes the payment immediately; there is no
     # second confirmation.
     def destroy
-      Transaction.transaction { writer.destroy!(@source, replacing: @account.loan_payment_side_rows_for(@source)) }
+      Transaction.transaction { writer.destroy!(@source) }
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Payment deleted."
     end

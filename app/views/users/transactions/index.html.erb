@@ -95,18 +95,18 @@
             <% sched_amount = sched.amount.to_i %>
             <% sched_frequency = sched.frequency == "never" ? "scheduled" : "scheduled, #{Users::ScheduledTransactionsController::FREQUENCY_LABELS.fetch(sched.frequency)}" %>
             <tr class="data-table__row data-table__row--scheduled">
-              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= sched.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
+              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= register_payee_name(sched) %>" data-selection-target="row" data-action="selection#change"></td>
               <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= sched.flag_color.present? ? flag_icon(sched.flag_color, label: row_flag_label(@budget, sched)) : flag_icon(nil) %></td><% end %>
               <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
               <td data-label="Approval" class="register-approval"></td>
-              <td data-label="Payee"><%= sched.payee&.name %></td>
+              <td data-label="Payee"><%= register_payee_name(sched) %></td>
               <td data-label="Category"><%= sched.scheduled_sub_transactions.not_deleted.any? ? "Split" : sched.category&.name %></td>
               <td data-label="Memo"><%= sched.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -sched_amount) if sched_amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, sched_amount) if sched_amount.positive? %></td>
               <% if @show_running_balance %><td class="data-table__money" data-label="Running Balance"><span aria-hidden="true">&ndash;</span><span class="data-table__sr">Not posted</span></td><% end %>
-              <td><% if sched.enterable_now? %><%= button_to "Enter Now", enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), params: { expected_date: sched.date_next.iso8601 }, class: "shell-button", "aria-label": "Enter scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name} now" %> <% end %><%= link_to "Edit", edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "budget-back-link", "aria-label": "Edit scheduled transaction #{sched.date_next.iso8601} #{sched.payee&.name}" %></td>
+              <td><% if sched.enterable_now? %><%= button_to "Enter Now", enter_now_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), params: { expected_date: sched.date_next.iso8601 }, class: "shell-button", "aria-label": "Enter scheduled transaction #{sched.date_next.iso8601} #{register_payee_name(sched)} now" %> <% end %><%= link_to "Edit", edit_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id, sched.public_id), class: "budget-back-link", "aria-label": "Edit scheduled transaction #{sched.date_next.iso8601} #{register_payee_name(sched)}" %></td>
             </tr>
           <% end %>
           <% cash_selection_totals = @account.on_budget? && %w[checking savings cash].include?(@account.type) %>
@@ -116,12 +116,12 @@
             <%# #62 [reference] selected total for ordinary posted outflows. [engineering] Unsupported rows have no amount for this total. %>
             <% selectable_outflow = cash_selection_totals && amount.negative? && !split && !transaction.opening_balance? && !transaction.balance_adjustment? && transaction.transfer_account_id.nil? && transaction.transfer_transaction_id.nil? && transaction.loan_kind.nil? %>
             <tr class="data-table__row">
-              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>"<% if selectable_outflow %> data-selection-outflow="<%= amount %>"<% end %> form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= transaction.payee&.name %>" data-selection-target="row" data-action="selection#change"></td>
+              <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>"<% if selectable_outflow %> data-selection-outflow="<%= amount %>"<% end %> form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= register_payee_name(transaction) %>" data-selection-target="row" data-action="selection#change"></td>
               <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td><% end %>
               <td data-label="Date"><%= transaction.date.iso8601 %></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %></td>
-              <td data-label="Payee"><%= transaction.payee&.name %></td>
+              <td data-label="Payee"><%= register_payee_name(transaction) %></td>
               <td data-label="Category"><%= split ? "Split" : (transaction.category&.name || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
               <td data-label="Memo"><%= transaction.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -amount) if amount.negative? %></td>
@@ -146,7 +146,7 @@
                 <%# #66 LOAN-08: a payment row on the loan register opens Edit Payment. %>
                 <%= link_to "Edit", edit_users_budget_account_loan_payment_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit payment #{transaction.date.iso8601} #{transaction.memo}".strip %>
               <% else %>
-                <%= link_to "Edit", edit_users_budget_account_transaction_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit transaction #{transaction.date.iso8601} #{transaction.payee&.name}" %>
+                <%= link_to "Edit", edit_users_budget_account_transaction_path(@budget.public_id, @account.public_id, transaction.public_id), class: "budget-back-link", "aria-label": "Edit transaction #{transaction.date.iso8601} #{register_payee_name(transaction)}" %>
               <% end %></td>
             </tr>
           <% end %>
