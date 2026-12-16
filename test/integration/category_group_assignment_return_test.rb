@@ -90,4 +90,4 @@ class CategoryGroupAssignmentReturnTest < ActionDispatch::IntegrationTest
       parent = @plan.scheduled_transactions.create!(account: @account, date_first: date, date_next: date, frequency: "monthly", amount: -5_000)
       parent.scheduled_sub_transactions.create!(category: @category, amount: -5_000)
     end
-    end
+end
