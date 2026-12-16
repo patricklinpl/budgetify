@@ -52,6 +52,53 @@ class MonthlyTargetSystemTest < ApplicationSystemTestCase
     assert_equal 200_000, @category.reload.goal_target
   end
 
+  # The headed native popup click is verified separately. This automated
+  # regression exercises normalized date input and the saves with Chrome.
+  test "repeating by date opens only on selection and retains date and interval across save and reload" do
+    assert_no_field "By"
+    assert_field "Set aside every month"
+    choose "Repeating by date"
+    assert_field "By"
+    assert_button "Create target", disabled: true
+    date = find_field("By")
+    expected = Date.current.next_month.end_of_month
+    date.send_keys(expected.strftime("%m%d%Y"), :tab)
+    assert_equal expected.iso8601, date.value
+    assert_field "Repeat every (months)", with: "2"
+    assert_no_field "Set aside another", visible: :visible
+    find_field("Refill up to").send_keys("200", :enter)
+    assert_text "Target saved."
+
+    @category.reload
+    assert_equal [ "NEED", 1, 2, false, expected, 200_000 ], [ @category.goal_type, @category.goal_cadence, @category.goal_cadence_frequency, @category.goal_needs_whole_amount, @category.goal_target_date, @category.goal_target ]
+
+    2.times do
+      visit target_users_budget_category_path(@plan.public_id, @category.public_id)
+      assert_selector "[data-controller~=field][data-field-ready=true]"
+      assert_equal expected.iso8601, find_field("By").value
+      assert_field "Repeating by date", checked: true
+      assert_field "Repeat every (months)", with: "2"
+      assert_field "Refill up to"
+    end
+  end
+
+  test "a refused repeat interval preserves the calendar value and permits a corrected save" do
+    choose "Repeating by date"
+    date = find_field("By")
+    expected = Date.current.next_month.end_of_month
+    date.send_keys(expected.strftime("%m%d%Y"), :tab)
+    find_field("Repeat every (months)").set("1.5")
+    find_field("Refill up to").send_keys("200", :enter)
+    assert_text "Choose how many months between repeats"
+    assert_nil @category.reload.goal_target
+    assert_equal expected.iso8601, find_field("By").value
+    assert_field "Repeat every (months)", with: "1.5"
+    find_field("Repeat every (months)").set("2")
+    click_button "Create target"
+    assert_text "Target saved."
+    assert_equal 2, @category.reload.goal_cadence_frequency
+  end
+
   test "Escape restores the committed text" do
     field = find_field("Set aside every month")
     field.send_keys("50", :escape)

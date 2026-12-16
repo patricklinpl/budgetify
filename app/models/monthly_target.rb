@@ -99,8 +99,11 @@ class MonthlyTarget
   # not one); carried() follows the grid's existing carry rule. Percentage
   # rounding is unobserved; the panel floors toward zero for display.
   def self.funded(category, month)
-    return 0 unless refill?(category)
+    # TARGET-DATED-01 [reference, captured 2026-12-14]: the repeating form shares
+    # this rule - Funded 56.79 with 56.79 assigned and 10 spent in the month.
+    return 0 unless refill?(category) || repeating_dated?(category)
     return 0 if month.beginning_of_month > Date.current.beginning_of_month
+    return 0 if repeating_dated?(category) && !repeating_dated_period?(category, month)
 
     carried(category, month) + assigned(category, month)
   end
@@ -145,6 +148,8 @@ class MonthlyTarget
 
   def self.remaining(category, month)
     return to_go(category, month) if refill?(category)
+    # TARGET-DATED-01: the installment is separate from the overall To Go.
+    return auto_need(category, month) if repeating_dated?(category)
     return 0 unless monthly?(category) || debt?(category)
 
     [ category.goal_target.to_i - assigned(category, month), 0 ].max
@@ -158,7 +163,38 @@ class MonthlyTarget
   end
 
   def self.dated?(category)
-    %w[NEED TBD].include?(category.goal_type) && category.goal_cadence.to_i.zero? && category.goal_target_date.present? && category.goal_target.to_i.positive?
+    repeating_dated?(category) || (%w[NEED TBD].include?(category.goal_type) && category.goal_cadence.to_i.zero? &&
+      category.goal_target_date.present? && category.goal_target.to_i.positive?)
+  end
+
+  # TARGET-DATED-01: these two shapes come from the sanitized reference writes.
+  def self.repeating_dated?(category)
+    category.goal_type == "NEED" && category.goal_cadence == 1 && category.goal_cadence_frequency.to_i >= 2 &&
+      category.goal_needs_whole_amount == false && category.goal_target_date.present? && category.goal_target.to_i.positive?
+  end
+
+  # The analysis stops at the saved date. An elapsed date never starts a
+  # new cycle and future-month previews are computed separately without writes.
+  def self.repeating_dated_period?(category, month)
+    return false unless repeating_dated?(category)
+
+    month = month.beginning_of_month
+    today = Date.current
+    return false if month > today.beginning_of_month || month > category.goal_target_date.beginning_of_month
+    return false if month == today.beginning_of_month && today > category.goal_target_date
+
+    category.goal_created_on.nil? || month >= category.goal_created_on.beginning_of_month
+  end
+
+  # #58 TARGET-DATED-01: in the next-month due-month preview the installment
+  # is the full amount left (there is only one month left). Do not use the
+  # live Auto-Assign result, which intentionally cannot project future months.
+  def self.repeating_dated_due_preview(category, month:, assigned:, carried:)
+    return unless repeating_dated?(category) && month == Date.current.beginning_of_month.next_month &&
+      month == category.goal_target_date.beginning_of_month
+
+    # Current-month activity is in Available, but is not itself funding.
+    dated_installment_shortfall(category.goal_target.to_i, 1, carried, assigned)
   end
 
   def self.auto_assignable?(category)
@@ -190,6 +226,7 @@ class MonthlyTarget
     # underfunded); a payment made from the category does not reduce it.
     # [reference, captured 2026-12-14] a Refill category's Underfunded is its
     # To Go: carried 100 => 100 underfunded; -300 assigned => 500 underfunded.
+    return 0 if repeating_dated?(category) && !repeating_dated_period?(category, month)
     return to_go(category, month) if refill?(category)
     return remaining(category, month) if monthly?(category) || debt?(category)
     if weekly?(category)
@@ -202,10 +239,15 @@ class MonthlyTarget
     months = (date.year * 12 + date.month) - (month.year * 12 + month.month) + 1
     return 0 if months < 1
 
-    short = [ category.goal_target.to_i - carried(category, month), 0 ].max
-    installment = ceil_to_cent((short + months - 1) / months)
-    ceil_to_cent([ installment - assigned(category, month), 0 ].max)
+    dated_installment_shortfall(category.goal_target.to_i, months, carried(category, month), assigned(category, month))
   end
+
+  def self.dated_installment_shortfall(goal, months, carried, assigned)
+    short = [ goal - carried, 0 ].max
+    installment = ceil_to_cent((short + months - 1) / months)
+    ceil_to_cent([ installment - assigned, 0 ].max)
+  end
+  private_class_method :dated_installment_shortfall
 
   # Available carried into the month: earlier months' budgeted plus activity,
   # with a negative month ending at 0 (the same carry the grid uses).
@@ -228,7 +270,7 @@ class MonthlyTarget
 
   # Targets the target page edits and lets the user switch between.
   def self.editable?(category)
-    monthly?(category) || weekly_on_day?(category)
+    monthly?(category) || weekly_on_day?(category) || repeating_dated?(category)
   end
 
   # Dates in the month that fall on the weekday. [reference] TARGET-03:
@@ -282,6 +324,22 @@ class MonthlyTarget
 
     save_target!(category, goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: amount,
       goal_target_date: nil, goal_day: weekday, goal_creation_month: category.goal_creation_month || month)
+  end
+
+  # #58 TARGET-DATED-01: match the capture's repeating monthly configuration.
+  # One-time Fill targets remain read-only under the existing rules.
+  def self.set_repeating_dated!(category, amount, date:, month:, repeat_interval:)
+    raise Refused, POSITIVE_AMOUNT_MESSAGE unless amount.to_i.positive?
+    raise Refused, "Choose a date." unless date.is_a?(Date)
+    raise Refused, "Choose today or a later date." if date < Date.current
+    unless repeat_interval.is_a?(Integer) && repeat_interval.between?(2, 99)
+      raise Refused, "Choose how many months between repeats (2 to 99)."
+    end
+    raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
+
+    save_target!(category, goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: repeat_interval,
+      goal_target: amount, goal_target_date: date, goal_day: nil, goal_needs_whole_amount: false,
+      goal_creation_month: category.goal_creation_month || month)
   end
 
   # Runs a target change and records one Undo step holding the category's
