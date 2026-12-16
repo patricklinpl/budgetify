@@ -253,7 +253,8 @@ class MonthlyTarget
   end
 
   def self.set!(category, amount, month:, refill: false)
-    raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
+    # [reference] YNAB fixtures targets/validation/{empty_amount,zero_amount}.json
+    raise Refused, "Targets require a positive amount." unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
     # goal_needs_whole_amount: false marks Refill. Only a deliberate mode
@@ -271,7 +272,8 @@ class MonthlyTarget
   end
 
   def self.set_weekly!(category, amount, weekday:, month:)
-    raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
+    # [reference] YNAB fixture targets/validation: targets require a positive amount.
+    raise Refused, "Targets require a positive amount." unless amount.to_i.positive?
     raise Refused, "Choose a day of the week." unless weekday.is_a?(Integer) && weekday.between?(0, 6)
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !editable?(category)
 
@@ -295,7 +297,8 @@ class MonthlyTarget
   end
 
   def self.set_debt!(category, amount, month:, payoff_month: nil, due_day: nil)
-    raise Refused, "Enter an amount above zero." unless amount.to_i.positive?
+    # [reference] YNAB fixtures targets/validation: targets require a positive amount.
+    raise Refused, "Targets require a positive amount." unless amount.to_i.positive?
     raise Refused, "This category has a different kind of target. Remove it first; replacing it is not built." if any?(category) && !debt?(category)
     raise Refused, "A debt payment target belongs on a category paired with an open loan account." unless category.loan_paired?
     unless due_day.nil? || (due_day.is_a?(Integer) && due_day.between?(1, 31))
