@@ -200,6 +200,23 @@ class Account < ApplicationRecord
   # "Entered automatically by YNAB", brand substituted].
   WIZARD_ADJUSTMENT_MEMO = "Entered automatically by Budgetify".freeze
 
+  # What a signed 64-bit amount column holds.
+  AMOUNT_RANGE = (-(2**63)..(2**63 - 1))
+
+  # Milliunits rounded to a whole cent, halves away from zero. The adjust
+  # form's prefilled amount and the server's "unchanged" check share it.
+  def self.whole_cents(milliunits)
+    cents = (milliunits.abs + 5) / 10 * 10
+    milliunits.negative? ? -cents : cents
+  end
+
+  # The same amount as plain input text, such as "-100.00".
+  def self.whole_cents_text(milliunits)
+    cents = whole_cents(milliunits)
+    units, fraction = cents.abs.divmod(1000)
+    format("%s%d.%02d", ("-" if cents.negative?), units, fraction / 10)
+  end
+
   # Records an auditable Manual Balance Adjustment, dated today, cleared and
   # approved, so the working balance equals target without rewriting history.
   #
@@ -223,6 +240,9 @@ class Account < ApplicationRecord
 
       delta = target - balance
       next nil if delta.zero?
+      unless AMOUNT_RANGE.cover?(delta)
+        raise Blocked, "The difference between the new balance and the current balance is too large to record."
+      end
 
       payee = budget.payees.not_deleted.where("LOWER(name) = ?", ADJUSTMENT_PAYEE_NAME.downcase).first ||
         budget.payees.create!(name: ADJUSTMENT_PAYEE_NAME)

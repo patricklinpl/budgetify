@@ -300,7 +300,112 @@ class AccountOnBudgetAdjustCloseTest < ActionDispatch::IntegrationTest
     assert_equal [ false, 250_000 ], [ @savings.reload.closed, @savings.balance ]
   end
 
+  UNROUNDED = { 250_005 => "250.01", 1_234_567 => "1234.57", -100_001 => "-100.00", 4 => "0.00" }.freeze
+
+  UNROUNDED.each do |milliunits, text|
+    { "savings" => "on-budget", "otherAsset" => "tracking", "autoLoan" => "loan" }.each do |type, kind|
+      test "an unchanged save of #{milliunits} milliunits on a #{kind} account writes nothing" do
+        account, balance = unrounded_account(type, milliunits)
+        get edit_path(account)
+        assert_select "form[action$='/adjust'] input[type=hidden][name=shown_balance][value=?]", balance.to_s
+        prefilled = css_select("input#adjustment_balance").first["value"]
+        assert_equal text, prefilled.delete("$,")
+        assert_no_difference -> { Transaction.count } do
+          adjust(account, prefilled, shown: balance)
+        end
+        assert_redirected_to "#{@base}?account=#{account.public_id}"
+        assert_equal "Balance unchanged.", flash[:notice]
+        assert_equal balance, account.reload.balance
+      end
+
+      test "a changed amount from #{milliunits} milliunits on a #{kind} account lands on the target" do
+        account, balance = unrounded_account(type, milliunits)
+        assert_difference -> { rows(account).count }, 1 do
+          adjust(account, "321.09", shown: balance)
+        end
+        assert_equal "Balance adjusted.", flash[:notice]
+        assert_equal(type == "autoLoan" ? -321_090 : 321_090, account.reload.balance)
+      end
+    end
+  end
+
+  test "a page left open while the balance moved writes nothing when saved unchanged" do
+    add_row(@savings, 50_000)
+    assert_no_difference -> { Transaction.count } do
+      adjust(@savings, "250.00", shown: 250_000)
+    end
+    assert_equal "Balance unchanged.", flash[:notice]
+    assert_equal 300_000, @savings.reload.balance
+  end
+
+  test "a page left open while the balance moved sets a newly typed amount" do
+    add_row(@savings, 50_000)
+    adjust(@savings, "260.00", shown: 250_000)
+    assert_equal 260_000, @savings.reload.balance
+  end
+
+  test "a missing or malformed shown balance means no unchanged check" do
+    [ nil, "", "abc", "250000.5" ].each do |shown|
+      add_row(@savings, 250_005 - @savings.reload.balance)
+      assert_difference -> { rows(@savings).count }, 1 do
+        adjust(@savings, "250.01", shown: shown)
+      end
+      assert_equal 250_010, @savings.reload.balance
+    end
+  end
+
+  test "a refused entry keeps the typed text and carries the current balance" do
+    add_row(@savings, 50_005)
+    adjust(@savings, "12.345", shown: 250_000)
+    assert_response :unprocessable_entity
+    assert_select "input#adjustment_balance[value='12.345']"
+    assert_select "form[action$='/adjust'] input[name=shown_balance][value='300005']"
+  end
+
+  test "v1 PATCH refuses a balance whose difference does not fit in 64 bits" do
+    add_row(@savings, -500_000)
+    assert_no_difference -> { Transaction.count } do
+      patch_api(@savings, balance: 2**63 - 1)
+    end
+    assert_response :unprocessable_entity
+    assert_equal "unprocessable_entity", response.parsed_body.dig("error", "name")
+    assert_match "too large to record", response.parsed_body.dig("error", "detail")
+    assert_equal(-250_000, @savings.reload.balance)
+  end
+
+  test "the form refuses a balance whose difference does not fit in 64 bits" do
+    @savings.update_column(:balance, -(2**63) + 1000)
+    assert_no_difference -> { Transaction.count } do
+      adjust(@savings, "100.00")
+    end
+    assert_response :unprocessable_entity
+    assert_select ".plan-settings__errors", /too large to record/
+    assert_equal(-(2**63) + 1000, @savings.reload.balance)
+  end
+
+  test "reopening at zero says so" do
+    close(@savings, shown: 250_000)
+    post "#{@base}/accounts/#{@savings.public_id}/reopen"
+    assert_equal "Account reopened at zero.", flash[:notice]
+  end
+
+  test "reopening with money in the account does not claim zero" do
+    adjust(@savings, "200.00")
+    close(@savings, shown: 200_000)
+    post users_budget_undo_path(@plan.public_id)
+    post "#{@base}/accounts/#{@savings.public_id}/reopen"
+    assert_equal 50_000, @savings.reload.balance
+    assert_equal "Account reopened.", flash[:notice]
+  end
+
   private
+    def unrounded_account(type, shown_milliunits)
+      balance = type == "autoLoan" ? -shown_milliunits : shown_milliunits
+      attributes = { "name" => "Odd", "type" => type, "balance" => balance }
+      attributes.merge!("interest_rate" => 5, "minimum_payment" => 100_000) if type == "autoLoan"
+      [ Account.open!(budget: @plan, attributes: attributes), balance ]
+    end
+
     def open_account(name, type, balance)
       Account.open!(budget: @plan, attributes: { "name" => name, "type" => type, "balance" => balance })
     end
@@ -313,8 +418,8 @@ class AccountOnBudgetAdjustCloseTest < ActionDispatch::IntegrationTest
 
     def edit_path(account) = "#{@base}/accounts/#{account.public_id}/edit"
 
-    def adjust(account, balance)
-      post "#{@base}/accounts/#{account.public_id}/adjust", params: { adjustment: { balance: balance } }
+    def adjust(account, balance, shown: nil)
+      post "#{@base}/accounts/#{account.public_id}/adjust", params: { adjustment: { balance: balance }, shown_balance: shown }.compact
     end
 
     def close(account, shown:)

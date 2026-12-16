@@ -166,9 +166,10 @@
       <% if @account.loan? %>
         <p>An adjustment transaction will be created automatically if you change this amount. It stays outside Ready to Assign and the paired category.</p>
         <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form", data: { controller: "form", action: "input->form#update change->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+          <%= hidden_field_tag :shown_balance, @account.balance, id: nil %>
           <div class="<%= account_field_class("adjustment_balance") %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
             <label class="field__label" for="adjustment_balance">Today's balance (the amount you owe)</label>
-            <input class="field__input field__input--money" id="adjustment_balance" name="adjustment[balance]" value="<%= @adjustment_text || shell_money(-@account.balance) %>" inputmode="decimal" required aria-describedby="adjustment_balance-err"<%= account_field_invalid("adjustment_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+            <input class="field__input field__input--money" id="adjustment_balance" name="adjustment[balance]" value="<%= @adjustment_text || number_to_currency(BigDecimal(Account.whole_cents(-@account.balance)) / 1000) %>" inputmode="decimal" required aria-describedby="adjustment_balance-err"<%= account_field_invalid("adjustment_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
             <%= account_field_error("adjustment_balance") %>
           </div>
           <button type="submit" class="btn btn--secondary" data-form-target="submit">Adjust balance</button>
@@ -181,9 +182,10 @@
             cent is refused in the browser and again by the server, with the
             typed text kept and the message beside the field. %>
         <%= form_with url: adjust_users_budget_account_path(@budget.public_id, @account.public_id), method: :post, scope: :adjustment, class: "plan-settings__form", data: { controller: "form", action: "input->form#update change->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+          <%= hidden_field_tag :shown_balance, @account.balance, id: nil %>
           <div class="<%= account_field_class("adjustment_balance") %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
             <label class="field__label" for="adjustment_balance"><%= @account.on_budget? ? "Working Balance" : "Today's Balance" %></label>
-            <input class="field__input field__input--money" id="adjustment_balance" name="adjustment[balance]" value="<%= @adjustment_text || format("%.2f", @account.balance / 1000.0) %>" inputmode="decimal" autocomplete="off" required aria-describedby="adjustment_balance-hint adjustment_balance-err"<%= account_field_invalid("adjustment_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+            <input class="field__input field__input--money" id="adjustment_balance" name="adjustment[balance]" value="<%= @adjustment_text || Account.whole_cents_text(@account.balance) %>" inputmode="decimal" autocomplete="off" required aria-describedby="adjustment_balance-hint adjustment_balance-err"<%= account_field_invalid("adjustment_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
             <%= account_field_error("adjustment_balance") %>
             <span class="field__hint" id="adjustment_balance-hint">An adjustment transaction will be created automatically if you change this amount.</span>
           </div>
