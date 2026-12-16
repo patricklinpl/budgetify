@@ -58,9 +58,11 @@ module Users
 
       # What the editor showed (#414): the row's total and category and its live
       # lines. A line's creation time is in it because a rebuilt line can get
-      # the id of the one it replaced. [engineering]
+      # the id of the one it replaced. Its Payee text is in it because a save
+      # reads that text: a renamed payee or account changes what it means. A
+      # category is sent by id, so its name is not. [engineering]
       def fingerprint(lines)
-        shown = lines.map { |line| [ line.id, line.created_at.utc.iso8601(6), line.amount, line.category_id, line.payee_id, line.transfer_account_id, line.memo.to_s ] }
+        shown = lines.map { |line| [ line.id, line.created_at.utc.iso8601(6), line.amount, line.category_id, line.payee_id, line.transfer_account_id, line_payee(line), line.memo.to_s ] }
         Digest::SHA256.hexdigest([ split_record.amount, split_record.category_id, shown ].to_json)
       end
 
@@ -92,6 +94,8 @@ module Users
         entry = { "amount" => row[:amount], "category_id" => row[:category_id].presence, "memo" => row[:memo] }
         if row[:transfer_account]
           entry.merge("transfer_account_id" => row[:transfer_account].public_id, "category_id" => nil)
+        elsif row[:kept_payee]
+          entry.merge("payee_id" => row[:kept_payee].public_id)
         elsif row[:payee].present?
           entry.merge("payee_name" => row[:payee])
         else
@@ -190,7 +194,12 @@ module Users
         if line
           # [engineering] Text the person did not change is never looked up
           # again, as in the register: the line stays ordinary or keeps its account.
-          return [] unless (target = line.transfer_account)
+          unless (target = line.transfer_account)
+            # By id: looking the name up again can find or create another payee.
+            payee = line.payee
+            row[:kept_payee] = payee if payee && !payee.deleted && !payee.transfer_payee?
+            return []
+          end
         else
           # "Payment:" text is an ordinary payee here: a line cannot pay a loan.
           return [] unless PayeeText.transfer?(row[:payee])

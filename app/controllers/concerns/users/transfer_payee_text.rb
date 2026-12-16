@@ -55,7 +55,10 @@ module Users
       # is that row's form only; a shared name stays out for every other row.
       def transfer_labels
         current = payee_record&.transfer_account
-        labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten
+        # Grouped by the whole label: "Payment:" names a loan only, so another
+        # account with the loan's name does not make it ambiguous.
+        labels = transfer_accounts.group_by { |account| [ payment_target?(account), account.name.downcase ] }.values.select(&:one?).flatten
+          .reject { |account| !payment_target?(account) && transfer_accounts.count { |other| other.name.downcase == account.name.downcase } > 1 }
           .to_h { |account| [ transfer_label(account), transfer_category_label(account) ] }
         return labels unless current
 

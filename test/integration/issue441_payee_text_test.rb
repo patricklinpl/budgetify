@@ -157,7 +157,8 @@ class Issue441PayeeTextTest < ActionDispatch::IntegrationTest
       saved = lines(kind).map(&:attributes)
       save_split kind, row(category: @category, memo: "second"), fingerprint: shown
       assert_response :unprocessable_entity
-      assert_includes response.body, "#{message} Reload it to see the current version."
+      assert_select ".plan-settings__errors p", text: "#{message} Open it again to see the current version."
+      assert_select ".plan-settings__errors a[href=?]", "#{split_url(kind)}/edit", text: "Open it again"
       assert_select "#split_rows_0_memo[value=second]"
       assert_select "input[name=fingerprint][value=?]", shown
       assert_equal saved, lines(kind).map(&:attributes)
@@ -200,11 +201,89 @@ class Issue441PayeeTextTest < ActionDispatch::IntegrationTest
       assert_select "input[name=fingerprint][value=?]", shown
     end
 
+    [ "Épicerie", "Shop " ].each do |name|
+      test "#{kind}: three saves with a changed memo keep the line's payee #{name.inspect}" do
+        payee = @plan.payees.create!(name: name)
+        store_line kind, payee
+        count = @plan.payees.count
+        %w[one two three].each do |memo|
+          save_split kind, row(payee: name, category: @category, memo: memo), fingerprint: shown_fingerprint(kind)
+          assert_response :redirect
+          assert_equal [ [ payee.id, memo ] ], lines(kind).map { |line| [ line.payee_id, line.memo ] }
+        end
+        assert_equal count, @plan.payees.count
+        assert_equal name, payee.reload.name
+      end
+    end
+
+    test "#{kind}: a save is refused after the line's payee was renamed in another tab" do
+      payee = @plan.payees.create!(name: "Cafe")
+      store_line kind, payee
+      shown = shown_fingerprint(kind)
+      payee.update!(name: "Bistro")
+      save_split kind, row(payee: "Cafe", category: @category), fingerprint: shown
+      assert_response :unprocessable_entity
+      assert_includes response.body, message
+      assert_equal [ payee.id ], lines(kind).map(&:payee_id)
+      assert_not @plan.payees.exists?(name: "Cafe")
+    end
+
+    test "#{kind}: a save is refused after the line's transfer account was renamed in another tab" do
+      other = open_account("Reserve", "savings", 0)
+      save_split kind, row(payee: "To/From Savings")
+      assert_response :redirect
+      shown = shown_fingerprint(kind)
+      @savings.update!(name: "Vault")
+      other.update!(name: "Savings")
+      save_split kind, row(payee: "To/From Savings", memo: "mine"), fingerprint: shown
+      assert_response :unprocessable_entity
+      assert_includes response.body, message
+      assert_equal [ [ @savings.id, "" ] ], lines(kind).map { |line| [ line.transfer_account_id, line.memo.to_s ] }
+    end
+
     test "#{kind}: a form without a fingerprint is accepted" do
       save_split kind, row(category: @category)
       assert_response :redirect
       assert_equal [ @category.id ], lines(kind).map(&:category_id)
     end
+  end
+
+  test "a payee whose stored name has the prefix can be saved without changing its name" do
+    payee = @plan.payees.create!(name: "To/Fromage")
+    patch users_budget_payee_path(@plan.public_id, payee.public_id), params: { payee: { name: "To/Fromage" } }
+    assert_response :redirect
+    assert_equal "To/Fromage", payee.reload.name
+  end
+
+  test "Payment: is offered for a loan that shares its name with another account" do
+    loan = open_account("Auto", "autoLoan", -5_000_000)
+    other = open_account("Car", "savings", 0)
+    loan.update_column(:name, "Car")
+    pages = {
+      new_users_budget_account_transaction_path(@plan.public_id, @checking.public_id) => "transaction",
+      new_users_budget_account_scheduled_transaction_path(@plan.public_id, @checking.public_id) => "scheduled_transaction"
+    }
+    pages.each_key do |path|
+      get path
+      assert_response :success
+      labels = JSON.parse(css_select("[data-transfer-payee-labels-value]").first["data-transfer-payee-labels-value"])
+      assert labels.key?("Payment: Car"), path
+      assert_not labels.key?("To/From Car"), path
+    end
+
+    # A refused save shows the form again, with Category off for that text.
+    post users_budget_account_transactions_path(@plan.public_id, @checking.public_id),
+      params: { transaction: { date: Date.current.iso8601, payee: "Payment: Car", category_id: "", memo: "", outflow: "5.00", inflow: "5.00" } }
+    assert_response :unprocessable_entity
+    assert_select "#transaction_category_id[disabled]"
+
+    loan.update_column(:name, "Twin")
+    second = open_account("Second", "autoLoan", -5_000_000)
+    second.update_column(:name, "Twin")
+    get pages.keys.first
+    labels = JSON.parse(css_select("[data-transfer-payee-labels-value]").first["data-transfer-payee-labels-value"])
+    assert_not labels.key?("Payment: Twin")
+    assert labels.key?("To/From #{other.name}")
   end
 
   def store_line(kind, payee)

@@ -63,7 +63,11 @@ module Users
 
       def split_record = @scheduled
 
-      def stale_message = "This scheduled transaction changed since the page was loaded. Reload it to see the current version."
+      def edit_path = edit_users_budget_account_scheduled_transaction_split_path(@budget.public_id, @account.public_id, @scheduled.public_id)
+
+      def stale_message
+        helpers.safe_join([ "This scheduled transaction changed since the page was loaded. ", helpers.link_to("Open it again", edit_path), " to see the current version." ])
+      end
 
       def stored_lines
         @stored_lines ||= @scheduled.lines.includes(:category, :payee, :transfer_account).to_a

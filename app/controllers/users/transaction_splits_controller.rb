@@ -37,7 +37,7 @@ module Users
         begin
           Transaction.transaction do
             @transaction.lock!
-            raise TransactionWriter::Invalid, stale_message if stale?(@transaction.sub_transactions.not_deleted.reorder(:id).to_a)
+            raise TransactionWriter::Invalid, stale_message if stale?(@transaction.sub_transactions.not_deleted.includes(:payee, :transfer_account).reorder(:id).to_a)
 
             writer.update!(@transaction, attributes_for(total, entries), rebuild_subs: true)
           end
@@ -59,12 +59,16 @@ module Users
       end
 
       def stored_lines
-        @stored_lines ||= @transaction.sub_transactions.not_deleted.includes(:category).order(:id).to_a
+        @stored_lines ||= @transaction.sub_transactions.not_deleted.includes(:category, :payee, :transfer_account).order(:id).to_a
       end
 
       def split_record = @transaction
 
-      def stale_message = "This transaction changed since the page was loaded. Reload it to see the current version."
+      def edit_path = edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
+
+      def stale_message
+        helpers.safe_join([ "This transaction changed since the page was loaded. ", helpers.link_to("Open it again", edit_path), " to see the current version." ])
+      end
 
       def stored_total = money_pair(@transaction.amount.to_i)
       helper_method :stored_total
