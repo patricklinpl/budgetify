@@ -18,7 +18,8 @@ class PlanMonthNotesSystemTest < ApplicationSystemTestCase
       assert_selector "h2", text: "November 2026 snapshot"
       assert_text "Only this month’s note can be edited."
       assert_no_selector "main form:not([data-month-note-form]), [data-controller~='undo-shortcuts']", visible: :all
-      before = [ MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count, plan.reload.knowledge ]
+      knowledge = plan.reload.server_knowledge
+      before = [ MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count ]
       click_button "Add month note"
       fill_in "Note", with: "November first line\nNovember second line"
       click_button "Save note"
@@ -40,7 +41,9 @@ class PlanMonthNotesSystemTest < ApplicationSystemTestCase
       click_button "Edit month note"
       assert_field "Note", with: "November first line\nNovember second line"
       click_button "Cancel"
-      assert_equal before, [ MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count, plan.reload.knowledge ]
+      assert_equal before, [ MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count ]
+      # One saved note moves the plan's knowledge once, for the months delta (#426); Escape and Cancel do not.
+      assert_equal knowledge + 1, plan.reload.server_knowledge
     end
   end
 end

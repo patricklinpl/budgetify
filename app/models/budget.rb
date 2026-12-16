@@ -55,6 +55,8 @@ class Budget < ApplicationRecord
   before_validation :assign_public_id, on: :create
   before_save :assign_knowledge
   after_create :create_internal_category_group
+  # Month summaries carry amounts formatted in the plan's currency (#426).
+  after_update :stamp_month_summaries!, if: :saved_change_to_currency_format?
   validates :name, presence: true
 
   # The next knowledge value for this plan's resources. YNAB delta requests
@@ -68,6 +70,13 @@ class Budget < ApplicationRecord
     transaction do
       increment_server_knowledge!(updated_at: Time.current, knowledge: user.next_server_knowledge!)
     end
+  end
+
+  # For writes that belong to the month summaries but touch no row with a
+  # knowledge value of its own: the months delta sees them through the
+  # internal category [engineering] (#426).
+  def stamp_month_summaries!
+    categories.find_by(internal: true, name: INFLOW_CATEGORY_NAME)&.update_column(:knowledge, next_knowledge!)
   end
 
   # The plan's persisted currency format (spec: CurrencyFormat schema).

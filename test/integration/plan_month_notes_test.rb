@@ -14,12 +14,15 @@ class PlanMonthNotesTest < ActionDispatch::IntegrationTest
   end
 
   test "a two-line note only changes the chosen plan month and survives reopening" do
-    before = [ @budget.reload.knowledge, MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count ]
+    knowledge = @budget.reload.server_knowledge
+    before = [ MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count ]
     patch "/users/budgets/#{@budget.public_id}/month-note/2026-11", params: { note: { body: "November line one\nNovember line two" } }, headers: TURBO
     assert_redirected_to users_budget_path(@budget.public_id, month: "2026-11")
     follow_redirect! headers: TURBO.dup
     assert_equal "November line one\nNovember line two", css_select("[data-month-note-text]").first.text
-    assert_equal before, [ @budget.reload.knowledge, MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count ]
+    # A note write moves the plan's knowledge for the months delta (#426) and nothing else here.
+    assert_operator @budget.reload.server_knowledge, :>, knowledge
+    assert_equal before, [ MonthCategory.order(:id).pluck(:id, :budgeted, :activity), UndoStep.count ]
 
     get users_budget_path(@budget.public_id), headers: TURBO
     assert_select "[data-month-note-text]", count: 0
