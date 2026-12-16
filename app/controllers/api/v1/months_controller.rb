@@ -11,12 +11,11 @@ module Api
       # GET /v1/plans/:plan_id/months - { data: { months: [MonthSummary], server_knowledge } }.
       # Months run from the plan's first month through the current month,
       # plus any earlier month with explicit amounts. Supports
-      # last_knowledge_of_server delta requests, returning only months
-      # whose categories changed after that knowledge (spec:
-      # MonthSummariesResponse).
+      # last_knowledge_of_server delta requests (spec:
+      # MonthSummariesResponse; see #delta_months).
       def index
         render_data({
-          months: delta_months(plan_months).map { |month| MonthSerializer.summary_as_json(plan, month) },
+          months: delta_months.map { |month| MonthSerializer.summary_as_json(plan, month) },
           server_knowledge: plan.server_knowledge
         })
       end
@@ -67,17 +66,36 @@ module Api
           months
         end
 
-        def delta_months(months)
+        # When anything a month summary can depend on changed after
+        # last_knowledge_of_server, the delta is the whole list; otherwise it
+        # is empty [engineering]. Ready to Assign carries forward, so later
+        # months change with an earlier one, and a row moved to another date
+        # leaves no trace of its old month, so the earliest changed month
+        # cannot be found from the rows (#426). What YNAB returns here is
+        # [unverified]; its spec only says changed entities are included.
+        #
+        # Known limit: when a new calendar month starts and nothing was
+        # written, the delta is empty although the full list has one more
+        # month.
+        def delta_months
           knowledge = params[:last_knowledge_of_server]
-          return months if knowledge.blank?
+          return plan_months if knowledge.blank? || months_changed_since?(knowledge.to_i)
 
-          changed_category_ids = plan.categories.where(knowledge: (knowledge.to_i + 1)..).select(:id)
-          changed_months = MonthCategory.where(category_id: changed_category_ids).distinct.pluck(:month)
-          # Debt inflows and payments can change month rollups even when
-          # the transfer has no explicit spending category.
-          transaction_months = plan.transactions.where(knowledge: (knowledge.to_i + 1)..).pluck(:date).map(&:beginning_of_month)
-          changed_months |= transaction_months
-          months & changed_months
+          []
+        end
+
+        # Month summaries are computed from transactions, split lines,
+        # categories (an assigned amount stamps its category) and accounts,
+        # soft-deleted rows included. Month notes and the currency format
+        # have no knowledge of their own and stamp the plan's internal
+        # category (Budget#stamp_month_summaries!). Payees, payee locations
+        # and scheduled transactions do not affect a summary.
+        def months_changed_since?(knowledge)
+          changed = ((knowledge + 1)..)
+          plan.transactions.where(knowledge: changed).exists? ||
+            plan.categories.where(knowledge: changed).exists? ||
+            plan.accounts.where(knowledge: changed).exists? ||
+            SubTransaction.where(knowledge: changed, transaction_id: plan.transactions.select(:id)).exists?
         end
     end
   end
