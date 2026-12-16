@@ -344,6 +344,22 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     assert_equal 0, @sched.reload.amount
   end
 
+  { "without shown_split" => nil, "with a forged shown_split" => "true" }.each do |name, shown|
+    %i[outflow inflow category_id].each do |key|
+      test "an ordinary form #{name} and a blank #{key} is refused on a split schedule" do
+        split!
+        assert_stale_form { submit_form!(shown, { key => "" }) }
+      end
+    end
+
+    test "a split's own form #{name} and no amount or category keys is saved" do
+      split!
+      submit_form!(shown, {})
+      assert_equal "Scheduled transaction saved.", flash[:notice]
+      assert_equal "from the form", @sched.reload.memo
+    end
+  end
+
   test "a crafted split row that is not a hash is read as an empty row" do
     patch split_path, params: { split_action: "save", split: { outflow: "30.00", rows: { "0" => "x", "1" => row(-20_000, category: @groceries), "2" => row(-10_000, category: @vacation) } } }, headers: TURBO
     assert_redirected_to register_path
@@ -456,6 +472,46 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     @sched.scheduled_sub_transactions.create!(amount: -30_000, category: @vacation)
     assert_raises(UndoHistory::Refused) { history.undo! }
     assert_equal(-30_000, @sched.reload.amount)
+  end
+
+  # A step recorded before lines were snapshotted: no `schedlines` key.
+  def old_step!(kind)
+    split!(row(-10_000, category: @groceries), row(-10_000, category: @vacation, payee: "Airline"), row(-10_000, payee: "To/From Savings"))
+    assert_equal 3, @sched.reload.lines.size
+    UndoStep.delete_all
+    live = @sched.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json
+    gone = live.merge("deleted" => true)
+    before, after = kind == :create_scheduled ? [ gone, live ] : [ live, gone ]
+    image = ->(attrs) { { "tx" => {}, "sub" => {}, "sched" => { @sched.id.to_s => attrs } } }
+    UndoHistory.new(user: @user, budget: @budget, session_key: "old", token: "old").record!(kind: kind, before: image.(before), after: image.(after))
+    if kind == :create_scheduled
+      history_step(:undo)
+    else
+      @sched.update!(deleted: true)
+    end
+    assert @sched.reload.deleted
+  end
+
+  { create_scheduled: [ "Redo of an old create", :redo ], delete_scheduled: [ "Undo of an old delete", :undo ] }.each do |kind, (name, direction)|
+    {
+      "transfer account" => -> { @savings.update!(deleted: true) },
+      "category" => -> { @vacation.update!(deleted: true) },
+      "payee" => -> { @budget.payees.find_by!(name: "Airline").update!(deleted: true) }
+    }.each do |reference, remove|
+      test "#{name} is refused after a line's #{reference} was deleted" do
+        old_step!(kind)
+        instance_exec(&remove)
+        assert_refused(direction)
+        assert @sched.reload.deleted
+      end
+    end
+
+    test "#{name} of a split schedule with intact lines still works" do
+      old_step!(kind)
+      history_step(direction)
+      assert_not @sched.reload.deleted
+      assert_equal 3, @sched.lines.size
+    end
   end
 
   def assert_refused(direction = :undo)

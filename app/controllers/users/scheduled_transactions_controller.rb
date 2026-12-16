@@ -198,14 +198,13 @@ module Users
 
       # The form says whether it showed a split (#407), so one loaded before
       # another tab split or unsplit the schedule saves nothing. Without that
-      # field: a split takes no amount or category, and an ordinary schedule
+      # field: a split takes no amount or category key, even a blank one, and an ordinary schedule
       # needs an amount key, or it would be saved as 0.00.
       def stale_form?
         return true if params.key?(:shown_split) && params[:shown_split].to_s != split?.to_s
-        return @form.values_at(:outflow, :inflow, :category_id).any?(&:present?) if split?
-
         raw = params[:scheduled_transaction]
-        !(raw.is_a?(ActionController::Parameters) && (raw.key?(:outflow) || raw.key?(:inflow)))
+        sent = ->(*keys) { raw.is_a?(ActionController::Parameters) && keys.any? { |key| raw.key?(key) } }
+        split? ? sent.(:outflow, :inflow, :category_id) : !sent.(:outflow, :inflow)
       end
 
       def untouched_dates?

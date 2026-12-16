@@ -164,12 +164,13 @@ class UndoHistory
 
     # A schedule that is written back live, and its lines, must not point at a
     # category, payee or account deleted (or combined away) since the step: it
-    # could not be entered. Checked before anything is written.
+    # could not be entered. A step without lines brings back the lines the
+    # schedule has now. Checked before anything is written.
     def check_references!(to)
       (to["sched"] || {}).each do |id, attrs|
         next if attrs["deleted"]
 
-        lines = to.dig(UndoSnapshot::LINES_KEY, id)&.values || []
+        lines = (to[UndoSnapshot::LINES_KEY] || UndoSnapshot.lines_image([ id.to_i ])).fetch(id, {}).values
         raise Refused, STALE unless [ attrs, *lines ].all? { |image| references_live?(image) }
       end
     end
