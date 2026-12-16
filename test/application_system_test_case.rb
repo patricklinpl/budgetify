@@ -53,6 +53,14 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
   end
 
+  # Named proof captures belong in ignored storage, not the checkout root.
+  # Rails' automatic failure captures use page.save_screenshot with their own
+  # absolute paths, so CI keeps collecting them from tmp/screenshots.
+  def save_screenshot(path = nil, **options)
+    path = Rails.root.join("tmp/proof_screenshots", path).to_s if path && Pathname.new(path).relative?
+    super(path, **options)
+  end
+
   def before_setup
     @driver_log_mark = ChromedriverTimeline.enabled? ? ChromedriverTimeline.mark : nil
     # Plain counter for the failure report (position of this test in the process).
