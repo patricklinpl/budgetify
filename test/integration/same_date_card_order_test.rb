@@ -2,7 +2,9 @@ require "test_helper"
 
 # Which card a category funds first when it has purchases on two cards on the
 # same date and not enough money for both (#404). Amounts are read from the
-# recordings under fixtures/undocumented/month_rollover/preview/.
+# recordings under fixtures/undocumented/month_rollover/preview/. And the order
+# of one card's inflows and outflows on one date, which decides how each row
+# is divided into debt and cash (#440).
 class SameDateCardOrderTest < ActiveSupport::TestCase
   DEC = Date.new(2026, 12, 1)
   PURCHASE_DATE = Date.new(2026, 12, 11)
@@ -100,7 +102,109 @@ class SameDateCardOrderTest < ActiveSupport::TestCase
     assert_money_kept
   end
 
+  # #440: the issue's example. [engineering] outflows are walked before
+  # inflows, so the payment pays off the Visa purchase however it was entered.
+  [ %i[payment purchase], %i[purchase payment] ].each do |entry_order|
+    test "a payment and a purchase on one card and date give one plan, #{entry_order.first} entered first" do
+      buy @mastercard, LOW
+      entry_order.each { |kind| kind == :payment ? pay(@visa, 20_000) : buy(@visa, HIGH) }
+      assert_equal({ visa: -10_000, mastercard: 20_000 }, funded)
+      assert_equal 970_000, ready
+      assert_money_kept
+    end
+  end
+
+  # [reference] Both rows have cash_amount 0, and the refund's id is the lower
+  # one. That outflows are walked first, rather than entry order, is
+  # [engineering].
+  [ %i[purchase refund], %i[refund purchase] ].each do |entry_order|
+    test "december.json: a purchase and an equal refund on a card at 0 are both debt, #{entry_order.first} entered first" do
+      recorded_rows = recorded_pair
+      rows = entry_order.to_h do |kind|
+        record = recorded_rows.fetch(kind)
+        [ kind, write(@visa, record["amount"], "category_id" => @phone.public_id) ]
+      end
+      rows[:refund].update_columns(public_id: LOW)
+      rows[:purchase].update_columns(public_id: HIGH)
+      ledger = CreditCardLedger.new(@plan)
+      rows.each do |kind, row|
+        record = recorded_rows.fetch(kind)
+        assert_equal 0, record["cash_amount"]
+        assert_equal record["credit_amount"], ledger.credit_amount(row), kind
+      end
+      assert_money_kept
+    end
+  end
+
+  test "same-date outflows on one card are walked in order of public id" do
+    card = open_account "Prepaid", "creditCard", 20_000
+    card.transactions.update_all(date: PURCHASE_DATE - 1)
+    later = buy(card, HIGH, created_at: 2.hours.ago)
+    first = buy(card, LOW, created_at: 1.hour.ago)
+    ledger = CreditCardLedger.new(@plan)
+    assert_equal [ 0, -20_000 ], [ first, later ].map { |row| ledger.credit_amount(row) }
+  end
+
+  test "a starting balance leads the other rows of its date" do
+    card = open_account "Prepaid", "creditCard", 20_000
+    opening = card.transactions.sole
+    opening.update_columns(date: PURCHASE_DATE, public_id: HIGH)
+    purchase = buy(card, LOW)
+    assert_equal 0, CreditCardLedger.new(@plan).credit_amount(purchase)
+  end
+
+  test "an edit, a delete, Undo and Redo keep the order" do
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "s1", token: "tok")
+    writer = TransactionWriter.new(@plan, history: history)
+    buy @mastercard, LOW
+    payment_row = pay(@visa, 20_000)
+    purchase = buy(@visa, HIGH)
+    expected = { visa: -10_000, mastercard: 20_000 }
+    assert_equal expected, funded
+
+    Transaction.transaction { writer.update!(purchase.reload, { "memo" => "edited", "category_id" => @phone.public_id }, rebuild_subs: false) }
+    assert_equal expected, funded
+    history.undo!
+    assert_equal expected, funded
+    history.redo!
+    assert_equal expected, funded
+
+    Transaction.transaction { writer.destroy!(payment_row.reload) }
+    assert_not_equal expected, funded
+    assert_money_kept
+    history.undo!
+    assert_equal expected, funded
+    assert_equal 970_000, ready
+    assert_money_kept
+    history.redo!
+    assert_not_equal expected, funded
+    assert_money_kept
+  end
+
   private
+    def pay(card, amount)
+      write card, amount, "payee_name" => nil, "payee_id" => @checking.reload.transfer_payee.public_id
+    end
+
+    def ready
+      MonthSerializer.summary_as_json(@plan.reload, DEC).fetch(:to_be_budgeted)
+    end
+
+    # The 100.00 purchase and the 100.00 refund of one card on December 14.
+    def recorded_pair
+      found = {}
+      collect = lambda do |node|
+        case node
+        when Hash
+          found[node["id"]] = node if node.key?("cash_amount") && node["id"]
+          node.each_value(&collect)
+        when Array then node.each(&collect)
+        end
+      end
+      collect.call(JSON.parse(Rails.root.join("fixtures/undocumented/month_rollover/before_boundary/december.json").read))
+      { purchase: found.fetch("transaction_13"), refund: found.fetch("transaction_group_18") }
+    end
+
     def open_account(name, type, balance)
       Account.open!(budget: @plan, attributes: { "name" => name, "type" => type, "balance" => balance })
     end

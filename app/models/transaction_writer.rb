@@ -118,6 +118,7 @@ class TransactionWriter
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
 
       rebuild_sub_transactions(transaction, attributes["subtransactions"]) if rebuild_subs
+      clear_line_categories!(transaction) if categoryless_transfer?(transaction)
       sync_transfer!(transaction)
       sync_sub_transfers!(transaction)
       apply_all_amounts!(transaction, +1)
@@ -218,6 +219,9 @@ class TransactionWriter
     elsif attributes.key?("category_id")
       transaction.category = nil
     end
+    # A supplied category is ignored, and one stored before #437 is cleared
+    # by the next save.
+    transaction.category = nil if categoryless_transfer?(transaction)
     transaction
   end
 
@@ -247,6 +251,8 @@ class TransactionWriter
         # [reference: "Category not needed" on a cash-to-cash transfer].
         next
       end
+      next if categoryless_transfer?(transaction)
+
       if entry["category_id"].present?
         # Credit Card Payment categories are ignored if supplied (spec:
         # SaveSubTransaction.category_id).
@@ -290,6 +296,14 @@ class TransactionWriter
     end
 
     pair ||= @plan.transactions.new(account: transfer_account)
+    if categoryless_transfer?(transaction)
+      # Before the pair's date changes: its lines' activity is in its old month.
+      pair.sub_transactions.not_deleted.where.not(category_id: nil).each do |sub|
+        apply_sub_amounts(sub, -1)
+        sub.update!(category: nil)
+      end
+      pair.category = nil
+    end
     pair.assign_attributes(
       account: transfer_account,
       date: transaction.date,
@@ -365,6 +379,21 @@ class TransactionWriter
   end
 
   private
+    # A transfer between two on-budget accounts has no category, on either
+    # side, however the row is saved (#437) [reference: "Category not needed",
+    # fixtures/undocumented/transfers/add/checking_to_budget_account.json; that
+    # the same holds for a card on either side is inferred]. A category there
+    # would count the money twice: in the category, and again in the transfer
+    # itself. Transfers to tracking accounts and loans keep their category.
+    def categoryless_transfer?(transaction)
+      accounts = [ transaction.account, transaction.transfer_account ]
+      accounts.all? { |account| account&.on_budget? && !account.loan? }
+    end
+
+    def clear_line_categories!(transaction)
+      transaction.sub_transactions.reload.not_deleted.where.not(category_id: nil).each { |sub| sub.update!(category: nil) }
+    end
+
     # The loan payment this row is either side of, or nil.
     def loan_payment_of(transaction)
       pair = transaction.transfer_transaction
@@ -500,7 +529,7 @@ class TransactionWriter
         (attributes["payee_id"].present? && attributes["payee_id"] != transaction.payee&.public_id) ||
         (attributes.key?("payee_id") && attributes["payee_id"].nil? && attributes["payee_name"].blank? && attributes["transfer_account_id"].blank?) ||
         (attributes["payee_name"].present? && attributes["transfer_account_id"].blank? && !attributes["payee_name"].casecmp?(transaction.payee&.name.to_s)) ||
-        attributes["category_id"].present?
+        (attributes["category_id"].present? && !categoryless_transfer?(transaction))
       refuse_counterpart!(transaction) if changed
     end
 

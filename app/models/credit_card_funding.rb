@@ -12,8 +12,9 @@
 #   shortfall is credit overspending up to the month's net card spending.
 # - Overspent credit spending does NOT move: it becomes card
 #   underfunding (the payment category simply does not receive it).
-# - Payments (transfers into the credit account) spend the payment
-#   category's Available; paying more than Available makes the category
+# - Payments (transfers into the credit account from a cash account, and the
+#   cash part of a payment from another card that is above zero, #435) spend
+#   the payment category's Available; paying more than Available makes the category
 #   red, which is cash overspending handled by the generic month rules.
 # - Users may also assign directly to the payment category; those stored
 #   budgeted amounts are handled by the generic month-category flow.
@@ -24,15 +25,13 @@
 # A category's money covers its card purchases earliest date first. Purchases
 # on the same date go in order of the transaction's public id, and the lines
 # of one split in their own order (created_at, id), so neither the order of
-# entry nor an edit decides which card is funded, unless an inflow on that
-# date takes a card past zero (see CreditCardLedger). Entry order is ruled out
+# entry nor an edit decides which card is funded. Entry order is ruled out
 # [reference: month_rollover/preview/same_date_multi_card.json and
 # same_date_multi_card_reverse_entry.json]; lowest id first fits the recorded
 # pairs but is not proven by them [inferred] (#404).
 #
-# Only funding uses this order. CreditCardLedger walks an account by date,
-# created_at, id: a running balance per account is a different question, and
-# nothing was recorded about it [engineering].
+# CreditCardLedger walks an account's running balance in its own order: date,
+# outflows before inflows, then public id (#440).
 class CreditCardFunding
   def initialize(budget)
     @budget = budget
@@ -67,6 +66,7 @@ class CreditCardFunding
         .where(transfer_account_id: cash_account_ids)
         .where("amount > 0")
         .group(:account_id).sum(:amount)
+        .merge(ledger.card_transfer_payments(month)) { |_account_id, cash, cards| cash + cards }
     end
 
     def compute_funded(month)

@@ -177,7 +177,8 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
         if shape == :split
           split card, resolved
         else
-          resolved.each { |amount, category| write card, amount, category }
+          # On successive dates: same-date rows are walked outflows first (#440).
+          resolved.each_with_index { |(amount, category), index| write card, amount, category, date: Date.new(2026, 12, 10 + index) }
         end
         assert_money card, expected
       end
@@ -235,36 +236,31 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     assert_equal ids.index_with { |id| ledger.category_credit_activity(id, DEC) }, bulk
   end
 
-  test "a card payment from checking that carries the internal category counts once" do
+  # Since #437 such a row is saved without its category. Rows saved before
+  # keep it until they are saved again, and are read by the rule of #430: the
+  # transfer counts its own cash part, so the category moves the full amount
+  # to or from the payment category [inferred].
+  test "an older card payment with the internal category counts once" do
     row = write @card, 150_000, nil, payee: @checking.transfer_payee
     assert_equal @checking.id, row.transfer_account_id
     assert_rta 1_050_000
-    put "/v1/plans/#{@plan.public_id}/transactions/#{row.public_id}", headers: api_headers, as: :json,
-      params: { transaction: { category_id: @inflow.public_id } }
-    assert_response :success
-    assert_equal @inflow.id, row.reload.category_id
+    categorize_as_before row, @inflow
     assert_rta 1_050_000
   end
 
-  # [inferred] The transfer counts the 50 past zero itself, so the category
-  # moves all 150 out of the payment category.
-  test "a card payment from checking that carries an ordinary category creates no money" do
+  test "an older card payment with an ordinary category creates no money" do
     funded_card(-100_000)
-    post "/v1/plans/#{@plan.public_id}/transactions", headers: api_headers, as: :json,
-      params: { transaction: { account_id: @card.public_id, date: "2026-12-15", amount: 150_000,
-        payee_id: @checking.transfer_payee.public_id, category_id: @groceries.public_id } }
-    assert_response :created
+    row = write @card, 150_000, nil, payee: @checking.transfer_payee
+    categorize_as_before row, @groceries
     assert_equal [ 850_000, 50_000 ], [ @checking.reload.balance, @card.reload.balance ]
     assert_money @card, [ 950_000, 250_000, -300_000 ]
     assert_equal 900_000, money(@card).sum
   end
 
-  # [inferred] The mirror: the transfer counts the 30 of new debt itself, so
-  # the category moves all 80 into the payment category.
-  test "a cash advance to checking that carries an ordinary category loses no money" do
+  test "an older cash advance with an ordinary category loses no money" do
     card = funded_card(50_000)
-    row = write card, -80_000, @groceries, payee: @checking.transfer_payee
-    assert_equal [ @groceries.id, @checking.id ], [ row.category_id, row.transfer_account_id ]
+    row = write card, -80_000, nil, payee: @checking.transfer_payee
+    categorize_as_before row, @groceries
     assert_equal [ 1_080_000, -30_000 ], [ @checking.reload.balance, card.reload.balance ]
     assert_money card, [ 980_000, 20_000, 80_000 ]
   end
@@ -283,6 +279,13 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
   end
 
   private
+    # A category as a row saved before #437 has it, with its month activity.
+    def categorize_as_before(row, category)
+      TransactionWriter.new(@plan).effects!(row, -1)
+      row.update_columns(category_id: category.id)
+      TransactionWriter.new(@plan).effects!(Transaction.find(row.id), +1)
+    end
+
     def account(name, type, balance)
       Account.open!(budget: @plan, attributes: { "name" => name, "type" => type, "balance" => balance })
     end
@@ -298,7 +301,7 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     end
 
     def funded_card(opening)
-      card = opening == -100_000 ? @card : account("Split card", "creditCard", opening)
+      card = opening == -100_000 ? @card : travel_to(Time.zone.local(2026, 11, 30, 12)) { account("Split card", "creditCard", opening) }
       @groceries.month_categories.find_or_initialize_by(month: DEC).update!(budgeted: 100_000)
       card
     end
