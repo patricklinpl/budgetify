@@ -63,6 +63,7 @@ module DataTableHelper
     # #58 TARGET-02 [reference]: a snoozed category is treated as if it had no
     # target, so the row shows no pill for that month.
     return if MonthlyTarget.snoozed?(category, month)
+    return if MonthlyTarget.repeating_dated?(category) && !MonthlyTarget.repeating_dated_period?(category, month)
     return weekly_or_dated_need(category, assigned, format, month) if MonthlyTarget.weekly?(category) || MonthlyTarget.dated?(category)
 
     target = category.goal_target.to_i
@@ -82,6 +83,14 @@ module DataTableHelper
     { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining,
       more: (safe_join([ grid_money(format, remaining), " more needed this month" ]) if remaining.positive?),
       text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " monthly target" ]) }
+  end
+
+  def repeating_dated_unavailable_text(category)
+    if Date.current > category.goal_target_date
+      "This target's saved due date has passed. The next repeat isn't calculated here."
+    else
+      "Target funding isn't available for this month."
+    end
   end
 
   # #401: a weekly or dated target's row states the same need as Underfunded
