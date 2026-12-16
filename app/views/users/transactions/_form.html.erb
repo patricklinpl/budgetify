@@ -11,9 +11,11 @@
 <% end %>
 <%= form_with url: url, method: (transaction ? :patch : :post), scope: :transaction, class: "plan-settings__form",
       data: { controller: (reconciled_edit ? "form submit dialog reconcile-guard" : "form submit"), "reconcile-guard-initial-value": (reconciled_edit ? stored_form.slice(:date, :payee, :category_id, :outflow, :inflow).transform_keys { |k| "transaction[#{k}]" } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update turbo:submit-end->submit#end" } do %>
+  <% unless transaction %><%= hidden_field_tag :submission_id, params[:submission_id].presence || SecureRandom.uuid, id: nil %><% end %>
   <div class="field">
     <label class="field__label" for="transaction_date">Date</label>
-    <input class="field__input" type="date" id="transaction_date" name="transaction[date]" value="<%= @form[:date] %>" required>
+    <input class="field__input" type="date" id="transaction_date" name="transaction[date]" value="<%= @form[:date] %>" required<%= raw(' aria-describedby="transaction_date_hint"') unless transaction %>>
+    <% unless transaction %><span class="field__hint" id="transaction_date_hint">A future date is saved under Scheduled Transactions until that day.</span><% end %>
   </div>
   <% transfer_labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten.to_h { |account| [ "#{Users::TransactionsController::TRANSFER_PREFIX}#{account.name}", transfer_category_label(account) ] } %>
   <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>

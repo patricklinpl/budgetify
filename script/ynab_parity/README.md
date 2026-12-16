@@ -20,8 +20,8 @@ history is rolled back, in a temporary copy of the test database.
 | `replay.rb` | Loads each history into Budgetify and compares the results |
 | `test/parity/ynab_parity_model_test.rb` | Checks the model against committed YNAB fixtures; runs in CI |
 
-The replay is not part of CI, because it is slow and Budgetify does not pass it yet.
-At `ee8f9cd`, 1,517 histories differ. #395, #396 and #399 together bring that to 0.
+The replay is not part of CI, because it is slow. At `ee8f9cd`, 1,517 histories
+differed; #395, #396 and #399 together bring that to 0.
 
 ## Limits
 
@@ -31,5 +31,7 @@ At `ee8f9cd`, 1,517 histories differ. #395, #396 and #399 together bring that to
   events share a date (#404).
 - In the model, uncategorized card spending and a card inflow that takes the balance past
   zero are [inferred], because the recording has little or no evidence of them.
+- In the model, a month whose uncategorized cash rows net to an inflow adds nothing to
+  the next month's Ready to Assign [engineering, unverified].
 - `Ready to Assign` is compared before money assigned in later months is subtracted. If
   #409 changes what `MonthSerializer` returns, change the comparison with it.

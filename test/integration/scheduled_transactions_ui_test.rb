@@ -384,14 +384,15 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal 0, @account.reload.balance
   end
 
-  test "a past or today date is refused and nothing is saved" do
+  # #406: these dates used to be refused. They now post that occurrence; see
+  # scheduled_dates_test.rb for the dates it leaves behind, Undo and Redo.
+  test "a past or today date saves the schedule and posts that occurrence" do
     [ Date.current, Date.current - 1 ].each do |date|
-      assert_no_difference -> { ScheduledTransaction.count } do
+      assert_difference [ -> { ScheduledTransaction.count }, -> { Transaction.count } ], 1 do
         post collection_path, params: valid_params(date: date.iso8601), headers: TURBO
       end
-      assert_response :unprocessable_entity
-      assert_select "[role=alert]", text: /must be in the future/
-      assert_select "[role=alert]", text: /Nothing was changed/
+      assert_redirected_to register_path
+      assert_equal date, @budget.transactions.order(:id).last.date
     end
   end
 
@@ -532,11 +533,15 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal @date, scheduled.reload.date_next
   end
 
-  test "SCHED-04 creating a schedule with a past date is refused and posts nothing" do
-    assert_no_difference [ -> { ScheduledTransaction.count }, -> { Transaction.count } ] do
-      post collection_path, params: valid_params(date: (Date.current - 5).iso8601, frequency: "monthly"), headers: TURBO
+  # [reference: scheduled/validation/past_date_no_amount.json], #406.
+  test "SCHED-04 creating a schedule with a past date posts one unapproved row" do
+    past = Date.current - 5
+    assert_difference [ -> { ScheduledTransaction.count }, -> { Transaction.count } ], 1 do
+      post collection_path, params: valid_params(date: past.iso8601, frequency: "monthly"), headers: TURBO
     end
-    assert_response :unprocessable_entity
+    assert_redirected_to register_path
+    row = @account.transactions.sole
+    assert_equal [ past, false ], [ row.date, row.approved ]
   end
 
   test "SCHED-04 redo re-applies the past-date entry after an undo" do
@@ -551,16 +556,25 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
     assert_equal 1, @account.transactions.where(date: past).count
   end
 
-  test "SCHED-04 a past date is still refused where the observed shape does not hold" do
-    @budget.accounts.create!(name: "Savings", type: "savings")
-    scheduled = create_schedule!(frequency: "monthly")
-    [ [ "never", Date.current - 5 ], [ "daily", Date.current - 5 ], [ "monthly", Date.current ], [ "monthly", Date.current - 5, "To/From Savings" ] ].each do |frequency, date, payee|
-      assert_no_difference -> { Transaction.count } do
-        patch sched_path(scheduled), params: valid_params(date: date.iso8601, frequency: frequency, payee: payee || "Landlord").merge(expected_date: @date.iso8601), headers: TURBO
+  # #406: the shapes the first slice refused (never, several missed dates,
+  # today, a transfer) now follow the posting job's rule: one row dated the
+  # chosen day, then the first occurrence after today [engineering].
+  [ [ "never", 5 ], [ "daily", 5 ], [ "monthly", 0 ], [ "monthly", 5, "To/From Savings" ] ].each do |frequency, days, payee|
+    test "SCHED-04 editing to #{frequency}, #{days} days back#{", as a transfer" if payee}, posts one occurrence" do
+      @budget.accounts.create!(name: "Savings", type: "savings")
+      scheduled = create_schedule!(frequency: "monthly")
+      date = Date.current - days
+      assert_difference -> { @account.transactions.count }, 1 do
+        patch sched_path(scheduled), params: valid_params(date: date.iso8601, frequency: frequency, payee: payee || "Landlord", category_id: payee ? "" : @groceries.public_id).merge(expected_date: @date.iso8601), headers: TURBO
       end
-      assert_response :unprocessable_entity
-      assert_equal @date, scheduled.reload.date_next
+      assert_redirected_to register_path
+      assert_equal date, @account.transactions.sole.date
+      scheduled.reload
+      if frequency == "never"
+        assert scheduled.deleted
+      else
+        assert_equal ScheduledTransaction.step_after(frequency, date, Date.current), scheduled.date_next
+      end
     end
-    assert_equal 0, @account.reload.balance
   end
 end

@@ -19,7 +19,9 @@ module YnabParity
 
     def self.run
       abort "Prepare the test database first: bin/rails db:test:prepare" unless File.exist?(TEST_DATABASE)
-      histories = Histories.all(max_events: Integer(ENV.fetch("MAX_EVENTS", 3)))
+      max_events = Integer(ENV.fetch("MAX_EVENTS", 3))
+      abort "MAX_EVENTS must be 1, 2 or 3." unless (1..3).cover?(max_events)
+      histories = Histories.all(max_events: max_events)
       workers = Integer(ENV.fetch("WORKERS", 4))
       results = Dir.mktmpdir do |dir|
         pids = Array.new(workers) { |number| fork { new(dir, number).compare(histories.each_slice(workers).filter_map { |slice| slice[number] }) } }
