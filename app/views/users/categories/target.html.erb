@@ -1,4 +1,4 @@
-<% page_kind = @category.loan_paired? ? "Debt payment target" : (MonthlyTarget.weekly_on_day?(@category) ? "Weekly target" : "Monthly target") %>
+<% page_kind = @category.loan_paired? ? "Debt payment target" : (MonthlyTarget.weekly_on_day?(@category) ? "Weekly target" : (MonthlyTarget.repeating_dated?(@category) ? "Dated target" : "Monthly target")) %>
 <% content_for :title, page_kind %>
 <% fmt = @budget.currency_format %>
 <% content_for :shell_header do %>
@@ -19,7 +19,7 @@
   <% monthly = MonthlyTarget.monthly?(@category) %>
   <% debt = MonthlyTarget.debt?(@category) %>
   <% weekly = MonthlyTarget.weekly_on_day?(@category) %>
-  <% editable = monthly || weekly || debt %>
+  <% editable = monthly || weekly || debt || MonthlyTarget.repeating_dated?(@category) %>
   <%# #66 LOAN-08 Slice D: the debt editor adds the payoff date, the due
       day, the summary and the comparison line [reference, captured
       2026-12-01]. %>
@@ -46,6 +46,17 @@
     <% since = @category.goal_created_on %>
     <% since = nil unless since && since > @month.beginning_of_month && since <= @month.end_of_month %>
     <p>Target: <%= money_with_exact(fmt, @category.goal_target) %> every <%= day_name %>. <%= @month.strftime("%B %Y") %> has <%= pluralize(@weekly_dates.size, day_name) %><%= " from #{since.strftime('%B')} #{since.day}" if since %><%= " (#{@weekly_dates.map(&:day).to_sentence})" if @weekly_dates.any? %>: <%= money_with_exact(fmt, @weekly_need) %> needed this month, assigned <%= money_with_exact(fmt, @assigned) %>.<% if MonthlyTarget.snoozed?(@category, @month) %> Snoozed this month.<% elsif @auto_need.positive? %> <%= money_with_exact(fmt, @auto_need) %> more needed this month.<% else %> Nothing more needed this month.<% end %></p>
+  <% elsif MonthlyTarget.repeating_dated?(@category) %>
+    <%# #58 TARGET-DATED-01: keep the monthly installment separate from To Go. %>
+    <p>Target: Refill up to <%= money_with_exact(fmt, @category.goal_target) %> every <%= @category.goal_cadence_frequency %> months by <%= @category.goal_target_date.strftime("%b %-d %Y") %>.</p>
+    <% if MonthlyTarget.repeating_dated_period?(@category, @month) %>
+      <% funded = MonthlyTarget.funded(@category, @month) %>
+      <p><%= @month.strftime("%B %Y") %>: funded <%= money_with_exact(fmt, funded) %>, to go <%= money_with_exact(fmt, MonthlyTarget.to_go(@category, @month)) %>.
+        <%= [ funded * 100 / @category.goal_target.to_i, 0 ].max %>% funded.
+        <% if @remaining.positive? %>Assign <%= money_with_exact(fmt, @remaining) %> more this month.<% end %></p>
+    <% else %>
+      <p><%= repeating_dated_unavailable_text(@category) %></p>
+    <% end %>
   <% elsif editable %>
     <%# #66 LOAN-08 funded-state slice: the debt panel follows YNAB's inspector
         wording [reference, captured 2026-12-01]: partially funded reads
@@ -93,6 +104,9 @@
       stale amount/month pair ("The amount and the payoff month don't
       agree; pick one of them again."). %>
   <% unless MonthlyTarget.any?(@category) && !editable %>
+    <% cadence = @cadence || (weekly ? "weekly" : (MonthlyTarget.repeating_dated?(@category) ? "repeating_dated" : "monthly")) %>
+    <% mode = @mode_text || (MonthlyTarget.refill?(@category) ? "refill" : "set_aside") %>
+    <% dated_choice = cadence == "repeating_dated" %>
     <%= form_with url: target_update_users_budget_category_path(@budget.public_id, @category.public_id), method: :patch, scope: :target, class: "plan-settings__form",
           data: { controller: "form submit" + (debt_setup ? " debt-target" : ""), action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" + (debt_setup ? " field:commit->debt-target#amountChanged" : "") + " field:commit->submit#submit turbo:submit-end->submit#end" }.merge(debt_setup ? {
             debt_target_principal_value: debt_setup[:principal],
@@ -107,13 +121,13 @@
       <% unless @category.loan_paired? %>
         <%# #58 TARGET-03: how often the target repeats, chosen before the
             amount so leaving the amount (which saves) comes last. %>
-        <% cadence = @cadence || (weekly ? "weekly" : "monthly") %>
         <% weekday = @weekday_text || (weekly ? @category.goal_day.to_s : "") %>
         <div data-controller="target-cadence" data-action="change->target-cadence#toggle">
           <fieldset class="field">
             <legend class="field__label">Repeats</legend>
             <label class="choice"><input type="radio" name="target[cadence]" value="monthly"<%= " checked" if cadence == "monthly" %>><span>Monthly</span></label>
             <label class="choice"><input type="radio" name="target[cadence]" value="weekly"<%= " checked" if cadence == "weekly" %> data-target-cadence-target="weekly"><span>Weekly</span></label>
+            <label class="choice"><input type="radio" name="target[cadence]" value="repeating_dated"<%= " checked" if dated_choice %> data-target-cadence-target="dated"><span>Repeating by date</span></label>
           </fieldset>
           <div class="field" data-target-cadence-target="dayField"<%= " hidden" unless cadence == "weekly" %>>
             <label class="field__label" for="target_weekday">Every</label>
@@ -126,16 +140,25 @@
           </div>
         <%# #58 TARGET-05 [reference]: the monthly editor's observed "Next month
             I want to" choice and explanations; weekly cadence keeps no choice. %>
-        <% mode = @mode_text || (MonthlyTarget.refill?(@category) ? "refill" : "set_aside") %>
-        <fieldset class="field" data-target-cadence-target="modeField"<%= " hidden" if cadence == "weekly" %>>
+        <fieldset class="field" data-target-cadence-target="modeField"<%= " hidden disabled" if cadence != "monthly" %>>
           <legend class="field__label">Next month I want to</legend>
           <label class="choice"><input type="radio" name="target[mode]" value="set_aside"<%= " checked" if mode == "set_aside" %>><span>Set aside another &mdash; <span class="field__hint">Use for: bills, subscriptions, saving over time.</span></span></label>
           <label class="choice"><input type="radio" name="target[mode]" value="refill"<%= " checked" if mode == "refill" %>><span>Refill up to &mdash; <span class="field__hint">Use for: gasoline, fun money, dining out. Whatever you don't spend will get applied toward next month's target.</span></span></label>
         </fieldset>
+          <%# The date and interval use the captured fields. The explicit mode
+              choice and reminder about later cycles are Budgetify UI. %>
+          <fieldset class="field" data-target-cadence-target="datedFields"<%= " hidden disabled" unless dated_choice %>>
+            <legend class="field__label">Date and repeat</legend>
+            <label class="field__label" for="target_by_date">By</label>
+            <input type="date" class="field__input" id="target_by_date" name="target[by_date]" value="<%= @by_date_text || (dated_choice ? @category.goal_target_date&.iso8601 : nil) %>" data-target-cadence-target="date" required<%= " disabled" unless dated_choice %>>
+            <label class="field__label" for="target_repeat_interval">Repeat every (months)</label>
+            <input type="number" class="field__input" id="target_repeat_interval" name="target[repeat_interval]" step="any" inputmode="numeric" value="<%= @repeat_interval_text || (MonthlyTarget.repeating_dated?(@category) ? @category.goal_cadence_frequency : 2) %>" data-target-cadence-target="interval" required<%= " disabled" unless dated_choice %>>
+            <p class="field__hint">Choose 2 to 99 months. Budgetify shows funding through the saved due date; later repeats aren't calculated yet.</p>
+          </fieldset>
         </div>
       <% end %>
       <div class="field<%= ' field--invalid' if @field_error %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true" data-field-empty-message-value="<%= MonthlyTarget::POSITIVE_AMOUNT_MESSAGE %>">
-        <label class="field__label" for="target_amount" data-target-cadence-label><%= @category.loan_paired? ? "Monthly Payment" : (cadence == "weekly" ? "Set aside every week" : (mode == "refill" ? "Refill up to each month" : "Set aside every month")) %></label>
+        <label class="field__label" for="target_amount" data-target-cadence-label><%= @category.loan_paired? ? "Monthly Payment" : (cadence == "weekly" ? "Set aside every week" : (dated_choice ? "Refill up to" : (mode == "refill" ? "Refill up to each month" : "Set aside every month"))) %></label>
         <input class="field__input field__input--money" id="target_amount" name="target[amount]" value="<%= @amount_text || (debt_setup ? fmt.format_milliunits(debt_setup[:amount]) : nil) %>" inputmode="decimal" autocomplete="off" required aria-describedby="target_amount-err"<%= raw(' aria-invalid="true" autofocus') if @field_error %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing"<%= raw(' data-debt-target-target="amount"') if debt_setup %>>
         <span class="field__error" id="target_amount-err" data-field-target="error" role="alert"<%= ' hidden' unless @field_error %>><%= @field_error %></span>
         <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
