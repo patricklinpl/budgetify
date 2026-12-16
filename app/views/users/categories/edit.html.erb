@@ -17,7 +17,8 @@
   <%= form_with url: users_budget_category_path(@budget.public_id, @category.public_id), method: :patch, scope: :category, class: "plan-settings__form" do %>
     <div class="field">
       <label class="field__label" for="category_name">Category name</label>
-      <input class="field__input" id="category_name" name="category[name]" value="<%= @name %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
+      <%# No required attribute: an empty name submits and gets the reference's "The category name is required." (#56 CAT-02). %>
+      <input class="field__input" id="category_name" name="category[name]" value="<%= @name %>" aria-required="true" maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
     </div>
     <div class="field">
       <label class="field__label" for="category_hidden">Visibility</label>
@@ -33,12 +34,15 @@
   <% end %>
 
   <section class="plan-settings__fresh">
+    <% current_month = Date.current.beginning_of_month %>
+    <% format = @budget.currency_format %>
     <h2>Delete category</h2>
     <p>
       This category has <%= pluralize(@impact[:transactions] + @impact[:split_lines], "transaction line") %>,
       <%= pluralize(@impact[:scheduled_transactions], "scheduled item") %>,
-      <%= pluralize(@impact[:money_movements], "money movement") %> and
-      <%= money_span(@budget.currency_format.format_milliunits(@impact[:assigned])) %> assigned in total.
+      <%= pluralize(@impact[:money_movements], "money movement") %>,
+      <%= money_with_exact(format, @impact[:assigned]) %> assigned in total and
+      <%= money_with_exact(format, CategorySerializer.as_json(@category, month: current_month).fetch(:balance)) %> available in <%= current_month.strftime("%B %Y") %>.
     </p>
     <% if @impact[:targets].positive? %>
       <p>It has a target. Target behavior on delete is not established, so deleting is refused until the target is removed.</p>
