@@ -18,8 +18,12 @@
 <% fmt = @budget.currency_format %>
 <%# #56 CAT-01: the toolbar Add Category Group and each group's Add Category (+)
     open the create dialogs; a redirect can ask for one to reopen with its error. %>
-<% open_dialog = params[:add_group] == "1" ? "dlg-add-category-group" : (params[:add_category].presence && "dlg-add-category-#{params[:add_category]}") %>
-<section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>" data-controller="dialog"<%= raw %( data-dialog-open-on-load="#{open_dialog}") if open_dialog %>>
+<%# Only a group id present in this plan's grid may name a dialog to reopen;
+    anything else is ignored, and the value renders with normal escaping. %>
+<% add_category_group = @grid && params[:add_category].presence %>
+<% add_category_group = nil unless add_category_group && @grid.any? { |entry| entry[:group].public_id == add_category_group } %>
+<% open_dialog = params[:add_group] == "1" ? "dlg-add-category-group" : (add_category_group && "dlg-add-category-#{add_category_group}") %>
+<section class="budget-grid" aria-label="Budget for <%= Date.current.strftime("%B %Y") %>" data-controller="dialog"<% if open_dialog %> data-dialog-open-on-load="<%= open_dialog %>"<% end %>>
   <% if notice %><p class="plan-settings__notice" role="status"><%= money_notice %></p><% end %>
   <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
   <%= render "users/budgets/month_note", month: Date.current.beginning_of_month %>
@@ -169,7 +173,7 @@
         <% @grid.each do |entry| %>
           <% group = entry[:group] %>
           <tr class="data-table__group" data-group-id="<%= group.public_id %>">
-            <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %> <button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button></td>
+            <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %> <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %></td>
             <td class="data-table__money" data-label="Assigned"><%= grid_money(fmt, entry[:assigned]) %></td>
             <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, entry[:activity]) %></td>
             <td class="data-table__money" data-label="Available"><%= grid_money(fmt, entry[:available]) %></td>
