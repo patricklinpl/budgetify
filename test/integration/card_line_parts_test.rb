@@ -2,10 +2,10 @@ require "test_helper"
 
 # Every live card row, and every live line of a card split, is divided into a
 # debt part and a cash part from the balance before and after it (#399, #433).
-# Generated splits, and generated card payments and cash advances between
-# purchases and refunds, so a new combination cannot create or lose money
-# unseen. Synthetic data; no committed fixture records these splits or a
-# categorized transfer [unverified].
+# Generated splits, and generated histories of two cards and a checking account
+# with transfers of every kind between them (#435, #437) and same-date rows
+# (#440), so a new combination cannot create or lose money unseen. Synthetic
+# data; no committed fixture records these splits or histories [unverified].
 class CardLinePartsTest < ActiveSupport::TestCase
   DEC = Date.new(2026, 12, 1)
   AMOUNTS = [ -60_000, -50_000, 20_000, 50_000, 150_000 ].freeze
@@ -17,17 +17,16 @@ class CardLinePartsTest < ActiveSupport::TestCase
   # All 14,400 take minutes, so CI runs a fixed sample of them. The stride is
   # coprime to the 15 kinds of line, so every kind appears in every position.
   SAMPLE = 0.step(CASES.size - 1, 689).map { |index| CASES[index] }.freeze
-  # A transfer is between the card and checking: a payment to the card when
-  # positive, an advance from it when negative. Each has no category, an
-  # ordinary one or Ready to Assign.
-  TRANSFERS = [ 150_000, -80_000 ].product([ nil, :groceries, :inflow ]).map { |amount, key| [ amount, key, :transfer ] }.freeze
-  OTHERS = [ [ -60_000, :groceries ], [ 20_000, :groceries ], [ -50_000, :fuel ] ].freeze
-  # Every transfer alone, and before and after each purchase and refund, from
-  # a balance below, at and above zero.
-  HISTORIES = TRANSFERS.flat_map { |transfer| [ [ transfer ] ] + OTHERS.flat_map { |other| [ [ transfer, other ], [ other, transfer ] ] } }.freeze
-  # Each history runs once. The starting balance rotates, and 7 histories per
-  # transfer means every transfer starts below, at and above zero.
-  TRANSFER_CASES = HISTORIES.each_with_index.map { |events, index| [ [ -100_000, 0, 30_000 ][index % 3], events ] }.freeze
+  # Seeded, so a failure names a history that can be run again.
+  HISTORIES = 207
+  STEPS = 3
+  # Undo and Redo are replayed on every UNDO_EVERY-th history; recording steps
+  # for all of them would take the test past CI's ten seconds.
+  UNDO_EVERY = 5
+  OPENINGS = [ -100_000, 0, 60_000 ].freeze
+  SIZES = [ 20_000, 50_000, 100_000, 160_000 ].freeze
+  DATES = [ 10, 10, 10, 11 ].map { |day| Date.new(2026, 12, day) }.freeze
+  KINDS = %i[purchase purchase refund payment advance card_to_card card_to_card edit delete].freeze
   # Assigned amounts. Fuel gets little, so the sample has uncovered purchases.
   ASSIGNED = { groceries: 100_000, fuel: 40_000 }.freeze
 
@@ -70,21 +69,124 @@ class CardLinePartsTest < ActiveSupport::TestCase
     end
   end
 
-  # The same identity, where cash is what the transfers left in checking. The
-  # transfer itself counts its cash part, so a category on it moves the full
-  # amount to or from the payment category: all of it is debt.
-  test "generated card payments and cash advances keep the plan's money, with and without a category" do
-    wrong = []
-    on_cards(TRANSFER_CASES) do |card, opening, events|
-      label = "card at #{opening / 1000}: #{events.map { |amount, key, kind| [ amount / 1000, key || 'no category', kind ].compact.join(' ') }.join(', ')}"
-      result = measure(card, events, split: false, label: label)
-      expected, actual = identity(opening, events, result)
-      wrong << "#{label}: expected #{expected / 1000}, got #{actual / 1000}" unless expected == actual
+  # The same identity for two cards, after every step: purchases and refunds
+  # in two categories, payments from checking, advances to it, transfers
+  # between the cards entered from either side, edits and deletes. Transfers
+  # are sent with a category, which the writer drops (#437). The last step is
+  # then undone and redone.
+  # One test per starting balance of the first card, so parallel workers
+  # share them: each takes a few seconds.
+  OPENINGS.each_with_index do |first, position|
+    test "generated histories of two cards, the first at #{first / 1000}, keep the plan's money after every step, Undo and Redo" do
+      run_histories first, position
     end
-    assert wrong.empty?, "money was lost or created in #{wrong.size} of #{TRANSFER_CASES.size} histories:\n#{wrong.join("\n")}"
   end
 
   private
+    def run_histories(first, position)
+      wrong = []
+      # Only the two categories under test, so each check reads a small plan.
+      @plan.categories.where(internal: false, payment_account_id: nil).where.not(id: @categories.values.map(&:id)).update_all(deleted: true)
+      OPENINGS.each_with_index do |second, column|
+        openings = [ first, second ]
+        group = position * OPENINGS.size + column
+        ActiveRecord::Base.transaction(requires_new: true) do
+          cards = travel_to(Time.zone.local(2026, 11, 30, 12)) do
+            openings.each_with_index.map { |opening, index| open_account "Card #{index}", "creditCard", opening }
+          end
+          (group...HISTORIES).step(OPENINGS.size**2) do |seed|
+            Rails.logger.silence(Logger::FATAL) do
+              ActiveRecord::Base.transaction(requires_new: true) do
+                run_history(seed, openings, cards, wrong)
+                raise ActiveRecord::Rollback
+              end
+            end
+          end
+          raise ActiveRecord::Rollback
+        end
+      end
+      assert wrong.empty?, "money was lost or created #{wrong.size} times:\n#{wrong.first(20).join("\n")}"
+    end
+
+    def run_history(seed, openings, cards, wrong)
+      random = Random.new(seed)
+      history = UndoHistory.new(user: @plan.user, budget: @plan, session_key: "generated", token: "seed-#{seed}") if (seed % UNDO_EVERY).zero?
+      writer = TransactionWriter.new(@plan, history: history)
+      steps = []
+      STEPS.times do
+        steps << step!(random, writer, cards)
+        check wrong, cards, "seed #{seed}, cards at #{openings.map { |o| o / 1000 }.join(' and ')}: #{steps.join('; ')}"
+      end
+      return unless history&.can_undo?
+
+      after = plan_state(cards)
+      history.undo!
+      check wrong, cards, "seed #{seed}, undone: #{steps.join('; ')}"
+      history.redo!
+      redone = plan_state(cards)
+      wrong << "seed #{seed}, redo gave #{redone} instead of #{after}: #{steps.join('; ')}" unless redone == after
+    end
+
+    def step!(random, writer, cards)
+      kind = KINDS.sample(random: random)
+      size = SIZES.sample(random: random)
+      card, other = cards.shuffle(random: random)
+      key = ASSIGNED.keys.sample(random: random)
+      date = DATES.sample(random: random)
+      existing = @plan.transactions.not_deleted.where(opening_balance: false).order(:id).to_a
+      kind = :purchase if existing.empty? && %i[edit delete].include?(kind)
+      case kind
+      when :purchase then add(writer, card, -size, date, "category_id" => @categories[key].public_id)
+      when :refund then add(writer, card, size, date, "category_id" => @categories[key].public_id)
+      when :payment, :advance
+        # From either side, with a category that must not be kept.
+        amount = kind == :payment ? size : -size
+        from, to, signed = random.rand(2).zero? ? [ card, @checking, amount ] : [ @checking, card, -amount ]
+        add(writer, from, signed, date, "payee_id" => to.transfer_payee.public_id, "category_id" => @categories[key].public_id)
+      when :card_to_card
+        signed = random.rand(2).zero? ? -size : size
+        add(writer, card, signed, date, "payee_id" => other.transfer_payee.public_id, "category_id" => @categories[key].public_id)
+      when :edit
+        row = existing.sample(random: random)
+        amount = row.amount.negative? ? -size : size
+        ActiveRecord::Base.transaction { writer.update!(row, { "amount" => amount, "date" => date.iso8601, "category_id" => row.category&.public_id }, rebuild_subs: false) }
+      when :delete
+        ActiveRecord::Base.transaction { writer.destroy!(existing.sample(random: random)) }
+      end
+      "#{kind} #{size / 1000} on #{date.day}"
+    end
+
+    def add(writer, account, amount, date, attributes)
+      ActiveRecord::Base.transaction do
+        writer.persist_new!(writer.build({ "account_id" => account.reload.public_id, "date" => date.iso8601, "amount" => amount, "cleared" => "cleared" }.merge(attributes)))
+      end
+    end
+
+    # Ready to Assign, the two categories' available and the two payment
+    # categories', and each category's card debt, from one ledger read. Every
+    # row is in December and nothing is assigned to a payment category, so its
+    # available is its December activity.
+    def plan_state(cards)
+      month = MonthSerializer.new(@plan, DEC)
+      funding = month.send(:funding)
+      activity = MonthCategory.where(month: DEC, category_id: @categories.values.map(&:id)).pluck(:category_id, :activity).to_h
+      [ month.send(:to_be_budgeted),
+        ASSIGNED.map { |key, assigned| assigned + activity[@categories[key].id].to_i },
+        cards.map { |card| funding.payment_activity(card.id, DEC) },
+        ASSIGNED.keys.map { |key| month.send(:ledger).category_credit_activity(@categories[key].id, DEC) } ]
+    end
+
+    def check(wrong, cards, label)
+      ready, available, payments, debt = ActiveRecord::Base.cache { plan_state(cards) }
+      uncovered = available.zip(debt).sum { |left, borrowed| [ [ -left, 0 ].max, [ -borrowed, 0 ].max ].min }
+      balances = Account.where(id: [ @checking.id, *cards.map(&:id) ]).pluck(:id, :balance).to_h
+      exists = balances.sum { |id, balance| id == @checking.id ? balance : [ balance, 0 ].max }
+      shown = ready + available.sum + payments.sum + uncovered
+      wrong << "#{label}: expected #{exists / 1000}, got #{shown / 1000}" unless exists == shown
+      categorized = @plan.transactions.not_deleted.where.not(category_id: nil).where.not(transfer_account_id: nil).count
+      wrong << "#{label}: #{categorized} transfers kept a category" unless categorized.zero?
+    end
+
     # Opens one card for each starting balance; every case is rolled back to it.
     def on_cards(cases)
       cases.group_by(&:first).each do |opening, group|
@@ -102,17 +204,15 @@ class CardLinePartsTest < ActiveSupport::TestCase
     end
 
     # Both sides of the identity: the money that exists, and what the plan shows.
-    def identity(opening, events, result)
+    def identity(opening, lines, result)
       debt = Hash.new(0)
       balance = opening
-      cash = 1_000_000
-      events.each do |amount, key, kind|
-        debt[key] += kind == :transfer ? amount : [ balance + amount, 0 ].min - [ balance, 0 ].min
-        cash -= amount if kind == :transfer
+      lines.each do |amount, key|
+        debt[key] += [ balance + amount, 0 ].min - [ balance, 0 ].min
         balance += amount
       end
       uncovered = ASSIGNED.keys.sum { |key| [ [ -result[key], 0 ].max, [ -debt[key], 0 ].max ].min }
-      [ cash + [ balance, 0 ].max, result.values.sum + uncovered ]
+      [ 1_000_000 + [ balance, 0 ].max, result.values.sum + uncovered ]
     end
 
     def measure(card, lines, split:, label:)
@@ -122,12 +222,9 @@ class CardLinePartsTest < ActiveSupport::TestCase
         if split
           write card, lines.sum(&:first), "subtransactions" => lines.map { |amount, key| { "amount" => amount, "category_id" => @categories[key].public_id } }
         else
-          lines.each do |amount, key, kind|
-            attributes = { "category_id" => @categories[key]&.public_id }.compact
-            attributes["payee_id"] = @checking.transfer_payee.public_id if kind == :transfer
-            row = write card, amount, attributes
-            # The writer kept the category on the transfer, or the case is vacuous.
-            assert_equal [ @categories[key]&.id, @checking.id ], [ row.category_id, row.transfer_account_id ], label if kind == :transfer
+          # On successive dates: same-date rows are walked outflows first (#440).
+          lines.each_with_index do |(amount, key), index|
+            write card, amount, "category_id" => @categories[key].public_id, "date" => (DEC + index).iso8601
           end
         end
 
