@@ -23,11 +23,16 @@
 # at most the month's Ready to Assign, and its label says so when cut short.
 # [engineering] A button that would change nothing is disabled and, if it is
 # submitted anyway, writes nothing and records no Undo step.
-# [engineering] The target part of Underfunded is not offered for a month that
-# has not begun when the target is Refill or repeating by date: their need
-# reads the carried Available of the current month (MonthlyTarget.funded
-# returns 0 for a future month) and so is wrong there. Overspent and monthly,
-# weekly, one-time dated and debt targets are right for next month.
+# [engineering] For a month that has not begun, Underfunded leaves out a Refill
+# or repeating-by-date target: MonthlyTarget.funded returns 0 for a future
+# month, so their need would not fall after money is assigned and a second
+# click would add it again. An overspent category is still offered its overspend
+# there, and target_left_out says that the target is not in the amount.
+# Overspent and monthly, weekly, one-time dated and debt targets are right for
+# next month.
+# [engineering] [unverified] The averages are rounded to a whole cent (ties to
+# even), like a typed amount (AssignedExpression): an average can be a fraction
+# of a cent, and here it is written, not only shown.
 class QuickAssign
   Refused = MoneyMove::Refused
   STALE = "Nothing was changed: the amounts changed after this page was opened. Review them and try again.".freeze
@@ -36,7 +41,7 @@ class QuickAssign
   # amount: the figure on the button (the Assigned it sets, or for Underfunded
   # the amount it adds). assigned: the Assigned that results. needed: for
   # Underfunded, the full need; partial is true when Ready to Assign cut it.
-  Option = Struct.new(:key, :label, :amount, :assigned, :disabled, :partial, :needed, keyword_init: true)
+  Option = Struct.new(:key, :label, :amount, :assigned, :disabled, :partial, :needed, :target_left_out, keyword_init: true)
   Overview = Struct.new(:assigned, :activity, :available, :ready, keyword_init: true)
   Applied = Struct.new(:option, :changed, keyword_init: true)
 
@@ -52,7 +57,7 @@ class QuickAssign
   def self.options(budget, category, month)
     now = overview(budget, category, month)
     last = CategorySerializer.as_json(category, month: month.prev_month)
-    averages = AutoAssignHistory.averages([ category ], month: month)
+    averages = AutoAssignHistory.averages([ category ], month: month).transform_values { |amount| amount.round(-1, half: :even) }
     list = []
     list << underfunded(category, month, now)
     list << set("assigned_last_month", "Assigned Last Month", last[:budgeted].to_i, now)
@@ -87,12 +92,13 @@ class QuickAssign
   private_class_method :set
 
   def self.underfunded(category, month, now)
-    target = month > Date.current.beginning_of_month && (MonthlyTarget.refill?(category) || MonthlyTarget.repeating_dated?(category)) ? 0 : MonthlyTarget.auto_need(category, month)
-    need = [ -now.available, target ].max
+    left_out = month > Date.current.beginning_of_month && (MonthlyTarget.refill?(category) || MonthlyTarget.repeating_dated?(category))
+    need = [ -now.available, left_out ? 0 : MonthlyTarget.auto_need(category, month) ].max
     return unless need.positive?
 
     give = [ need, [ now.ready, 0 ].max ].min
-    Option.new(key: "underfunded", label: "Underfunded", amount: give, assigned: now.assigned + give, disabled: give.zero?, partial: give < need, needed: need)
+    Option.new(key: "underfunded", label: "Underfunded", amount: give, assigned: now.assigned + give, disabled: give.zero?, partial: give < need,
+      needed: need, target_left_out: left_out)
   end
   private_class_method :underfunded
 end

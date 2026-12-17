@@ -91,7 +91,10 @@ module Users
       applied = QuickAssign.apply!(budget: @budget, category: @category, month: month, key: params[:option].to_s, expected: expected,
         user: Current.user, history: undo_history)
       path = assign_page_path(month)
-      return redirect_to path, alert: "#{@category.name} already has that amount. Nothing was changed." unless applied.changed
+      unless applied.changed
+        reason = applied.option.partial ? "There is nothing left in Ready to Assign." : "#{@category.name} already has that amount."
+        return redirect_to path, alert: "#{reason} Nothing was changed."
+      end
 
       announce_undo_notice
       keep_undo_history_for(path)

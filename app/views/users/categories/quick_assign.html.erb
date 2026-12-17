@@ -26,6 +26,9 @@
           <span><%= option.label %><%= " (all that Ready to Assign has)" if option.partial %></span>
           <%= money_with_exact(fmt, option.amount) %>
         <% end %>
+        <% if option.target_left_out %>
+          <p class="quick-assign__note">Covers the overspending only. The target is not included for a month that has not begun.</p>
+        <% end %>
         <% if option.partial %>
           <p class="quick-assign__note"><%= @category.name %> needs <%= money_with_exact(fmt, option.needed) %>, more than Ready to Assign has.</p>
         <% end %>

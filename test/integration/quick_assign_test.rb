@@ -284,6 +284,37 @@ class QuickAssignTest < ActionDispatch::IntegrationTest
     assert_select "body", text: /Dining out assigned \$50\.00/
   end
 
+  test "an average that is not a whole cent is rounded, shown and stored as one [engineering]" do
+    fresh = @budget.categories.find_by!(name: "Entertainment")
+    assign(fresh, @january << 3, 100_000)
+    add(fresh, -50_000, (@january << 3) + 2)
+    assert_equal 33_330, option(fresh, "average_assigned").amount
+    assert_equal 16_670, option(fresh, "average_spent").amount
+    quick(fresh, "average_assigned")
+    assert_equal 33_330, row(fresh).budgeted
+  end
+
+  test "next month's Underfunded for an overspent Refill category says that the target is left out [engineering]" do
+    february = @january.next_month
+    MonthlyTarget.set!(@dining.reload, 200_000, month: @january, refill: true)
+    assign(@dining, february, -30_000)
+    assert_equal 30_000, option(@dining, "underfunded", february).amount
+    get quick_assign_users_budget_category_path(@budget.public_id, @dining.public_id, month: @next_token)
+    assert_select ".quick-assign__note", text: /Covers the overspending only/
+    get quick_assign_users_budget_category_path(@budget.public_id, @groceries.public_id, month: @next_token)
+    assert_select ".quick-assign__note", count: 0
+  end
+
+  test "Underfunded with nothing left in Ready to Assign says so" do
+    MonthlyTarget.set!(@dining.reload, 50_000, month: @january)
+    assign(@groceries, @january, 900_000)
+    assert option(@dining, "underfunded").disabled
+    steps = UndoStep.count
+    quick(@dining, "underfunded")
+    assert_equal "There is nothing left in Ready to Assign. Nothing was changed.", flash[:alert]
+    assert_equal steps, UndoStep.count
+  end
+
   test "a card payment row has no Edit, Target or Quick assign link: those pages do not exist for it" do
     card = Account.open!(budget: @budget, attributes: { "name" => "Card", "type" => "creditCard", "balance" => 0 })
     payment = @budget.categories.find_by!(payment_account_id: card.id)
