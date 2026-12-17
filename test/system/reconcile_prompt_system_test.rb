@@ -158,22 +158,42 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
 
   # The register's supported narrow width is 390px (phone). The reference
   # captures are desktop-only, so narrow fit is an engineering check, not
-  # parity: the popover must stay inside the window and keep its pointer on
-  # the trigger.
-  test "[engineering] the popover fits the 390px register width" do
+  # parity: both popover states must stay inside the window with the pointer
+  # on the trigger, and opening the wider No-path entry must refit the panel
+  # without adding horizontal scrolling to the page.
+  test "[engineering] the popover fits the 390px register width and the No-path entry refits without page scroll" do
     page.driver.browser.manage.window.resize_to(390, 844)
     begin
       visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
       open_prompt
-      r = page.evaluate_script("(() => { const p = document.getElementById('reconcile-popover'); const b = p.getBoundingClientRect(); const t = document.querySelector('[data-popover-target=trigger]').getBoundingClientRect(); const off = parseFloat(p.style.getPropertyValue('--popover-arrow')); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, arrowX: b.left + off, cx: t.left + t.width / 2 }; })()")
-      view = page.evaluate_script("({ width: document.documentElement.clientWidth, height: window.innerHeight })")
-      assert_operator r["top"], :>=, 0
-      assert_operator r["bottom"], :<=, view["height"], "the popover runs past the bottom of the window"
-      assert_operator r["left"], :>=, 0, "the popover runs past the left edge"
-      assert_operator r["right"], :<=, view["width"] + 1, "the popover runs past the right edge"
-      assert_operator (r["arrowX"] - r["cx"]).abs, :<=, 6, "the pointer is not on the trigger"
+      measure = -> {
+        page.evaluate_script("(() => { const p = document.getElementById('reconcile-popover'); const b = p.getBoundingClientRect(); const t = document.querySelector('[data-popover-target=trigger]').getBoundingClientRect(); const off = parseFloat(p.style.getPropertyValue('--popover-arrow')); const d = document.documentElement; return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, arrowX: b.left + off, cx: t.left + t.width / 2, scrollW: d.scrollWidth, clientW: d.clientWidth, scrollX: window.scrollX }; })()")
+      }
+      ask = measure.call
+      assert_operator ask["scrollW"], :<=, ask["clientW"], "the question state added horizontal scrolling"
+      assert_operator ask["left"], :>=, 0
+      assert_operator ask["right"], :<=, ask["clientW"] + 1, "the question state runs past the window edge"
+      assert_operator (ask["arrowX"] - ask["cx"]).abs, :<=, 6, "the pointer is not on the trigger"
+      within("#reconcile-popover") { settled_click_button "No" }
+      assert_field "What is your current account balance?", focused: true
+      entry = measure.call
+      assert_equal 0, entry["scrollX"], "the page stayed scrolled sideways"
+      assert_operator entry["scrollW"], :<=, entry["clientW"], "the entry state added horizontal scrolling"
+      assert_operator entry["left"], :>=, 0, "the entry state runs past the left edge"
+      assert_operator entry["right"], :<=, entry["clientW"] + 1, "the entry state runs past the right edge"
+      assert_operator entry["top"], :>=, 0
+      assert_operator entry["bottom"], :<=, 844
+      assert_operator (entry["arrowX"] - entry["cx"]).abs, :<=, 6, "the pointer is not on the trigger after the refit"
+      assert_equal 0, @account.transactions.where(cleared: "reconciled").count
+      within("#reconcile-popover") { settled_click_button "Back" }
+      assert_text "Is your current balance $100.00?", normalize_ws: true
+      back = measure.call
+      assert_operator back["scrollW"], :<=, back["clientW"], "returning to the question added horizontal scrolling"
+      assert_operator back["right"], :<=, back["clientW"] + 1
       page.send_keys :escape
       assert_no_selector "#reconcile-popover"
+      assert_equal "Reconcile", page.evaluate_script("document.activeElement.textContent.trim()")
+      assert_equal 0, @account.transactions.where(cleared: "reconciled").count
     ensure
       page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
     end
