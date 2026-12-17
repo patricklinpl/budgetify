@@ -65,6 +65,7 @@ module DataTableHelper
     return if MonthlyTarget.snoozed?(category, month)
     return if MonthlyTarget.repeating_dated?(category) && !MonthlyTarget.repeating_dated_period?(category, month)
     return weekly_or_dated_need(category, assigned, format, month) if MonthlyTarget.weekly?(category) || MonthlyTarget.dated?(category)
+    return balance_need(category, format, month) if MonthlyTarget.have_balance?(category)
 
     target = category.goal_target.to_i
     remaining = [ target - assigned.to_i, 0 ].max
@@ -83,6 +84,46 @@ module DataTableHelper
     { target: target, shown: assigned.to_i.clamp(0, target), remaining: remaining,
       more: (safe_join([ grid_money(format, remaining), " more needed this month" ]) if remaining.positive?),
       text: safe_join([ grid_money(format, assigned.to_i), " assigned of ", grid_money(format, target), " monthly target" ]) }
+  end
+
+  # Have a balance with no date [reference, create_target/custom_have_balance_200_no_date,
+  # view_target/have_balance_assigned_56_79_spent_10]: nothing is needed this
+  # month; the row reads "$200.00 needed eventually", or "$153.21 more needed
+  # eventually" once something is in it. [engineering] "Funded" when the balance is met.
+  def balance_need(category, format, month)
+    target = category.goal_target.to_i
+    current = MonthlyTarget.funded(category, month)
+    to_go = MonthlyTarget.to_go(category, month)
+    text = if to_go.zero?
+      "Funded"
+    elsif current.positive?
+      safe_join([ grid_money(format, to_go), " more needed eventually" ])
+    else
+      safe_join([ grid_money(format, to_go), " needed eventually" ])
+    end
+    { target: target, shown: current.clamp(0, target), remaining: 0, more: nil, text: text }
+  end
+
+  # The title of a dated or balance target as YNAB words it [reference]: "Set
+  # Aside Another $200.00 Each Year By Feb 5 2027", "Have a Balance of $200.00
+  # Eventually", "Fill Up to $200.00 By Dec 31 2026", "Refill Up to $200.00
+  # Every 2 Months By Dec 31 2026". [inferred] The other combinations follow
+  # the same pattern.
+  def dated_target_title(category, format)
+    amount = money_with_exact(format, category.goal_target)
+    date = category.goal_target_date&.strftime("%b %-d %Y")
+    if MonthlyTarget.have_balance?(category)
+      return safe_join([ "Have a Balance of ", amount, date ? " By #{date}" : " Eventually" ])
+    end
+
+    fill = MonthlyTarget.fill_up?(category)
+    verb = MonthlyTarget.repeating_dated?(category) || MonthlyTarget.yearly?(category) ? (fill ? "Refill Up to" : "Set Aside Another") : (fill ? "Fill Up to" : "Set Aside Another")
+    every = if MonthlyTarget.yearly?(category)
+      " Each Year"
+    elsif MonthlyTarget.repeating_dated?(category)
+      " Every #{category.goal_cadence_frequency} Months"
+    end
+    safe_join([ "#{verb} ", amount, "#{every} By #{date}" ])
   end
 
   def repeating_dated_unavailable_text(category)

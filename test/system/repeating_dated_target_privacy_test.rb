@@ -26,10 +26,10 @@ class RepeatingDatedTargetPrivacyTest < ApplicationSystemTestCase
       assert_text "funded •••••, to go •••••"
       assert_text "Assign ••••• more this month"
       assert_no_text(/\$200\.00|\$56\.79|\$143\.21|\$43\.21/)
-      assert_equal "2026-12-31", find_field("By").value
+      assert_equal "2026-12-31", find_field("Custom: due date").value
       assert_field "Repeat every (months)", with: "2"
       page.driver.browser.manage.window.resize_to(390, 844)
-      assert_equal true, page.evaluate_script("[...document.querySelectorAll('#target_by_date, #target_repeat_interval')].every(e => e.getBoundingClientRect().right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth")
+      assert_equal true, page.evaluate_script("[...document.querySelectorAll('#target_custom_date, #target_repeat_interval')].every(e => e.getBoundingClientRect().right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth")
       page.driver.browser.manage.window.resize_to(1400, 1257)
       visit preview
       assert_selector "html[data-amounts-masked]", visible: :all
