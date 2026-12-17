@@ -3,8 +3,9 @@
 #
 #   ruby script/ynab_parity/replay.rb
 #
-# Environment: MAX_EVENTS (1 to 3, default 3), WORKERS (default 4), EXAMPLES
-# (default 5). Exits 1 if anything differs.
+# Environment: MAX_EVENTS (1 to 3, default 3), SAMPLE_EVERY (compare every nth
+# history, default 1: all), WORKERS (default 4), EXAMPLES (default 5). Exits 1
+# if anything differs.
 ENV["RAILS_ENV"] = "test"
 require "fileutils"
 require "json"
@@ -21,7 +22,9 @@ module YnabParity
       abort "Prepare the test database first: bin/rails db:test:prepare" unless File.exist?(TEST_DATABASE)
       max_events = Integer(ENV.fetch("MAX_EVENTS", 3))
       abort "MAX_EVENTS must be 1, 2 or 3." unless (1..3).cover?(max_events)
-      histories = Histories.all(max_events: max_events)
+      every = Integer(ENV.fetch("SAMPLE_EVERY", 1))
+      abort "SAMPLE_EVERY must be 1 or more." unless every >= 1
+      histories = Histories.all(max_events: max_events).each_slice(every).map(&:first)
       workers = Integer(ENV.fetch("WORKERS", 4))
       results = Dir.mktmpdir do |dir|
         pids = Array.new(workers) { |number| fork { new(dir, number).compare(histories.each_slice(workers).filter_map { |slice| slice[number] }) } }

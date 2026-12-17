@@ -78,13 +78,14 @@ class CreditCardFunding
     end
 
     # [date, has funding or payment activity] for every live row of the
-    # plan, by account: a row with a category or a transfer, or a split with
-    # a categorized line, counts.
+    # plan's card accounts, by account (only cards are asked for, #479): a row
+    # with a category or a transfer, or a split with a categorized line, counts.
     def activity_dates
       @activity_dates ||= begin
         split_ids = SubTransaction.where(deleted: false).where.not(category_id: nil)
           .where(transaction_id: Transaction.where(budget_id: @budget.id, deleted: false).select(:id)).distinct.pluck(:transaction_id).to_set
-        Transaction.where(budget_id: @budget.id, deleted: false)
+        card_accounts = @budget.accounts.where(type: Account::CREDIT_TYPES).select(:id)
+        Transaction.where(budget_id: @budget.id, deleted: false, account_id: card_accounts)
           .pluck(:id, :account_id, :date, :category_id, :transfer_account_id)
           .each_with_object({}) do |(id, account_id, date, category_id, transfer_account_id), result|
           (result[account_id] ||= []) << [ date, !category_id.nil? || !transfer_account_id.nil? || split_ids.include?(id) ]

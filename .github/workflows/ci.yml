@@ -108,6 +108,16 @@ jobs:
           # REDIS_URL: redis://localhost:6379/0
         run: bin/rails db:test:prepare test
 
+      # A fixed sample of the YNAB parity histories (#418, #479): every second
+      # history of one or two events, 207 of 414. About 11 seconds on six
+      # cores. A difference from the reference model exits 1 and fails the job.
+      - name: Replay YNAB parity sample
+        env:
+          RAILS_ENV: test
+          MAX_EVENTS: "2"
+          SAMPLE_EVERY: "2"
+        run: bundle exec ruby script/ynab_parity/replay.rb
+
   system-test:
     timeout-minutes: 20
     runs-on: ubuntu-latest
