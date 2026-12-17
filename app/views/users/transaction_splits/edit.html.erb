@@ -5,4 +5,4 @@
     <h1 class="app-shell-page-title">Split transaction</h1>
   </div></div></div>
 <% end %>
-<%= render "users/split_editing/editor", url: users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id), reconciled_edit: @transaction.cleared == "reconciled" && !@reconciled_warning %>
+<%= render "users/split_editing/editor", url: users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id), allow_distribute: true, reconciled_edit: @transaction.cleared == "reconciled" && !@reconciled_warning %>

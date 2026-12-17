@@ -107,7 +107,7 @@ class PlanLifecycle
 
   # Fresh Start: the original plan keeps its identity, history and balances
   # under an archived name. A new plan takes the original name with the same
-  # formats, categories and groups (including targets), all accounts (closed
+  # formats, categories and groups (including targets), the expected income, all accounts (closed
   # ones stay closed) at zero with no transactions, and scheduled
   # transactions. Posted
   # transactions, assignments and balances do not carry.
@@ -118,10 +118,15 @@ class PlanLifecycle
 
       new_name = name.presence || original.name.sub(ARCHIVED_SUFFIX, "")
       original.update!(name: archived_name(original.name))
+      # YNAB's Fresh Start guide documents copying Expected Income. Read its
+      # saved value inside SQLite's write transaction, not from the plan
+      # object loaded earlier in the request.
+      expected_income = Budget.uncached { Budget.where(id: original.id).pick(:expected_income) }
       # #65 FLAG-01: a Fresh Start retains the renamed Red label. Copy the
       # plan setting so later edits stay local to each plan.
       fresh = original.user.budgets.create!(name: new_name, date_format: original.date_format,
-        currency_format: original[:currency_format], flag_names: original.flag_names.deep_dup)
+        currency_format: original[:currency_format], flag_names: original.flag_names.deep_dup,
+        expected_income: expected_income)
       account_map = copy_accounts(original, fresh)
       category_map = copy_categories(original, fresh)
       map_payment_categories(original, fresh, account_map, category_map)

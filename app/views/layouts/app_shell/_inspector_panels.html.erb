@@ -27,8 +27,39 @@
         <dd class="money">&mdash;</dd>
       <% end %>
     </div>
+    <%# #413 [reference]: Expected Income shows once an amount is saved; it is one value per plan, so every current month shows it. %>
+    <% if @budget && @plan_summary && @budget.expected_income.positive? %>
+      <div class="shell-panel-row">
+        <dt>Expected Income</dt>
+        <dd class="money"><%= shell_money(@budget.expected_income) %></dd>
+      </div>
+    <% end %>
   </dl>
-  <button type="button" class="shell-button" disabled title="Expected income is not built yet">Enter your expected income</button>
+  <%# Where the block shows dashes there is nothing to edit against, so no button. The editor is an anchored popover on a native <details>, so it opens without JavaScript. %>
+  <% if @budget && @plan_summary %>
+    <% income = @budget.expected_income %>
+    <% income_error = flash[:expected_income_error] %>
+    <% saved_income_text = format("%.2f", income / 1000.0) %>
+    <% income_text = income_error ? income_error["text"] : saved_income_text %>
+    <% return_to = request.fullpath %>
+    <details class="popover expected-income" id="expected-income" data-controller="popover expected-income" data-action="keydown->popover#keydown popover:dismiss->expected-income#discard" data-expected-income-saved-value="<%= saved_income_text %>"<%= raw " open" if income_error %>>
+      <summary class="shell-button" id="expected-income-trigger" aria-controls="expected-income-panel" aria-haspopup="dialog" data-popover-target="trigger" data-action="click->popover#toggle keydown->popover#triggerKey"><%= income.positive? ? "Edit your income" : "Enter your expected income" %></summary>
+      <div id="expected-income-panel" class="popover__panel expected-income__panel" role="dialog" aria-labelledby="expected-income-label" data-popover-name="Expected income" data-popover-target="panel">
+        <%= form_with url: users_budget_expected_income_path(@budget.public_id), method: :patch, scope: :expected_income, data: { turbo: false } do |form| %>
+          <input type="hidden" name="return_to" value="<%= return_to %>">
+          <div class="field<%= ' field--invalid' if income_error %>" data-expected-income-target="field">
+            <label class="field__label" id="expected-income-label" for="expected_income_amount">Expected Income</label>
+            <input class="field__input field__input--money" id="expected_income_amount" name="expected_income[amount]" value="<%= income_text %>" inputmode="decimal" autocomplete="off" data-expected-income-target="input" aria-describedby="expected-income-error"<%= raw(' aria-invalid="true" autofocus') if income_error %>>
+            <span class="field__error" id="expected-income-error" data-expected-income-target="error" role="alert"<%= ' hidden' unless income_error %>><%= income_error["message"] if income_error %></span>
+          </div>
+          <div class="expected-income__actions">
+            <button type="button" class="btn btn--secondary" data-action="popover#cancel">Cancel</button>
+            <button type="submit" class="btn btn--primary">Save</button>
+          </div>
+        <% end %>
+      </div>
+    </details>
+  <% end %>
 </section>
 <section class="shell-panel" aria-labelledby="shell-auto-title">
   <h2 id="shell-auto-title" class="shell-panel-title">Auto-Assign</h2>

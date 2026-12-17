@@ -4,7 +4,7 @@ require "test_helper"
 # whether the number comes from the reference (T) or is an engineering check.
 # The other IDs are covered in split_editor_test, register_transactions_test,
 # register_transfers_test and transaction_transfer_characterization_test.
-# TX-SPLIT-02 (Auto-Distribute) is held and not built here.
+# TX-SPLIT-02 (Auto-Distribute) is verified separately in the Chrome editor tests.
 class TransactionEditorVerificationTest < ActionDispatch::IntegrationTest
   TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
 
