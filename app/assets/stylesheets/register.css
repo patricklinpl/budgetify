@@ -196,7 +196,6 @@
 /* #65 Flag menu: opens upward from the bottom bar. Six flags with a number badge, Clear on top when a selected row is flagged. */
 /* The register scrolls its rows by stacking them under 1200px, so the wrap no longer clips: the Flag menu opens above the bottom bar and must not be cut off. */
 .register-page .data-table-wrap { overflow: visible; }
-.register-flag-menu__list { top: auto; bottom: 100%; margin: 0 0 2px; }
 .register-flag-menu .menu__item { align-items: center; }
 .register-flag-menu__name { flex: 1; }
 .register-flag-menu__key { font: inherit; font-size: 0.8em; padding: 0 0.4rem; border: 1px solid var(--color-border-strong); border-radius: 999px; }
