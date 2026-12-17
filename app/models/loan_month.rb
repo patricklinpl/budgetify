@@ -59,13 +59,17 @@ class LoanMonth
   # How far the held rows are from the target, signed.
   def gap = held - target
 
-  # An Undo or Redo may leave a month that was `before` off its target as it is
-  # or nearer to it, never further off and never on the other side of it.
-  def no_worse_than?(before)
+  # An Undo or Redo may leave a month that was `before` off its target (a gap
+  # of `before_gap`, holding `before_held`) as it is or nearer to it: settled,
+  # or with a gap that did not grow, did not change sign, and with held
+  # interest that did not fall. The target is limited by the month's payments,
+  # so a smaller gap alone can come from a target that fell with the payments
+  # while the interest was lost.
+  def no_worse_than?(before_gap, before_held)
     return true if settled?
 
     now = gap
-    now.abs <= before.abs && now * before >= 0
+    now.abs <= before_gap.abs && now * before_gap >= 0 && held >= before_held
   end
 
   # What an Undo step guards: the live held-back rows, and what they were

@@ -165,7 +165,7 @@ class TransactionWriter
   def loan_rows_for(transaction)
     sides = [ transaction, transaction.transfer_transaction ].compact
     loans = (sides.map(&:account) + [ transaction.transfer_account ]).compact.select(&:loan?).uniq
-    sides.product(loans).flat_map { |row, loan| loan.loan_payment_side_rows_for(row).to_a }.uniq
+    sides.product(loans).flat_map { |row, loan| loan.loan_payment_side_rows_for(row).where(date: row.date.all_month).to_a }.uniq
   end
 
   # This transaction's own account and category effects and its non-deleted
@@ -437,7 +437,7 @@ class TransactionWriter
         []
       end
       loans = accounts.compact.select(&:loan?).uniq
-      loans.each { |loan| @loan_step.note(LoanMonth.of(loan.id, row.date)) }
+      loans.each { |loan| @loan_step.note(LoanMonth.of(loan.id, row.date), link: true) }
       loans.any?
     end
 
