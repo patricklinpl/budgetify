@@ -44,11 +44,14 @@ module Users
     # saves nothing (FRM-02, FRM-05).
     #
     # #409: an optional `month` ("YYYY-MM") names the current month or the
-    # month after it; anything else is a 404 and writes nothing. The reply
+    # month after it. A malformed value is a 404; a well-formed month that is no
+    # longer allowed (a page left open across a month change) redirects to the
+    # plan with an alert. Neither writes anything. [engineering] The reply
     # returns to the page the editor was on.
     def assign
       month = assign_month
       return head :not_found if month.nil?
+      return redirect_to users_budget_path(@budget.public_id), alert: "The month changed. Nothing was saved." if month == :refused
 
       text = params.dig(:assigned, :amount).to_s
       parsed = AssignedExpression.parse(text)
@@ -307,17 +310,20 @@ module Users
       replacement = nil
       if params[:replacement_id].present?
         replacement = @budget.categories.find_by(public_id: params[:replacement_id])
-        if replacement.nil?
-          @errors = [ "Choose a replacement from the list." ]
-          @name = @category.name
-          load_removal
-          return render(:edit, status: :unprocessable_entity)
-        end
+        raise CategoryRemoval::Blocked, "Choose a replacement from the list." if replacement.nil?
       end
-      CategoryRemoval.delete_category!(@category, replacement: replacement, return_assigned: params[:return_assigned] == "1")
-      redirect_to users_budget_path(@budget.public_id), notice: "Category deleted."
+      result = CategoryRemoval.delete_category!(@category, replacement: replacement, return_assigned: params[:return_assigned] == "1",
+        user: Current.user, digest: params[:impact_digest].to_s)
+      notice = if replacement then "Category deleted. Everything moved to #{replacement.name}."
+      elsif result[:assigned_months].positive? then "Category deleted. Assigned money returned to Ready to Assign."
+      else "Category deleted."
+      end
+      notice += " #{CategoryRemoval.views_notice(result[:removed_views])}" if result[:removed_views].any?
+      redirect_to users_budget_path(@budget.public_id), notice: notice
     rescue CategoryRemoval::Blocked => e
       @errors = [ e.message ]
+      @selected = params[:replacement_id].to_s
+      @removal_error = true
       @name = @category.name
       load_removal
       render :edit, status: :unprocessable_entity
@@ -325,8 +331,8 @@ module Users
 
     private
       # The month an assignment is for: no `month` is the current month, "YYYY-MM"
-      # may be the current or the next month. Nil for anything else (a past or
-      # later month, a malformed value, an array or hash).
+      # may be the current or the next month. :refused for a well-formed month
+      # that is neither; nil for a malformed value, an array or a hash.
       def assign_month
         current = Date.current.beginning_of_month
         return current unless params.key?(:month)
@@ -335,7 +341,7 @@ module Users
         return unless token.is_a?(String) && token.match?(/\A[0-9]{4}-(0[1-9]|1[0-2])\z/)
 
         month = Date.iso8601("#{token}-01")
-        month if month == current || month == current.next_month
+        month == current || month == current.next_month ? month : :refused
       end
 
       def assign_page_path(month)
@@ -343,6 +349,11 @@ module Users
       end
 
       def render_assign_error(text, message, month = Date.current.beginning_of_month)
+        # A category deleted by another request has no row to show the error in.
+        unless Category.uncached { @budget.categories.not_deleted.exists?(id: @category.id) }
+          return redirect_to assign_page_path(month), alert: "#{message} Nothing was changed."
+        end
+
         @assign_error = { id: @category.public_id, text: text, message: "#{message} Nothing was changed." }
         response.set_header("X-Budgetify-Assignment-Rejected", "true")
         if month > Date.current.beginning_of_month
@@ -467,9 +478,9 @@ module Users
 
       def load_removal
         @impact = CategoryRemoval.impact([ @category ])
-        @replacements = @budget.categories.not_deleted
-          .where(internal: false, hidden: false, payment_account_id: nil).where.not(id: @category.id)
-          .joins(:category_group).where(category_groups: { hidden: false, deleted: false }).order("category_groups.name, categories.name")
+        @digest = CategoryRemoval.digest([ @category ])
+        @state = CategoryRemoval.state(@impact)
+        @replacements = CategoryRemoval.replacements(@budget, [ @category.id ])
       end
   end
 end

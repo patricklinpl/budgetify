@@ -9,6 +9,8 @@ class NextMonthAssignTest < ActionDispatch::IntegrationTest
   TURBO = { "X-Turbo-Request-Id" => "t" }.freeze
 
   setup do
+    # The labels name December and January, so the clock is fixed (travel_back runs by itself).
+    travel_to Date.new(2026, 12, 15)
     @user = User.create!(email_address: "nextmonth@example.com", password: "password123")
     sign_in_as(@user)
     @budget = PlanLifecycle.create_plan(@user, name: "Next plan")
@@ -81,7 +83,7 @@ class NextMonthAssignTest < ActionDispatch::IntegrationTest
     assert_select "form.budget-grid__assigned", count: 0
   end
 
-  test "assign takes the current month, the next month or nothing; any other month is a 404 that writes nothing" do
+  test "assign takes the current month, the next month or nothing; a malformed month is a 404 and nothing is written" do
     assign("5", month: :missing)
     assert_redirected_to users_budget_path(@budget.public_id)
     assert_equal 5_000, assigned(@transportation, @december)
@@ -94,7 +96,7 @@ class NextMonthAssignTest < ActionDispatch::IntegrationTest
     assert_redirected_to users_budget_path(@budget.public_id, month: @token)
     assert_equal 7_000, assigned(@transportation, @january)
 
-    [ @december.prev_month.strftime("%Y-%m"), @january.next_month.strftime("%Y-%m"), "2026-13", "nope", "", "2027-1", "2027-01-01" ].each do |bad|
+    [ "2026-13", "nope", "", "2027-1", "2027-01-01" ].each do |bad|
       assert_no_difference -> { MonthCategory.sum(:budgeted) } do
         assign("9", month: bad)
       end
@@ -105,6 +107,50 @@ class NextMonthAssignTest < ActionDispatch::IntegrationTest
       assert_response :not_found
       patch assign_users_budget_category_path(@budget.public_id, @transportation.public_id), params: { assigned: { amount: "9" }, month: { a: @token } }, headers: TURBO
       assert_response :not_found
+    end
+  end
+
+  test "[engineering] a well-formed month that is no longer allowed redirects to the plan with an alert and writes nothing" do
+    [ @december.prev_month.strftime("%Y-%m"), @january.next_month.strftime("%Y-%m") ].each do |gone|
+      assert_no_difference -> { MonthCategory.sum(:budgeted) } do
+        assign("9", month: gone)
+      end
+      assert_redirected_to users_budget_path(@budget.public_id)
+      follow_redirect!
+      assert_select "p[role=alert]", text: "The month changed. Nothing was saved."
+    end
+  end
+
+  test "a December plan page left open into January refuses its own form instead of writing to January" do
+    get users_budget_path(@budget.public_id)
+    assert_select "form.budget-grid__assigned[action*=?]", "/assign?month=#{@december.strftime('%Y-%m')}"
+
+    travel_to Date.new(2027, 2, 3) do
+      assert_no_difference -> { MonthCategory.sum(:budgeted) } do
+        assign("9", month: @december.strftime("%Y-%m"))
+      end
+      assert_redirected_to users_budget_path(@budget.public_id)
+    end
+  end
+
+  test "a category deleted in another tab redirects with its alert, on the next-month page and on the plan page" do
+    gone = @budget.categories.find_by!(name: "Entertainment")
+    original = MoneyMove.method(:assign!)
+    refuse = lambda do |**|
+      gone.update!(deleted: true)
+      raise MoneyMove::Refused, "Enter an amount greater than zero."
+    end
+    [ [ @token, users_budget_path(@budget.public_id, month: @token) ], [ :missing, users_budget_path(@budget.public_id) ] ].each do |month, path|
+      gone.update!(deleted: false)
+      MoneyMove.define_singleton_method(:assign!, &refuse)
+      begin
+        assign("5", month: month, category: gone)
+      ensure
+        MoneyMove.define_singleton_method(:assign!, &original)
+      end
+      assert_redirected_to path
+      follow_redirect!
+      assert_select "p[role=alert]", text: /Nothing was changed/
     end
   end
 
@@ -126,6 +172,24 @@ class NextMonthAssignTest < ActionDispatch::IntegrationTest
     assert_select ".field__error", text: /Nothing was changed/
     assert_select "h2", text: /preview/
     assert_equal 0, assigned(@transportation, @january)
+  end
+
+  test "a reload of the next-month page clears Undo as on the plan page; the redirect back keeps it; a past month changes nothing" do
+    undo_path = users_budget_undo_path(@budget.public_id)
+    [ [ @token, users_budget_path(@budget.public_id, month: @token) ], [ :missing, users_budget_path(@budget.public_id) ] ].each do |month, path|
+      assign("40", month: month)
+      follow_redirect!
+      assert_select "form[action=?] button:not([disabled])", undo_path, text: "Undo"
+
+      steps = UndoStep.count
+      add_in(@december.prev_month, 1_000)
+      get users_budget_path(@budget.public_id, month: @december.prev_month.strftime("%Y-%m"))
+      assert_response :success
+      assert_equal steps, UndoStep.count, "a past month keeps the history"
+
+      get path
+      assert_select "form[action=?] button[disabled]", undo_path, text: "Undo"
+    end
   end
 
   test "Undo and Redo work on the next-month page and return to it" do

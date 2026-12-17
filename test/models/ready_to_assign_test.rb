@@ -8,6 +8,8 @@ require "test_helper"
 # January: January 750.00, December 790.00.
 class ReadyToAssignTest < ActiveSupport::TestCase
   setup do
+    # The labels name December and January, so the clock is fixed (travel_back runs by itself).
+    travel_to Date.new(2026, 12, 15)
     @user = User.create!(email_address: "rta410@example.com", password: "password123")
     @budget = PlanLifecycle.create_plan(@user, name: "RTA plan")
     @december = Date.current.beginning_of_month
@@ -74,6 +76,26 @@ class ReadyToAssignTest < ActiveSupport::TestCase
     assert_equal 830_000, figure(@december).total
     assert_equal 790_000, figure(@january).total
     assert_not_includes lines(@december).keys, "Assigned in future"
+  end
+
+  test "past months have no Assigned in future line and subtract nothing [engineering] [unverified]" do
+    # 3,000.00 of income in each of October, November and December, each assigned in its own month.
+    plan = PlanLifecycle.create_plan(@user, name: "Past months")
+    writer = TransactionWriter.new(plan)
+    account = Account.open!(budget: plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 0 })
+    inflow = plan.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
+    rent = plan.category_groups.create!(name: "Fixed").categories.create!(budget: plan, name: "Rent")
+    [ Date.new(2026, 10, 1), Date.new(2026, 11, 1), @december ].each do |month|
+      writer.persist_new!(writer.build("account_id" => account.public_id, "date" => (month + 2).iso8601, "amount" => 3_000_000,
+        "category_id" => inflow.public_id, "payee_name" => "Pay"))
+      MoneyMove.assign!(budget: plan, category: rent, month: month, amount: 3_000_000, user: @user)
+    end
+
+    [ Date.new(2026, 10, 1), Date.new(2026, 11, 1), @december ].each do |month|
+      figure = ReadyToAssign.for(plan, month)
+      assert_equal 0, figure.total, month.to_s
+      assert_not_includes figure.lines.map(&:label), "Assigned in future", month.to_s
+    end
   end
 
   test "a negative sum of later assignments never raises the total [engineering] [unverified]" do
@@ -158,7 +180,9 @@ class ReadyToAssignTest < ActiveSupport::TestCase
         later = MonthCategory.joins(:category).where(categories: { budget_id: budget.id, internal: false }).where("month_categories.month > ?", month).sum(:budgeted)
         figure.lines.each { |line| seen[line.label[/\A(Cash overspending|Assigned in future|Inflow from Debt|Inflows|Ready to Assign left)/]] += 1 }
         assert_equal figure.total, figure.lines.sum(&:amount), "plan #{index}, #{month}: lines vs total"
-        assert_equal MonthSerializer.new(budget, month).as_json.fetch(:to_be_budgeted) - [ later, 0 ].max, figure.total, "plan #{index}, #{month}: total vs API"
+        # [engineering] [unverified] A month before the current one subtracts nothing.
+        subtracted = month < base ? 0 : [ later, 0 ].max
+        assert_equal MonthSerializer.new(budget, month).as_json.fetch(:to_be_budgeted) - subtracted, figure.total, "plan #{index}, #{month}: total vs API"
       end
     end
     # The generated plans must exercise the harder lines, or the sums prove little.

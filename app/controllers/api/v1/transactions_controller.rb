@@ -107,7 +107,7 @@ module Api
         transaction = nil
         duplicate = false
         Transaction.transaction do
-          transaction = writer.build(attributes)
+          transaction = writer.build(attributes, true)
 
           # import_id dedupe is per account (spec: NewTransaction.import_id).
           if attributes["import_id"].present? &&
@@ -147,7 +147,7 @@ module Api
         # validation or lookup failure after reversal must not leave
         # balances reduced (issue #33: account balances update from
         # transaction writes).
-        Transaction.transaction { writer.update!(transaction, attributes, rebuild_subs: true) }
+        Transaction.transaction { writer.update!(transaction, attributes, rebuild_subs: true, api_rules: true) }
         render_data({
           transaction_ids: [ transaction.public_id ],
           transaction: TransactionSerializer.detail_as_json(transaction.reload),
@@ -179,7 +179,7 @@ module Api
               raise ActiveRecord::Rollback
             end
             begin
-              writer.update!(transaction, attributes.except("id"), rebuild_subs: false)
+              writer.update!(transaction, attributes.except("id"), rebuild_subs: false, api_rules: true)
             rescue TransactionWriter::Gone
               # #472 Deleted since the lookup: as an unknown id.
               render_bad_request("A transaction was not found for the given id or import_id.")
@@ -229,7 +229,7 @@ module Api
             # lookup and the insert cannot straddle a concurrent payee write.
             # Entries still succeed or fail one at a time, as before.
             Transaction.transaction do
-              transaction = writer.build(attributes)
+              transaction = writer.build(attributes, true)
 
               # import_id dedupe is per account, including repeats within
               # the same bulk request (spec: NewTransaction.import_id).

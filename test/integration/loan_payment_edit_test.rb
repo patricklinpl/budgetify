@@ -44,6 +44,23 @@ class LoanPaymentEditTest < ActionDispatch::IntegrationTest
     assert_equal(-50_000, @source.reload.amount)
   end
 
+  test "[engineering] a memo-only edit of a split payment keeps an amount with a fraction of a cent" do
+    writer = TransactionWriter.new(@plan)
+    source = Transaction.transaction do
+      writer.persist_new!(writer.build({ "account_id" => @cash.public_id, "transfer_account_id" => @loan.public_id, "date" => Date.current.iso8601, "amount" => -12_345,
+        "subtransactions" => [ { "amount" => -2_345, "category_id" => @cat.public_id }, { "amount" => -10_000, "category_id" => @cat.public_id } ] }))
+    end
+    editor = "#{@base}/accounts/#{@loan.public_id}/loan_payments/#{source.transfer_transaction.public_id}"
+    get "#{editor}/edit"
+    shown = css_select("input[name='payment[amount]']").first["value"]
+    patch editor, params: { payment: { amount: shown, date: Date.current.iso8601, memo: "noted", from_account_id: @cash.public_id } }
+    assert_response :redirect
+    assert_equal [ -12_345, "noted" ], source.reload.values_at(:amount, :memo)
+    patch editor, params: { payment: { amount: "13", date: Date.current.iso8601, memo: "noted", from_account_id: @cash.public_id } }
+    assert_response :unprocessable_entity
+    assert_equal(-12_345, source.reload.amount)
+  end
+
   test "a future date is refused and nothing changes" do
     patch_payment(date: (Date.current + 1).iso8601)
     assert_response :unprocessable_entity

@@ -48,7 +48,7 @@ class CategoryRemovalApiTest < ActionDispatch::IntegrationTest
     assert_equal 800_000, @account.reload.balance
   end
 
-  test "scheduled items and money movements follow the replacement" do
+  test "scheduled items follow the replacement" do
     group = @plan.category_groups.create!(name: "G")
     source = group.categories.create!(budget: @plan, name: "S")
     destination = group.categories.create!(budget: @plan, name: "D")
@@ -164,23 +164,44 @@ class CategoryRemovalApiTest < ActionDispatch::IntegrationTest
     assert_equal 1, Transaction.not_deleted.where(category_id: source.id).count
   end
 
-  test "a category with a target is refused until the target is removed, and nothing changes" do
+  test "a target never blocks a delete, and the replacement keeps its own target [reference: #56 Nov 23]" do
     group = @plan.category_groups.create!(name: "Goals")
     category = group.categories.create!(budget: @plan, name: "Saving", goal_type: "NEED", goal_target: 50_000)
-    other = group.categories.create!(budget: @plan, name: "Other")
+    other = group.categories.create!(budget: @plan, name: "Other", goal_type: "NEED", goal_target: 7_000)
+    spend(category, -1000)
     delete "#{@path}/categories/#{category.public_id}", headers: @headers
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_entity, "history still needs a replacement"
     assert_equal 1, response.parsed_body.dig("impact", "targets")
     delete "#{@path}/categories/#{category.public_id}", params: { replacement_category_id: other.public_id }, headers: @headers
-    assert_response :unprocessable_entity
-    delete "#{@path}/category_groups/#{group.public_id}", headers: @headers
-    assert_response :unprocessable_entity
-    assert_not category.reload.deleted
-    assert_equal 50_000, category.goal_target
-    patch "#{@path}/categories/#{category.public_id}", params: { category: { goal_target: nil } }, headers: @headers, as: :json
     assert_response :ok
-    delete "#{@path}/categories/#{category.public_id}", headers: @headers
+    assert category.reload.deleted
+    assert_equal 7_000, other.reload.goal_target
+    target_group = @plan.category_groups.create!(name: "More goals")
+    target_group.categories.create!(budget: @plan, name: "Saving 2", goal_type: "NEED", goal_target: 1_000)
+    delete "#{@path}/category_groups/#{target_group.public_id}", headers: @headers
     assert_response :ok
+    assert target_group.reload.deleted
+  end
+
+  test "money movements are not a reason to refuse and keep the deleted category" do
+    group = @plan.category_groups.create!(name: "Moves")
+    source = group.categories.create!(budget: @plan, name: "From")
+    other = group.categories.create!(budget: @plan, name: "To")
+    movement_group = @plan.money_movement_groups.create!(group_created_at: Time.current, month: @month, performed_by_user: @user)
+    movement = MoneyMovement.create!(budget: @plan, money_movement_group: movement_group, month: @month, moved_at: Time.current, performed_by_user: @user,
+      from_category: source, to_category: other, amount: 100)
+    delete "#{@path}/categories/#{source.public_id}", headers: @headers
+    assert_response :ok
+    assert_equal [ source.id, other.id ], movement.reload.then { |m| [ m.from_category_id, m.to_category_id ] }
+  end
+
+  test "a missing or invalid token is 401 on both delete endpoints" do
+    group = @plan.category_groups.create!(name: "Locked")
+    delete "#{@path}/category_groups/#{group.public_id}"
+    assert_response :unauthorized
+    delete "#{@path}/categories/anything", headers: { "Authorization" => "Bearer nope" }
+    assert_response :unauthorized
+    assert_not group.reload.deleted
   end
 
   test "unknown ids and other users' resources are 404" do

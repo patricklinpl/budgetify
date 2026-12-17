@@ -49,11 +49,28 @@ class NextMonthAssignSystemTest < ApplicationSystemTestCase
     assert_selector "[data-testid='assigned-editor-#{@category.public_id}']", text: "$40.00"
     assert_selector "dd.money button", text: "$960.00"
 
+    # Ctrl+Y redoes the next-month step and Ctrl+Z undoes it again.
+    find("body").send_keys([ :control, "y" ])
+    assert_selector "[data-testid='assigned-editor-#{@category.public_id}']", text: "$55.00"
+    assert_selector "dd.money button", text: "$945.00"
+    find("body").send_keys([ :control, "z" ])
+    assert_selector "[data-testid='assigned-editor-#{@category.public_id}']", text: "$40.00"
+    assert_selector "dd.money button", text: "$960.00"
+
     find("[data-testid=ready-breakdown-trigger]").click
     assert_selector "#ready-breakdown-panel", visible: :visible
     assert_selector "#ready-breakdown-panel dt", text: "Ready to Assign left over from #{@december.strftime('%B')}"
-    find("[data-testid=ready-breakdown-trigger]").send_keys(:escape)
+    # Focus goes to the panel; Escape closes it and returns focus to the button.
+    assert_equal find("#ready-breakdown-panel").native, page.driver.browser.switch_to.active_element
+    page.driver.browser.action.send_keys(:escape).perform
     assert_no_selector "#ready-breakdown-panel", visible: :visible
     assert_equal find("[data-testid=ready-breakdown-trigger]").native, page.driver.browser.switch_to.active_element
+
+    # It also closes when focus leaves it.
+    find("[data-testid=ready-breakdown-trigger]").click
+    assert_selector "#ready-breakdown-panel", visible: :visible
+    find("#ready-breakdown-panel").send_keys([ :shift, :tab ])
+    find("[data-testid=ready-breakdown-trigger]").send_keys([ :shift, :tab ])
+    assert_no_selector "#ready-breakdown-panel", visible: :visible
   end
 end

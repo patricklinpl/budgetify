@@ -105,11 +105,18 @@ module Users
         month if month != @current_plan_month && month.between?(@first_plan_month, @last_plan_navigation_month)
       end
 
-      # This read-only URL does not rotate or prune the active edit history.
+      # A past month's read-only URL does not rotate or prune the active edit
+      # history. The next month has an editor, so a reload of it rotates as a
+      # reload of the plan page does. [reference] undo_tracking.rb
       def document_load?
-        return false if action_name == "show" && params.key?(:month)
+        return false if action_name == "show" && past_month_param?
 
         super
+      end
+
+      def past_month_param?
+        value = params[:month]
+        value.is_a?(String) && value.match?(/\A[0-9]{4}-(0[1-9]|1[0-2])\z/) && Date.iso8601("#{value}-01") < Date.current.beginning_of_month
       end
 
       def load_grid

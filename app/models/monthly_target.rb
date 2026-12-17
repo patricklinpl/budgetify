@@ -425,7 +425,7 @@ class MonthlyTarget
 
       saved = MonthAssignment.set!(budget: budget, category: category, month: month,
         amount: assigned(category, month) + remaining, user: user)
-      raise Refused, saved.errors.full_messages.to_sentence if saved.errors.any?
+      raise Refused, "#{saved.errors.full_messages.to_sentence}." if saved.errors.any?
 
       remaining
     end

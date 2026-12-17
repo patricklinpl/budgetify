@@ -23,15 +23,17 @@ class PlanMonthPreviewSystemTest < ApplicationSystemTestCase
       assert_button "Snooze target for this month (on)"
       click_link "Back to the plan"
       assert_button "Undo", disabled: false
-      before = [ plan.reload.knowledge, UndoStep.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), PlanMonthNote.count ]
+      before = [ plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), PlanMonthNote.count ]
 
       find("a[aria-label='Next month']").click
       assert_current_path users_budget_path(plan.public_id, month: "2027-01")
       assert_preview(dining, vacation)
       refresh
       assert_preview(dining, vacation)
+      # #409: next month has an editor now, so a reload of it clears Undo as on the plan page.
+      assert_button "Undo", disabled: true
       # #409: next month has Undo and Redo (and their keys) like the plan, so Ctrl+Z is not inert
-      # here; it is covered in next_month_assign_system_test.rb.
+      # here; the key press is covered in next_month_assign_system_test.rb.
       find("a[aria-label='Previous month']").click
       assert_selector "section[aria-label='Budget for December 2026']"
       assert_no_selector "html[data-turbo-preview]", visible: :all
@@ -61,8 +63,8 @@ class PlanMonthPreviewSystemTest < ApplicationSystemTestCase
       assert_current_path users_budget_path(plan.public_id)
       assert_selector "section[aria-label='Budget for December 2026']"
       assert_selector "form.budget-grid__assigned", minimum: 1
-      assert_button "Undo", disabled: false
-      assert_equal before, [ plan.reload.knowledge, UndoStep.order(:id).map(&:attributes), MonthCategory.order(:id).map(&:attributes), PlanMonthNote.count ]
+      assert_button "Undo", disabled: true
+      assert_equal before, [ plan.reload.knowledge, MonthCategory.order(:id).map(&:attributes), PlanMonthNote.count ]
     end
   ensure
     page.execute_script('window.localStorage.removeItem("budgetify.hideAmounts")')

@@ -36,8 +36,14 @@ module UndoTracking
       flash[:undo_keep] = path
     end
 
+    # The kept path may carry a `month` ("/plan?month=2027-01", the next-month
+    # page): it must match the request's path and its month. Other query
+    # parameters were never compared.
     def keep_undo_history_here?
-      flash[:undo_keep].present? && flash[:undo_keep] == request.path
+      kept_path, kept_query = flash[:undo_keep].to_s.split("?", 2)
+      return false if kept_path.blank? || kept_path != request.path
+
+      Rack::Utils.parse_query(kept_query.to_s)["month"] == request.query_parameters["month"]
     end
 
     def undo_history

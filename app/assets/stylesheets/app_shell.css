@@ -888,13 +888,14 @@ a.shell-chip { text-decoration: none; }
 
 /* Ready to Assign breakdown and over-assigned warning (#410). The pill becomes
    a button that opens the anchored popover; the warning sits under it. */
-.shell-pill-group { display: grid; gap: var(--space-1); justify-items: start; }
-.shell-pill-group > .popover { display: block; }
-.shell-pill--button { font: inherit; text-align: start; cursor: pointer; inline-size: max-content; }
+.shell-pill-group { display: grid; gap: var(--space-1); justify-items: start; min-inline-size: min(13rem, 100%); }
+.shell-pill-group > .popover { display: block; justify-self: stretch; }
+.shell-pill--button { font: inherit; text-align: start; cursor: pointer; inline-size: 100%; }
 .shell-pill--button:focus-visible { outline: var(--border-width-focus, 2px) solid var(--color-focus-ring, currentColor); outline-offset: 2px; }
 .shell-pill-warning { margin: 0; font-size: var(--font-size-sm); color: var(--color-status-negative-text); font-weight: var(--font-weight-bold); }
 .ready-breakdown__link { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
-.ready-breakdown__panel { min-inline-size: min(22rem, 90vw); }
+.ready-breakdown__panel { min-inline-size: min(22rem, 90vw); text-align: start; }
+.ready-breakdown__panel:focus-visible { outline: var(--border-width-focus, 2px) solid var(--color-focus-ring, currentColor); outline-offset: 2px; }
 .ready-breakdown__title { margin: 0 0 var(--space-2); font-size: var(--font-size-md); }
 .ready-breakdown__lines { margin: 0; display: grid; gap: var(--space-1); }
 .ready-breakdown__line { display: flex; justify-content: space-between; gap: var(--space-4); }

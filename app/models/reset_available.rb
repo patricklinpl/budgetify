@@ -34,7 +34,9 @@ class ResetAvailable
 
       before = UndoSnapshot.reset_image(category, month)
       assigned = category.month_category_for(month).budgeted.to_i
-      MonthAssignment.set!(budget: budget, category: category, month: month, amount: assigned - current, user: user)
+      saved = MonthAssignment.set!(budget: budget, category: category, month: month, amount: assigned - current, user: user)
+      raise Refused, "#{saved.errors.full_messages.to_sentence}." if saved.errors.any?
+
       record!(history, category, month, before)
       current
     end

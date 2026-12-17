@@ -15,10 +15,15 @@
 # later months. [engineering] The left-over line is the previous month's total
 # BEFORE its own future assignments (830.00 above, not 790.00). The future line
 # is the sum of Assigned over every month after the shown one, over every
-# non-internal category (hidden and payment categories included). It never
-# raises the total: a negative sum (a later month reset below zero) is 0,
-# because that money still sits in this month's categories [unverified: the
-# recording does not show it].
+# non-internal category (hidden and payment categories included), for the
+# current and the next month only. It never raises the total: a negative sum (a
+# later month reset below zero) is 0, because that money still sits in this
+# month's categories [unverified: the recording does not show it].
+#
+# Months BEFORE the current one have no "Assigned in future" line and nothing
+# is subtracted, which is what `main` shows. [engineering] [unverified]: no
+# recording shows a past month with later assignments, and subtracting them
+# would read -3,000.00 for a healthy plan whose later income paid for them.
 class ReadyToAssign
   Line = Struct.new(:label, :amount, keyword_init: true)
 
@@ -31,7 +36,7 @@ class ReadyToAssign
   def initialize(budget, month)
     @month = month
     parts = MonthSerializer::Computation.new(budget, month).parts(month)
-    future = [ future_assigned(budget, month), 0 ].max
+    future = month < Date.current.beginning_of_month ? 0 : [ future_assigned(budget, month), 0 ].max
     prev = month.prev_month.strftime("%B")
     @lines = [
       [ "Ready to Assign left over from #{prev}", parts[:leftover] ],

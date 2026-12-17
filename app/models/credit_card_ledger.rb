@@ -9,7 +9,8 @@
 # change the plan (#440). On a card at 0.00, a purchase and an equal refund
 # on one date are both fully debt [reference:
 # fixtures/undocumented/month_rollover/before_boundary/december.json]; the
-# refund has the lower id there, so lowest id first is ruled out. Outflows
+# refund has the lower id there (in the original recording; the committed file
+# has replaced ids, #440), so lowest id first is ruled out. Outflows
 # first fits that pair and so does entry order: choosing outflows first, and
 # public id as the last tie-break, is [engineering]. A starting balance is
 # what the card held before its other rows, so it leads its date

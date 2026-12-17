@@ -65,7 +65,10 @@ export default class extends Controller {
     if (autofocus) return autofocus
     const field = [ ...panel.querySelectorAll("input:not([type=hidden]), select, textarea") ].find(visible)
     if (field) return field
-    return [ ...panel.querySelectorAll("a[href], button") ].find(visible)
+    const action = [ ...panel.querySelectorAll("a[href], button") ].find(visible)
+    // A panel with only text (the Ready to Assign breakdown) takes focus
+    // itself when it opts in with tabindex, so a screen reader enters it.
+    return action || (panel.hasAttribute("tabindex") ? panel : undefined)
   }
 
   place() {
@@ -114,6 +117,12 @@ export default class extends Controller {
       event.preventDefault()
       this.close(true)
     }
+  }
+
+  // Opt-in (data-action focusout->popover#focusLeft): close when focus moves
+  // to something outside this popover, without taking focus back.
+  focusLeft(event) {
+    if (event.relatedTarget && !this.element.contains(event.relatedTarget)) this.close(false)
   }
 
   triggerKey(event) {

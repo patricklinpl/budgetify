@@ -33,34 +33,6 @@
     </div>
   <% end %>
 
-  <section class="plan-settings__fresh">
-    <% current_month = Date.current.beginning_of_month %>
-    <% format = @budget.currency_format %>
-    <h2>Delete category</h2>
-    <p>
-      This category has <%= pluralize(@impact[:transactions] + @impact[:split_lines], "transaction line") %>,
-      <%= pluralize(@impact[:scheduled_transactions], "scheduled item") %>,
-      <%= pluralize(@impact[:money_movements], "money movement") %>,
-      <%= money_with_exact(format, @impact[:assigned]) %> assigned in total and
-      <%= money_with_exact(format, CategorySerializer.as_json(@category, month: current_month).fetch(:balance)) %> available in <%= current_month.strftime("%B %Y") %>.
-    </p>
-    <% if @impact[:targets].positive? %>
-      <p>It has a target. Target behavior on delete is not established, so deleting is refused until the target is removed.</p>
-    <% end %>
-    <%= form_with url: users_budget_category_path(@budget.public_id, @category.public_id), method: :delete, class: "plan-settings__form" do %>
-      <div class="field">
-        <label class="field__label" for="replacement_id">Move transactions, scheduled items, assigned money and available balance to</label>
-        <select class="field__input" id="replacement_id" name="replacement_id">
-          <option value="">No replacement</option>
-          <% @replacements.each do |replacement| %>
-            <option value="<%= replacement.public_id %>"><%= replacement.category_group.name %>: <%= replacement.name %></option>
-          <% end %>
-        </select>
-      </div>
-      <div class="field">
-        <label><input type="checkbox" name="return_assigned" value="1"> Return assigned money to Ready to Assign (only when there is no replacement and no history)</label>
-      </div>
-      <button type="submit" class="btn btn--destructive">Delete category</button>
-    <% end %>
-  </section>
+  <%= render "users/shared/removal", subject: "category", name: @category.name, url: users_budget_category_path(@budget.public_id, @category.public_id),
+        impact: @impact, digest: @digest, state: @state, replacements: @replacements, budget: @budget, selected: @selected.to_s, errored: @removal_error %>
 </section>

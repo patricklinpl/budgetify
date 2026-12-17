@@ -10,6 +10,7 @@ class UndoHistory
   STALE = "Nothing was changed: the transaction was edited or reconciled after that step, so it cannot be applied safely.".freeze
   TARGET_STALE = "Nothing was changed: the target was edited or the category was deleted after that step, so it cannot be applied safely.".freeze
   ASSIGN_STALE = "Nothing was changed: the assigned amount was changed or the category was deleted after that step, so it cannot be applied safely.".freeze
+  CATEGORY_STALE = "Nothing was changed: the category was deleted after that step, so it cannot be applied safely.".freeze
   CLEARED = "Undo history was cleared because that change cannot be undone.".freeze
 
   class Refused < StandardError; end
@@ -207,6 +208,24 @@ class UndoHistory
         lines = (to[UndoSnapshot::LINES_KEY] || UndoSnapshot.lines_image([ id.to_i ])).fetch(id, {}).values
         raise Refused, STALE unless [ attrs, *lines ].all? { |image| references_live?(image) }
       end
+      check_categories_live!(to)
+    end
+
+    # A transaction or split line the step brings back live must not point to
+    # a category deleted since [engineering]. One query covers every row.
+    def check_categories_live!(to)
+      live_tx = to["tx"].reject { |_, attrs| attrs.nil? || attrs["deleted"] }
+      parents_deleted = @budget.transactions.where(id: to["sub"].values.compact.map { |a| a["transaction_id"] }.uniq - live_tx.keys.map(&:to_i), deleted: true).pluck(:id)
+      live_lines = to["sub"].values.select do |attrs|
+        next false if attrs.nil? || attrs["deleted"]
+
+        parent = to["tx"][attrs["transaction_id"].to_s]
+        parent ? (!parent["deleted"]) : parents_deleted.exclude?(attrs["transaction_id"])
+      end
+      wanted = (live_tx.values + live_lines).filter_map { |attrs| attrs["category_id"] }.uniq
+      return if wanted.empty?
+
+      raise Refused, CATEGORY_STALE unless @budget.categories.not_deleted.where(id: wanted).count == wanted.size
     end
 
     def references_live?(attrs)

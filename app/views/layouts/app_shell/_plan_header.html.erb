@@ -24,7 +24,7 @@
               fmt: @budget.currency_format, trigger: pill, trigger_class: "shell-pill shell-pill--button shell-pill--#{state}" %>
       <% end %>
       <%# #410 [reference] assign_more_than_ready_to_assign.json: below 0.00 the header says so. [unverified] The reference also shows a Fix This button; what it opens was not recorded, so none is built. %>
-      <% if ready&.negative? %><p class="shell-pill-warning" role="status">You assigned more than you have</p><% end %>
+      <% if ready&.negative? %><p class="shell-pill-warning">You assigned more than you have</p><% end %>
     </div>
   </div>
   <ul class="shell-chips" aria-label="Filters">

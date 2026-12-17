@@ -1,6 +1,7 @@
 <%# The Assigned editor of one category row, on the current month's grid and on the
     next month's page. Locals: category, assigned (milliunits), fmt, month_token
-    ("YYYY-MM" for the next month, nil for the current one). %>
+    ("YYYY-MM" for the next month, the current month on the plan page, so a page left open across a month
+    change is refused instead of writing to the new month). %>
 <% err = @assign_error if @assign_error && @assign_error[:id] == category.public_id %>
 <% input_id = "assigned_#{category.public_id}" %>
 <% edit_value = format("%.#{(assigned % 10).zero? ? 2 : 3}f", assigned / 1000.0) %>

@@ -12,8 +12,9 @@ class Category < ApplicationRecord
   # Payments guide). Nil on ordinary categories.
   belongs_to :payment_account, class_name: "Account", optional: true, inverse_of: :payment_category
   # The loan account this category is paired with, when it is one (#66
-  # LOAN-01). The pairing is plain data (see Account#paired_category), so a
-  # category delete leaves it alone. A paired category carries the loan's
+  # LOAN-01). The pairing is plain data (see Account#paired_category). A
+  # category delete moves it to the replacement, or ends it when the
+  # replacement is already paired with another loan (CategoryRemoval). A paired category carries the loan's
   # payments and its Debt Payment Target (LOAN-06).
   has_one :paired_loan_account, class_name: "Account", foreign_key: :paired_category_id, inverse_of: :paired_category
   has_many :month_categories, dependent: :destroy

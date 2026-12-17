@@ -24,12 +24,13 @@
     <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
     <%= render "users/budgets/month_note", month: @snapshot_month %>
   <% end %>
+  <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
   <dl class="shell-panel-list">
     <%# #410 [reference]: clicking Ready to Assign opens the lines that make it up. %>
     <div class="shell-panel-row">
       <dt>Ready to Assign</dt>
       <dd class="money"><%= render "users/budgets/ready_to_assign_breakdown", lines: @snapshot_ready.lines, total: @snapshot_ready.total, month: @snapshot_month, fmt: fmt,
-            trigger: grid_money(fmt, @snapshot_ready.total), trigger_class: "ready-breakdown__link" %></dd>
+            trigger: safe_join([ tag.span("Ready to Assign ", class: "data-table__sr"), grid_money(fmt, @snapshot_ready.total) ]), trigger_class: "ready-breakdown__link" %></dd>
     </div>
     <% [["Assigned", @snapshot_summary[:assigned]], ["Activity", @snapshot_summary[:activity]], ["Available", @snapshot_summary[:available]]].each do |label, amount| %>
       <div class="shell-panel-row">
