@@ -61,13 +61,6 @@ class MonthSerializer
     self.class.summaries(@budget, [ @month ]).first
   end
 
-  private
-    # Cash spent without a category before this month, that is taken from its
-    # Ready to Assign (Computation#uncategorized_cash_overspending).
-    def uncategorized_cash_overspending
-      Computation.new(@budget, @month).uncategorized_cash_overspending(@month)
-    end
-
   # The figures of a list of months, read once: the stored month rows, the
   # card ledger and funding, and the uncategorized cash. Create one per read;
   # nothing is kept beyond it.
@@ -106,7 +99,7 @@ class MonthSerializer
     # category's net card spending (MonthCategory.overspend_split;
     # YNAB docs: cash vs credit overspending; spec:
     # MonthSummary.to_be_budgeted). Uncategorized cash spending is also
-    # deducted from the following month (#uncategorized_cash_overspending).
+    # deducted from the following month (Computation#uncategorized_cash_overspending).
     # Each category is walked once, and its running total carried to the
     # next month asked for.
     def walk(months)
