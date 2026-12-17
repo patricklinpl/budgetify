@@ -99,18 +99,53 @@ class PostedTransactionDeltaTest < ActionDispatch::IntegrationTest
     assert_equal [ children.first, false, parent ], restored.values_at("id", "deleted", "parent_transaction_id")
   end
 
-  test "split parent tombstones respect date, type and category scopes when returning child IDs" do
+  test "scoped split-child filters select the same IDs on a live read, Delete delta and Undo delta" do
     parent, children = create_split!(approved: false)
-    cursor = list(@paths.first).fetch("server_knowledge")
-    delete "#{@paths.first}/#{parent}", headers: auth
-    assert_response :ok
+    approved_parent, approved_children = create_split!(approved: true)
+    exact_date = { since_date: @month.iso8601, until_date: @month.iso8601 }
+    after_date = { since_date: (@month + 1.day).iso8601 }
+    before_date = { until_date: (@month - 1.day).iso8601 }
+    cases = [
+      [ @paths[1], after_date, [] ],
+      [ @paths[1], before_date, [] ],
+      [ @paths[1], exact_date, children + approved_children ],
+      [ @paths[1], { type: "unapproved" }, children ],
+      [ @paths[1], { type: "uncategorized" }, [ children.last, approved_children.last ] ],
+      [ @paths[2], { type: "uncategorized" }, [] ],
+      [ @paths[2], { type: "unapproved" }, [ children.first ] ],
+      [ @paths[3], { type: "unapproved" }, [ children.first ] ],
+      [ @paths[4], exact_date, children + approved_children ]
+    ]
+    cursors = cases.map do |path, filters, current|
+      snapshot = list(path, **filters)
+      assert_equal current.sort, child_ids(snapshot, deleted: false), "live #{path} #{filters}"
+      snapshot.fetch("server_knowledge")
+    end
 
-    path = @paths[2]
-    assert_equal [ [ children.first, true ] ], rows(list(path, last_knowledge_of_server: cursor, type: "unapproved"))
-    assert_empty rows(list(path, last_knowledge_of_server: cursor, type: "uncategorized"))
-    assert_empty rows(list(path, last_knowledge_of_server: cursor, since_date: (@month + 1.day).iso8601))
-    assert_empty rows(list(path, last_knowledge_of_server: cursor, until_date: (@month - 1.day).iso8601))
-    assert_empty rows(list(path))
+    sign_in_as(@user)
+    get users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    [ parent, approved_parent ].each do |id|
+      delete users_budget_account_transaction_path(@plan.public_id, @account.public_id, id), headers: { "X-Turbo-Request-Id" => "delete-#{id}" }
+      assert_response :redirect
+    end
+    deleted_cursors = cases.zip(cursors).map do |(path, filters, changed), cursor|
+      delta = list(path, **filters, last_knowledge_of_server: cursor)
+      deleted_at = delta.fetch("server_knowledge")
+      assert_operator deleted_at, :>, cursor
+      assert_equal changed.sort, child_ids(delta, deleted: true), "removed #{path} #{filters}"
+      assert_empty child_ids(list(path, **filters), deleted: false), "plain removed #{path} #{filters}"
+      assert_empty child_ids(list(path, **filters, last_knowledge_of_server: deleted_at), deleted: true), "equal cursor #{path} #{filters}"
+      deleted_at
+    end
+
+    2.times do
+      post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "undo-#{SecureRandom.hex(3)}" }
+      assert_equal "Undid deleting the transaction.", flash[:undo_status]
+    end
+    cases.zip(deleted_cursors).each do |(path, filters, changed), deleted_at|
+      delta = list(path, **filters, last_knowledge_of_server: deleted_at)
+      assert_equal changed.sort, child_ids(delta, deleted: false), "restored #{path} #{filters}"
+    end
   end
 
   test "delta contracts retain 401, 404.2 and 429 error envelopes" do
@@ -154,6 +189,10 @@ class PostedTransactionDeltaTest < ActionDispatch::IntegrationTest
       get path, headers: auth, params: params
       assert_response :ok
       response.parsed_body.fetch("data")
+    end
+
+    def child_ids(data, deleted:)
+      data.fetch("transactions").select { |row| row["type"] == "subtransaction" && row.fetch("deleted") == deleted }.map { |row| row.fetch("id") }.sort
     end
 
     def rows(data) = data.fetch("transactions").map { |row| row.values_at("id", "deleted") }
