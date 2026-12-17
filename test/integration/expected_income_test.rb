@@ -199,20 +199,39 @@ class ExpectedIncomeTest < ActionDispatch::IntegrationTest
     assert_equal 0, other.reload.expected_income
   end
 
-  test "[engineering] malformed parameters are refused like an unreadable amount" do
-    patch users_budget_expected_income_path(@plan.public_id), params: { expected_income: "oops" }
-    assert_equal 0, stored
-    patch users_budget_expected_income_path(@plan.public_id), params: { expected_income: { amount: [ "1" ] } }
+  test "[engineering] missing, malformed and symbol-only amounts do not clear saved income or add Undo" do
+    save_income("2500")
+    original = money_state
+    [ {}, { expected_income: "oops" }, { expected_income: { unrelated: "1" } },
+      { expected_income: { amount: [ "1" ] } }, { expected_income: { amount: "$" } } ].each do |payload|
+      assert_no_difference -> { UndoStep.count } do
+        patch users_budget_expected_income_path(@plan.public_id), params: payload
+      end
+      assert_equal 2_500_000, stored
+      follow_redirect!
+      assert_select "#expected-income .field__error", text: /Nothing was changed/
+    end
+    assert_equal original, money_state
+    save_income("")
     assert_equal 0, stored
   end
 
-  test "[engineering] Fresh Start copies the value to the new plan, and the original keeps it" do
+  test "[documented] Fresh Start copies the value to the new plan, and the original keeps it" do
     save_income("2500")
     fresh = PlanLifecycle.fresh_start(@plan.reload)
     assert_equal 2_500_000, fresh.expected_income
     assert_equal 2_500_000, @plan.reload.expected_income
     fresh.update_columns(expected_income: 5)
     assert_equal 2_500_000, @plan.reload.expected_income
+  end
+
+  test "[engineering] Fresh Start copies the latest saved amount, not what was read earlier" do
+    save_income("2500")
+    stale = Budget.find(@plan.id)
+    save_income("1800")
+    fresh = PlanLifecycle.fresh_start(stale)
+    assert_equal 1_800_000, fresh.reload.expected_income
+    assert_equal 1_800_000, stored
   end
 
   test "[engineering] the plan's knowledge and a v1 delta do not change" do
