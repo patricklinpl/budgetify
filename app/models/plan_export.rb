@@ -58,9 +58,10 @@ class PlanExport
     categories = @budget.categories.not_deleted.includes(:category_group).where(internal: false).order(:id).to_a
     return quote_row(PLAN_HEADER) if categories.empty?
     rows = [ quote_row(PLAN_HEADER) ]
+    funding = CreditCardFunding.new(@budget)
     months.each do |month|
       categories.each do |category|
-        amounts = CategorySerializer.as_json(category, month: month)
+        amounts = CategorySerializer.as_json(category, month: month, funding: funding)
         group = category.category_group.name
         rows << [ quote(month.strftime("%b %Y")), quote("#{group}: #{category.name}"), quote(group), quote(category.name),
                   money(amounts[:budgeted].to_i), money(amounts[:activity].to_i), money(amounts[:balance].to_i) ].join(",")

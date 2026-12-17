@@ -3,10 +3,18 @@
 # the given plan month, with *_currency and *_formatted companions (spec:
 # CurrencyFormat). Goal fields return null until goals are implemented
 # (spec: nullable goal fields).
+#
+# `funding` is an optional CreditCardFunding for a caller that renders a list
+# of categories in one read, so the card rows are loaded once for the list
+# instead of once for every payment category. Do not keep one across a write;
+# without it each payment category builds its own.
 class CategorySerializer
-  def self.as_json(category, month: nil)
+  def self.as_json(category, month: nil, funding: nil)
     month ||= Date.current.beginning_of_month
-    month_category = category.month_category_for(month)
+    # Read the stored rows before month_category_for, which may build an
+    # unsaved row for the month on a loaded association.
+    stored = stored_rows(category, month)
+    month_category = month_category_for(category, month, stored)
     currency_format = category.budget.currency_format
     if category.payment?
       # Credit Card Payment category: activity is derived (funded credit
@@ -14,8 +22,8 @@ class CategorySerializer
       # assignments. Positive balances carry forward; a red month is cash
       # overspending and resets to zero for the next month (YNAB docs:
       # When Your Credit Card Payment Category is Red).
-      funding = CreditCardFunding.new(category.budget)
-      budgeted_by_month = category.month_categories.where("month <= ?", month).order(:month).to_h { |entry| [ entry.month, entry.budgeted.to_i ] }
+      funding ||= CreditCardFunding.new(category.budget)
+      budgeted_by_month = stored.to_h { |entry| [ entry.month, entry.budgeted.to_i ] }
       months = (budgeted_by_month.keys + funding.active_months(category.payment_account_id, upto: month)).uniq.sort
       balance = 0
       months.each do |entry_month|
@@ -31,7 +39,7 @@ class CategorySerializer
       # (YNAB docs: cash vs credit overspending; spec: Category.balance).
       # A month's own overspend stays visible in that month.
       balance = 0
-      category.month_categories.where("month <= ?", month).order(:month).each do |entry|
+      stored.each do |entry|
         balance += entry.budgeted.to_i + entry.activity.to_i
         balance = 0 if entry.month < month && balance.negative?
       end
@@ -68,6 +76,25 @@ class CategorySerializer
       goal_target_fields(category, currency_format)
     )
   end
+
+  # The category's stored month rows up to the month, oldest first. A list
+  # that loaded them with the categories reads them from there.
+  def self.stored_rows(category, month)
+    rows = category.month_categories
+    return rows.where("month <= ?", month).order(:month).to_a unless rows.loaded?
+
+    rows.select { |entry| entry.persisted? && entry.month <= month }.sort_by(&:month)
+  end
+  private_class_method :stored_rows
+
+  # The row for the month: from the loaded rows when the list loaded them
+  # (an unsaved one when the month has none), otherwise Category#month_category_for.
+  def self.month_category_for(category, month, stored)
+    return category.month_category_for(month) unless category.month_categories.loaded?
+
+    stored.find { |entry| entry.month == month } || category.month_categories.build(month: month)
+  end
+  private_class_method :month_category_for
 
   def self.goal_target_fields(category, currency_format)
     return { goal_target_currency: nil, goal_target_formatted: nil } if category.goal_target.nil?

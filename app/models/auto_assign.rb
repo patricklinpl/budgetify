@@ -127,9 +127,10 @@ class AutoAssign
   # [row, amount] pairs as the other needs.
   def self.payment_needs(budget, month)
     groups = budget.category_groups.not_deleted.where(internal: false, hidden: false).order(:id)
+    funding = CreditCardFunding.new(budget)
     groups.flat_map do |group|
       group.categories.not_deleted.where(internal: false, hidden: false).where.not(payment_account_id: nil).order(:id).filter_map do |category|
-        data = CategorySerializer.as_json(category, month: month)
+        data = CategorySerializer.as_json(category, month: month, funding: funding)
         need = card_shortfall(category, data[:balance].to_i)
         next unless need.positive?
 
