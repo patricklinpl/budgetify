@@ -195,7 +195,7 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
     transfer @checking, @visa, 50_000
     # Paying a card with nothing set aside makes its payment category red,
     # which is deducted once through that category, not as uncategorized.
-    assert_equal 0, MonthSerializer.new(@plan, JAN).send(:uncategorized_cash_overspending)
+    assert_equal 0, MonthSerializer::Computation.new(@plan, JAN).uncategorized_cash_overspending(JAN)
   end
 
   test "uncategorized card rows, tracking rows, deleted rows and opening balances are not counted" do
@@ -203,7 +203,7 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
     spend account("Asset", "otherAsset", 100_000), nil, 40_000
     spend(@checking, nil, 40_000).update!(deleted: true)
     account("Overdrawn", "checking", -5_000)
-    assert_equal 0, MonthSerializer.new(@plan, JAN).send(:uncategorized_cash_overspending)
+    assert_equal 0, MonthSerializer::Computation.new(@plan, JAN).uncategorized_cash_overspending(JAN)
   end
 
   test "the deduction uses two grouped reads of transactions however many rows and months there are" do
@@ -211,7 +211,7 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
       queries = 0
       counter = ->(*, payload) { queries += 1 if payload[:sql].include?("strftime") }
       ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
-        ActiveRecord::Base.uncached { MonthSerializer.new(@plan, JAN).send(:uncategorized_cash_overspending) }
+        ActiveRecord::Base.uncached { MonthSerializer::Computation.new(@plan, JAN).uncategorized_cash_overspending(JAN) }
       end
       queries
     end
@@ -234,6 +234,59 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
     sign_in_as @user
     assert_api_rta JAN, 880_000
     assert_page_rta "$880.00"
+  end
+
+  # Two overspent months in a row, then a card purchase in the month after, and a
+  # card row whose split lines were deleted (#479). Every expected number is worked
+  # out by hand, not read from the code under test. Synthetic data. The rules are
+  # [reference: month_rollover/preview/mixed_overspending.json] (the cash part of an
+  # overspent month comes out of the next month's Ready to Assign, and the category
+  # starts again at zero) and [inferred] (card funding order and deleted lines).
+  #
+  # Ready to Assign: 1,000 income, less 100 and 40 assigned, less the cash shortfalls
+  #   Dec 150 - 100 = 50 (taken in Jan) and Jan 30 (taken in Feb; not 80, because the
+  #   category restarts at zero).
+  #   Dec 1000 - 100 = 900; Jan 900 - 50 = 850; Feb 850 - 40 - 30 = 780.
+  # Groceries available: Dec 100 - 150 = -50; Jan 0 - 30 = -30; Feb 0 + 40 - (25 + 10) = 5.
+  # Payment available (Feb): the category has 40 and its card spending is 35, so all of
+  #   it is funded: Mastercard 10 (a plain row whose old split line was retired, so the
+  #   row counts as a whole, not through its deleted line) and Visa 25.
+  test "two overspent months, a card purchase after them and a deleted split line" do
+    travel_to Time.zone.local(2027, 2, 15, 12)
+    jan = Date.new(2027, 1, 1)
+    feb = Date.new(2027, 2, 1)
+    mastercard = account("Mastercard", "creditCard", 0)
+    assign @groceries, 100_000
+    spend @checking, @groceries, 150_000, date: Date.new(2026, 12, 10)
+    spend @checking, @groceries, 30_000, date: Date.new(2027, 1, 10)
+    assign @groceries, 40_000, month: feb
+    retired_line spend(mastercard, @groceries, 10_000, date: Date.new(2027, 2, 2)), -10_000
+    spend @visa, @groceries, 25_000, date: Date.new(2027, 2, 10)
+
+    assert_equal [ 900_000, 850_000, 780_000 ], [ rta(DEC), rta(jan), rta(feb) ]
+    assert_equal [ -50_000, -30_000, 5_000 ], [ DEC, jan, feb ].map { |month| CategorySerializer.as_json(@groceries.reload, month: month).fetch(:balance) }
+    assert_equal [ 10_000, 25_000 ], [ mastercard, @visa ].map { |card| CategorySerializer.as_json(card.reload.payment_category, month: feb).fetch(:balance) }
+  end
+
+  # activity_dates reads only the card accounts' rows (#479). The result for a card
+  # is the same as when it read every row of the plan: the old query is written out
+  # here, and the months are listed by hand.
+  test "card activity months are the same when only card rows are read" do
+    spend @checking, @groceries, 10_000, date: Date.new(2026, 10, 5)
+    spend @visa, @groceries, 5_000, date: Date.new(2026, 11, 7)
+    spend @visa, nil, 3_000, date: Date.new(2026, 12, 3)
+    transfer @checking, @visa, 20_000
+    split @visa, -9_000, [ { "amount" => -4_000, "category_id" => @groceries.public_id }, { "amount" => -5_000, "category_id" => @dining.public_id } ]
+    funding = CreditCardFunding.new(@plan)
+
+    # Nov (categorized), Dec (the payment transfer and the split); the uncategorized
+    # December row and the checking rows add nothing for the card.
+    assert_equal [ Date.new(2026, 11, 1), Date.new(2026, 12, 1) ], funding.active_months(@visa.id, upto: DEC).sort
+
+    every_row = Transaction.where(budget_id: @plan.id, deleted: false).pluck(:account_id, :date).group_by(&:first).transform_values { |rows| rows.map(&:last).sort }
+    card_rows = funding.send(:activity_dates)
+    assert_equal [ @visa.id ], card_rows.keys
+    assert_equal every_row[@visa.id], card_rows[@visa.id].map(&:first).sort
   end
 
   private
@@ -294,6 +347,11 @@ class NextMonthReadyToAssignTest < ActionDispatch::IntegrationTest
       writer = TransactionWriter.new(@plan)
       writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601,
         "amount" => amount, "payee_name" => "Split store", "cleared" => "uncleared", "subtransactions" => lines))
+    end
+
+    # A line of a split that was undone: kept, marked deleted, and counted nowhere.
+    def retired_line(row, amount)
+      row.sub_transactions.create!(amount: amount, category: row.category, deleted: true)
     end
 
     def transfer(from, to, amount)
