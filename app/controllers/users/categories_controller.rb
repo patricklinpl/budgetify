@@ -319,6 +319,11 @@ module Users
 
     private
       def render_assign_error(text, message)
+        # A category deleted by another request has no row to show the error in.
+        unless Category.uncached { @budget.categories.not_deleted.exists?(id: @category.id) }
+          return redirect_to users_budget_path(@budget.public_id), alert: "#{message} Nothing was changed."
+        end
+
         @month = Date.current.beginning_of_month
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)

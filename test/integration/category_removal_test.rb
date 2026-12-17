@@ -202,6 +202,40 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     assert_nil loan_b.reload.paired_category_id
   end
 
+  test "[engineering] a group with two loan-paired categories ends both pairings, and a deleted loan does not count" do
+    loans = %w[A B].map do |name|
+      category = @group.categories.create!(budget: @plan, name: "Pay #{name}")
+      Account.open!(budget: @plan, attributes: { "name" => "Loan #{name}", "type" => "autoLoan", "balance" => 0, "paired_category_id" => category.id })
+    end
+    history = @group.categories.first
+    MonthAssignment.set!(budget: @plan, category: history, month: @month, amount: 1_000, user: @user)
+    CategoryRemoval.delete_group!(@group, replacement: @dest, user: @user)
+    assert_equal [ nil, nil ], loans.map { |loan| loan.reload.paired_category_id }
+
+    gone = @dest_group.categories.create!(budget: @plan, name: "Gone")
+    live, old = loans
+    live.update!(paired_category_id: gone.id)
+    old.update_columns(deleted: true, paired_category_id: @dest.id)
+    CategoryRemoval.delete_category!(gone, replacement: @dest, user: @user)
+    assert_equal @dest.id, live.reload.paired_category_id
+  end
+
+  test "[engineering] an assignment to a category deleted meanwhile writes nothing and says so on the plan" do
+    category = @group.categories.create!(budget: @plan, name: "Raced")
+    original = MoneyMove.method(:assign!)
+    MoneyMove.define_singleton_method(:assign!) do |**options|
+      Category.where(id: category.id).update_all(deleted: true)
+      original.call(**options)
+    end
+    patch assign_users_budget_category_path(@plan.public_id, category.public_id), params: { assigned: { amount: "5" } }
+    assert_redirected_to users_budget_path(@plan.public_id)
+    follow_redirect!
+    assert_select "[role=alert]", text: "The category was deleted. Nothing was changed."
+    assert_not MonthCategory.exists?(category_id: category.id)
+  ensure
+    MoneyMove.define_singleton_method(:assign!, original) if original
+  end
+
   test "[engineering] a pairing moves to a replacement that is not paired" do
     gone = @group.categories.create!(budget: @plan, name: "Gone loan")
     loan = Account.open!(budget: @plan, attributes: { "name" => "Loan", "type" => "autoLoan", "balance" => 0, "paired_category_id" => gone.id })

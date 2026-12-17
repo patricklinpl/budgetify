@@ -203,11 +203,15 @@ class CategoryRemoval
         @removed_views << view.name
         view.destroy!
       end
-      # [engineering] A replacement already paired with another loan keeps
-      # that pairing: two loans must not share one category, so the deleted
-      # category's pairing ends instead of moving.
-      pairing = @replacement && !Account.where(paired_category_id: @replacement.id).exists? ? @replacement.id : nil
-      Account.where(paired_category_id: ids).update_all(paired_category_id: pairing)
+      # [engineering] Two loans must not share one category. The pairing moves
+      # to the replacement only when one live loan is paired with the deleted
+      # categories and none with the replacement; otherwise the pairings end.
+      # A deleted loan keeps no pairing and does not count.
+      loans = Account.where(paired_category_id: ids)
+      moving = loans.not_deleted.limit(2).pluck(:id)
+      free = @replacement && !Account.not_deleted.where(paired_category_id: @replacement.id).exists?
+      loans.update_all(paired_category_id: nil)
+      Account.where(id: moving).update_all(paired_category_id: @replacement.id) if free && moving.one?
     end
 
     def guard!(impact, digest)
