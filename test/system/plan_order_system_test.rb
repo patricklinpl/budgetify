@@ -231,8 +231,12 @@ class PlanOrderSystemTest < ApplicationSystemTestCase
     assert_text "Moved Item 59."
     rect = "JSON.stringify(document.querySelector(\"button[aria-label='Move Item 59']\").getBoundingClientRect().toJSON())"
     assert_selector "button[aria-label='Move Item 59']"
-    sleep 0.5
-    top, bottom = JSON.parse(page.evaluate_script(rect)).values_at("top", "bottom")
+    top = bottom = nil
+    20.times do # Turbo scrolls to the top first; the row is brought into view just after.
+      top, bottom = JSON.parse(page.evaluate_script(rect)).values_at("top", "bottom")
+      break if top >= 0 && bottom <= page.evaluate_script("window.innerHeight") + 1
+      sleep 0.2
+    end
     assert_operator top, :>=, 0
     assert_operator bottom, :<=, page.evaluate_script("window.innerHeight") + 1
   ensure
