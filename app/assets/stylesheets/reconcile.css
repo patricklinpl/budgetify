@@ -18,7 +18,7 @@
 .reconcile-prompt__help { margin: var(--space-3) 0; text-align: center; }
 .reconcile-prompt__help summary { cursor: pointer; color: var(--color-text-link, var(--color-accent)); min-height: 44px; display: flex; align-items: center; justify-content: center; }
 .reconcile-prompt__help p { margin: var(--space-2) 0 0; text-align: left; font-size: var(--font-size-sm); }
-.reconcile-prompt__actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.reconcile-prompt__actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
 .reconcile-prompt__actions form { display: contents; }
-.reconcile-prompt__actions .btn { box-sizing: border-box; min-height: 44px; width: 100%; }
+.reconcile-prompt__actions .btn { box-sizing: border-box; min-width: 0; min-height: 44px; width: 100%; white-space: normal; }
 .reconcile-prompt .field__input { box-sizing: border-box; min-height: 44px; width: 100%; }
