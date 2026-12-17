@@ -8,11 +8,20 @@ class MonthAssignment
   # another connection: the second assignment waits, finds the first one's
   # row, and moves the difference from the amount that one stored (last write
   # wins). The read skips the request's query cache, which may hold the row
-  # from an earlier lookup. A failed validation writes nothing, so it returns
+  # from an earlier lookup. A deleted category or a failed validation writes nothing, so it returns
   # the row with its errors without rolling back a caller's transaction.
   def self.set!(budget:, category:, month:, amount:, user:)
     MonthCategory.transaction do
       MonthCategory.uncached do
+        # [engineering] A category deleted meanwhile (another request, a group
+        # deletion) must not get a new month row: check it again here, inside
+        # the write transaction and past the query cache.
+        if Category.where(id: category.id, deleted: true).exists?
+          month_category = category.month_category_for(month)
+          month_category.errors.add(:base, "The category was deleted")
+          next month_category
+        end
+
         month_category = category.month_category_for(month)
         previous = month_category.budgeted.to_i
         month_category.budgeted = amount

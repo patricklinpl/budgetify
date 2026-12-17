@@ -730,14 +730,12 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     end
     visit edit_users_budget_category_path(@plan.public_id, @groceries.public_id)
     wait_for_shell
-    month = Date.current.strftime("%B %Y")
-    selector = ".plan-settings__fresh p:first-of-type"
-    shown = "This category has 1 transaction line, 0 scheduled items, 1 money movement, 143 (exact 143.210) assigned in total and 0 (exact 0.210) available in #{month}."
+    selector = "#removal > p"
+    shown = "1 transaction line, 0 scheduled items and 143 (exact 143.210) assigned in total will move to a replacement category."
     assert_selector selector, exact_text: shown
     assert_equal shown, find(selector).evaluate_script("this.innerText").squish
     within(selector) do
       assert_selector "span.money", exact_text: "143 (exact 143.210)"
-      assert_selector "span.money", exact_text: "0 (exact 0.210)"
     end
     save_screenshot("cat04_exact_delete_impact.png")
 
@@ -746,11 +744,11 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
       settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
     end
     masked_amount = "#{MASK} (#{MASK})"
-    hidden = "This category has 1 transaction line, 0 scheduled items, 1 money movement, #{masked_amount} assigned in total and #{masked_amount} available in #{month}."
+    hidden = "1 transaction line, 0 scheduled items and #{masked_amount} assigned in total will move to a replacement category."
     assert_selector selector, exact_text: hidden
     assert_equal hidden, find(selector).evaluate_script("this.innerText").squish
     within(selector) do
-      assert_selector "span.money", exact_text: masked_amount, count: 2
+      assert_selector "span.money", exact_text: masked_amount, count: 1
       assert_no_text(/143|0\.210|exact/)
     end
     save_screenshot("cat04_exact_delete_impact_masked.png")

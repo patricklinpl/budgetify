@@ -535,7 +535,7 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     gamma = @groceries.category_group.categories.create!(budget: @budget, name: "Gamma")
     @sched.update!(category: gamma)
     split!
-    delete users_budget_category_path(@budget.public_id, gamma.public_id), headers: TURBO
+    delete users_budget_category_path(@budget.public_id, gamma.public_id), params: { impact_digest: CategoryRemoval.digest([ gamma ]) }, headers: TURBO
     assert gamma.reload.deleted
 
     assert_refused

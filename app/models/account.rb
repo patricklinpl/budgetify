@@ -21,8 +21,9 @@ class Account < ApplicationRecord
 
   belongs_to :budget
   # The optional plan category a loan is paired with (#66 LOAN-01). Setup and
-  # a later category delete leave the pairing as plain data: nothing is
-  # assigned or moved by pairing.
+  # a later category delete treat the pairing as plain data: nothing is
+  # assigned or moved by pairing. A delete moves it to the replacement, or ends
+  # it when the replacement is already paired (CategoryRemoval).
   belongs_to :paired_category, class_name: "Category", optional: true
   has_many :transactions, dependent: :destroy
   has_one :transfer_payee, -> { where(deleted: false) }, class_name: "Payee",
