@@ -67,6 +67,18 @@ module UndoSnapshot
     { "month" => month.iso8601, "cat" => { category.id.to_s => figures.slice(*RESET_FIELDS) } }
   end
 
+  # Assigned of the given categories for a month (#408): the only figure an
+  # assign, move or cover step guards and writes back. Read uncached, so the
+  # step's image is what is stored now.
+  def assign_image(categories, month)
+    MonthCategory.uncached do
+      cats = categories.to_h do |category|
+        [ category.id.to_s, { "assigned" => MonthCategory.find_by(category_id: category.id, month: month)&.budgeted.to_i } ]
+      end
+      { "assign" => { "month" => month.iso8601, "cat" => cats } }
+    end
+  end
+
   # The account's reconciled stamp (#63 REC-06): a reconcile step guards it and
   # Undo or Redo writes it back, so Undo of a re-reconciliation shows the
   # earlier "Reconciled ... ago" again.

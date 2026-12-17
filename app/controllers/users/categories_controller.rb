@@ -46,11 +46,16 @@ module Users
       parsed = AssignedExpression.parse(text)
       return render_assign_error(text, parsed.error) if parsed.error
 
-      saved = MonthAssignment.set!(budget: @budget, category: @category, month: Date.current.beginning_of_month, amount: parsed.milliunits, user: Current.user)
+      saved = MoneyMove.assign!(budget: @budget, category: @category, month: Date.current.beginning_of_month, amount: parsed.milliunits, user: Current.user, history: undo_history)
       return render_assign_error(text, "#{saved.errors.full_messages.to_sentence}.") if saved.errors.any?
+
+      announce_undo_notice
+      keep_undo_history_for(users_budget_path(@budget.public_id))
 
       redirect_with_money_notice users_budget_path(@budget.public_id),
         "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(parsed.milliunits) }, "."
+    rescue MoneyMove::Refused => e
+      render_assign_error(text, e.message)
     end
 
     # Cover Overspending (#57 MONEY-04): full deficit coverage only. The page
@@ -64,15 +69,48 @@ module Users
       source = CoverOverspending.eligible(@budget).find_by(public_id: params[:source_id].to_s)
       begin
         expected = params[:expected_deficit].to_s.match?(/\A\d{1,15}\z/) ? params[:expected_deficit].to_i : nil
-        amount = CoverOverspending.cover!(budget: @budget, target: @category, source: source, month: cover_month, user: Current.user, expected_deficit: expected)
+        amount = CoverOverspending.cover!(budget: @budget, target: @category, source: source, month: cover_month, user: Current.user, expected_deficit: expected, history: undo_history)
       rescue CoverOverspending::Refused => e
         load_cover
         @cover_error = helpers.money_message(e.parts + [ " Nothing was changed." ])
         return render(:cover, status: :unprocessable_entity)
       end
+      announce_undo_notice
+      keep_undo_history_for(users_budget_path(@budget.public_id))
       fmt = @budget.currency_format
       redirect_with_money_notice users_budget_path(@budget.public_id),
         "#{@category.name} overspending of ", { "money" => fmt.format_milliunits(amount) }, " covered from #{source.name}."
+    end
+
+    # Move money (#408): a chosen amount from this category to another or to
+    # Ready to Assign, current month only. A refusal changes nothing and the
+    # page keeps the typed amount and the chosen destination.
+    def move
+      load_move
+    end
+
+    def move_create
+      @amount_text = params[:amount].to_s
+      @destination_id = params[:destination_id].to_s
+      begin
+        destination = if @destination_id == "ready_to_assign"
+          MoneyMove::READY_TO_ASSIGN
+        else
+          MoneyMove.destinations(@budget, @category).find_by(public_id: @destination_id)
+        end
+        month = Date.iso8601(params[:month].to_s) if params[:month].to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+        amount = MoneyMove.move!(budget: @budget, source: @category, destination: destination, month: month, amount: MoneyMove.parse_amount(@amount_text),
+          user: Current.user, history: undo_history)
+      rescue MoneyMove::Refused, Date::Error => e
+        load_move
+        @move_error = helpers.money_message(e.is_a?(MoneyMove::Refused) ? e.parts + [ " Nothing was changed." ] : [ MoneyMove::MONTH_CHANGED, " Nothing was changed." ])
+        return render(:move, status: :unprocessable_entity)
+      end
+      announce_undo_notice
+      keep_undo_history_for(users_budget_path(@budget.public_id))
+      to_name = destination == MoneyMove::READY_TO_ASSIGN ? "Ready to Assign" : destination.name
+      redirect_with_money_notice users_budget_path(@budget.public_id),
+        "Moved ", { "money" => @budget.currency_format.format_milliunits(amount) }, " from #{@category.name} to #{to_name}."
     end
 
     # Monthly target (#58 TARGET-01, partial): set the amount, assign the
@@ -278,6 +316,7 @@ module Users
 
     private
       def render_assign_error(text, message)
+        @month = Date.current.beginning_of_month
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)
         @overspent_chip_count, @overspent_chip_kind = PlanGrid.overspent_chip(@grid, budget: @budget, month: Date.current.beginning_of_month)
@@ -366,6 +405,19 @@ module Users
 
       def cover_month
         Date.current.beginning_of_month
+      end
+
+      def load_move
+        @month = cover_month
+        @can_move = MoneyMove.source?(@budget, @category)
+        funding = CreditCardFunding.new(@budget)
+        @available = CoverOverspending.available(@budget, @category, @month, funding: funding)
+        @destinations = MoneyMove.destinations(@budget, @category).preload(:month_categories).map do |destination|
+          [ destination, CoverOverspending.available(@budget, destination, @month, funding: funding) ]
+        end
+        @ready_to_assign = MonthSerializer.new(@budget, @month).as_json.fetch(:to_be_budgeted)
+        @amount_text ||= ""
+        @destination_id ||= "ready_to_assign"
       end
 
       def load_cover

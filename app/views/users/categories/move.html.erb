@@ -1,0 +1,44 @@
+<% content_for :title, "Move money" %>
+<% fmt = @budget.currency_format %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow">Move money</p>
+    <h1 class="app-shell-page-title"><%= @category.name %></h1>
+  </div></div></div>
+<% end %>
+
+<section class="plan-settings">
+  <% if @move_error %>
+    <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"><p><%= @move_error %></p></div>
+  <% end %>
+  <% if !@can_move %>
+    <p>Money cannot be moved from <%= @category.name %> while it or its group is hidden.</p>
+    <%= link_to "Back to the plan", users_budget_path(@budget.public_id), class: "budget-back-link" %>
+  <% elsif @available.positive? %>
+    <p><%= @category.name %> has <%= money_with_exact(fmt, @available) %> available. Moving money lowers its Assigned amount and raises the Assigned amount of the category you choose, or Ready to Assign. Account balances do not change. To move money from Ready to Assign, type an Assigned amount on the plan.</p>
+    <%= form_with url: move_users_budget_category_path(@budget.public_id, @category.public_id), method: :post, class: "plan-settings__form move-form" do %>
+      <input type="hidden" name="month" value="<%= @month.iso8601 %>">
+      <div class="field">
+        <label class="field__label" for="move_amount">Amount to move</label>
+        <input class="field__input field__input--money" id="move_amount" name="amount" value="<%= @amount_text %>" inputmode="decimal" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label class="field__label" for="move_destination">Move to (Available amount shown)</label>
+        <select class="field__input" id="move_destination" name="destination_id" required>
+          <option value="ready_to_assign"<%= " selected" if @destination_id == "ready_to_assign" %> data-private-text="Ready to Assign, <%= DataTableHelper::HIDDEN_AMOUNT %>">Ready to Assign, <%= money_with_exact(fmt, @ready_to_assign, element: false) %></option>
+          <% @destinations.each do |destination, available| %>
+            <% amount = money_with_exact(fmt, available, element: false) %>
+            <option value="<%= destination.public_id %>"<%= " selected" if @destination_id == destination.public_id %> data-private-text="<%= destination.name %>, <%= DataTableHelper::HIDDEN_AMOUNT %>"><%= destination.name %>, <%= amount %></option>
+          <% end %>
+        </select>
+      </div>
+      <div class="plan-settings__actions">
+        <button type="submit" class="btn btn--primary"><span>Move</span></button>
+        <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
+      </div>
+    <% end %>
+  <% else %>
+    <p><%= @category.name %> has no available amount to move.</p>
+    <%= link_to "Back to the plan", users_budget_path(@budget.public_id), class: "budget-back-link" %>
+  <% end %>
+</section>
