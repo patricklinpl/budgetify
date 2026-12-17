@@ -1,7 +1,7 @@
 # Serializes a SubTransaction (spec: SubTransaction schema, nested under
 # TransactionDetail).
 class SubTransactionSerializer
-  def self.as_json(sub)
+  def self.as_json(sub, parent_tombstone: false)
     currency_format = sub.parent_transaction.budget.currency_format
     {
       id: sub.public_id,
@@ -14,7 +14,7 @@ class SubTransactionSerializer
       category_name: sub.category&.name,
       transfer_account_id: sub.transfer_account&.public_id,
       transfer_transaction_id: sub.transfer_transaction&.public_id,
-      deleted: sub.deleted
+      deleted: sub.deleted || parent_tombstone
     }
   end
 end
