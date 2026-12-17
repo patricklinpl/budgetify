@@ -69,12 +69,14 @@ Rails.application.routes.draw do
         member do
           patch :assign
           get :cover
+          get :move
           get :target
           patch "target", action: :target_update, as: :target_update
           delete "target", action: :target_destroy, as: :target_destroy
           post "target/assign", action: :target_assign, as: :target_assign
           post "target/snooze", action: :target_snooze, as: :target_snooze
           post "cover", action: :cover_create, as: :cover_confirm
+          post "move", action: :move_create, as: :move_confirm
         end
       end
       resources :accounts, only: %i[new create edit update destroy], param: :public_id do
