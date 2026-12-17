@@ -31,6 +31,17 @@
   <h2>Menu at the viewport edge</h2>
   <p class="form-affordances">The bar below is fixed to the bottom of the window. Its menus have no room underneath, so they open above their trigger; the one at the right edge lines up with its trigger's right edge.</p>
   <div class="dialog-demo__dock">
+    <div class="popover" data-controller="popover" data-action="keydown->popover#keydown">
+      <button type="button" class="btn btn--secondary" aria-haspopup="dialog" aria-expanded="false" data-popover-target="trigger" data-action="popover#toggle keydown->popover#triggerKey">Reconcile from dock</button>
+      <div class="popover__panel" role="dialog" aria-labelledby="pop-dock-t" data-popover-name="Dock reconcile" data-popover-target="panel" hidden>
+        <p id="pop-dock-t">Is your current balance <strong>$2,468.10</strong>?</p>
+        <p><a href="#popover-balance-help">How do I find my account balance?</a></p>
+        <div class="popover__actions">
+          <button type="button" class="btn btn--secondary" data-choice="no" data-action="popover#dismiss">No</button>
+          <button type="button" class="btn btn--primary" data-choice="yes" data-action="popover#dismiss">Yes</button>
+        </div>
+      </div>
+    </div>
     <div class="menu" data-controller="menu">
       <button type="button" class="btn btn--secondary" aria-haspopup="menu" aria-expanded="false" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">Row actions</button>
       <ul class="menu__list" role="menu" aria-label="Row actions" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
@@ -45,6 +56,30 @@
         <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="export" data-action="menu#choose">Export selected rows</button></li>
         <li role="none"><button type="button" role="menuitem" class="menu__item" data-item="print" data-action="menu#choose">Print</button></li>
       </ul>
+    </div>
+  </div>
+
+  <h2>Anchored popover</h2>
+  <p class="form-affordances">Popover, menu and modal are distinct primitives (#71 reference captures). The popover anchors to its trigger with a pointer, overlays the page without moving it and stays non-modal. Escape and outside click close it with no side effect and focus returns to the trigger. The panel stays in the window: it flips above when there is more room, lines up with the trigger's right edge at the window edge, and scrolls inside a capped height.</p>
+  <div class="popover" data-controller="popover" data-action="keydown->popover#keydown">
+    <button type="button" class="btn btn--secondary" aria-haspopup="dialog" aria-expanded="false" data-popover-target="trigger" data-action="popover#toggle keydown->popover#triggerKey">Reconcile</button>
+    <div class="popover__panel" role="dialog" aria-labelledby="pop-reconcile-t" data-popover-name="Reconcile" data-popover-target="panel" hidden>
+      <p id="pop-reconcile-t">Is your current balance <strong>$1,234.56</strong>?</p>
+      <p><a href="#popover-balance-help">How do I find my account balance?</a></p>
+      <div class="popover__actions">
+        <button type="button" class="btn btn--secondary" data-choice="no" data-action="popover#dismiss">No</button>
+        <button type="button" class="btn btn--primary" data-choice="yes" data-action="popover#dismiss">Yes</button>
+      </div>
+    </div>
+  </div>
+  <p id="popover-balance-help" class="form-affordances">Look at the current balance on your bank or card website, app or latest statement and compare it with the cleared balance here.</p>
+  <div class="popover" data-controller="popover" data-action="keydown->popover#keydown">
+    <button type="button" class="btn btn--secondary" aria-haspopup="dialog" aria-expanded="false" data-popover-target="trigger" data-action="popover#toggle keydown->popover#triggerKey">Due date</button>
+    <div class="popover__panel" role="dialog" aria-label="Due date" data-popover-name="Due date" data-popover-target="panel" hidden>
+      <p>Compact anchored content sits in the same primitive. The calendar grid itself is a feature editor (#58/#70), not part of this panel.</p>
+      <div class="popover__actions">
+        <button type="button" class="btn btn--secondary" data-action="popover#dismiss">Close</button>
+      </div>
     </div>
   </div>
 
