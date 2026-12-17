@@ -56,6 +56,18 @@ class LoanMonth
     loan.closed? ? held <= target : held == target
   end
 
+  # How far the held rows are from the target, signed.
+  def gap = held - target
+
+  # An Undo or Redo may leave a month that was `before` off its target as it is
+  # or nearer to it, never further off and never on the other side of it.
+  def no_worse_than?(before)
+    return true if settled?
+
+    now = gap
+    now.abs <= before.abs && now * before >= 0
+  end
+
   # What an Undo step guards: the live held-back rows, and what they were
   # worked out from. Cleared states are left out: they move no interest.
   def image

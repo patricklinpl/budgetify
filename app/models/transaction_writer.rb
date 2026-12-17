@@ -111,8 +111,7 @@ class TransactionWriter
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
 
     track(:edit, transaction) do
-      note_loan_months!(transaction)
-      transaction.reload # noting may have given the payment its request id
+      transaction.reload if note_loan_months!(transaction) # noting may have given the payment its request id
       old_payment = loan_payment_of(transaction)
       old_rows = loan_rows_for(transaction)
       @loan_step.watch(old_rows)
@@ -146,8 +145,7 @@ class TransactionWriter
   def destroy!(transaction)
     refuse_counterpart!(transaction)
     track(:delete, transaction) do
-      note_loan_months!(transaction)
-      transaction.reload # noting may have given the payment its request id
+      transaction.reload if note_loan_months!(transaction) # noting may have given the payment its request id
       payment = loan_payment_of(transaction)
       rows = loan_rows_for(transaction)
       @loan_step.watch(rows)
@@ -438,7 +436,9 @@ class TransactionWriter
       else
         []
       end
-      accounts.compact.select(&:loan?).uniq.each { |loan| @loan_step.note(LoanMonth.of(loan.id, row.date)) }
+      loans = accounts.compact.select(&:loan?).uniq
+      loans.each { |loan| @loan_step.note(LoanMonth.of(loan.id, row.date)) }
+      loans.any?
     end
 
     # The loan month a recorded Interest row is in, or nil.

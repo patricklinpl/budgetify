@@ -26,11 +26,13 @@ class LoanStep
     @created = []
   end
 
-  # Call before the month's payments or rows change; later calls do nothing.
+  # Call before the month's payments or rows change. Old rows are linked on
+  # every call, so a payment moved earlier in a bulk write leaves the rows of
+  # its date to the payment still there; the image is taken once.
   def note(month)
+    month.link_old_rows!
     return if @months.key?(month.key)
 
-    month.link_old_rows!
     @months[month.key] = month.image
     watch(month.side_rows.to_a)
   end

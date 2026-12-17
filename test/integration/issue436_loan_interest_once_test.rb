@@ -400,6 +400,117 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     assert_equal before, snapshot
   end
 
+  # ---- a month that is off its target before the step ----
+
+  def change_rate(rate) = @loan.reload.update!(interest_rate: rate)
+
+  test "Undo is refused when the rate changed and another session paid, through the browser" do
+    post users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: form(50_000)
+    elsewhere = open_session
+    elsewhere.post session_path, params: { email_address: @user.email_address, password: "password123" }
+    elsewhere.post users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: form(50_000).deep_merge(transaction: { date: (DECEMBER + 1).iso8601 })
+    assert_balance(-402_080)
+    change_rate(6)
+    post users_budget_undo_path(@plan.public_id)
+    assert_equal UndoHistory::STALE, flash[:undo_status]
+    assert_balance(-402_080)
+  end
+
+  test "Undo is refused when a v1 payment in an earlier month moved the target" do
+    pay(50_000)
+    post "/v1/plans/#{@plan.public_id}/transactions", headers: @api, as: :json,
+      params: { transaction: { account_id: @checking.public_id, date: (DECEMBER + 1).iso8601, amount: -50_000, payee_id: @loan.transfer_payee.public_id } }
+    pay(100_000, date: NOVEMBER, token: nil)
+    assert_refused
+  end
+
+  test "Undo is refused when a fee in an earlier month moved the target" do
+    pay(50_000)
+    pay(50_000, date: DECEMBER + 1, token: "elsewhere")
+    @loan.reload.record_loan_activity!(kind: "fee", amount: 25_000, date: NOVEMBER, history: history("elsewhere"))
+    assert_refused
+  end
+
+  test "an old step without an image is refused when a rate edit would make it hold twice" do
+    first = pay(50_000)
+    remove(first)
+    pay(50_000, token: "elsewhere")
+    change_rate(6)
+    forget_images
+    assert_refused
+    assert_equal [ -2_080 ], held
+  end
+
+  test "an old step without an image is refused when an earlier month's payment would leave it out" do
+    pay(50_000)
+    pay(50_000, date: DECEMBER + 1, token: "elsewhere")
+    pay(50_000, date: NOVEMBER, token: "elsewhere")
+    forget_images
+    assert_refused
+  end
+
+  test "a month that was off may come nearer its target, never further and never across it" do
+    pay(50_000)
+    change_rate(3) # target 1.25, held 2.08: 0.83 over
+    month = month_of
+    assert_equal 830, month.gap
+    assert month.no_worse_than?(830)
+    assert month.no_worse_than?(1_000)
+    assert_not month.no_worse_than?(500)
+    assert_not month.no_worse_than?(-830)
+    assert_not month.no_worse_than?(-2_000)
+  end
+
+  test "a rate edit between a step and its Undo and Redo does not stop them" do
+    pay(50_000)
+    change_rate(6)
+    undo
+    assert_balance(-500_000)
+    redo_step
+    assert_equal [ -2_080 ], held
+  end
+
+  test "a memo, a flag and a cleared change next to a rate edit still undo [D4b]" do
+    first = pay(50_000)
+    other = pay(50_000, date: DECEMBER + 1, token: nil)
+    edit(other, { "memo" => "later", "cleared" => "uncleared" }, token: nil)
+    change_rate(6)
+    remove(first)
+    undo
+    assert_equal 2_080, held_by(first)
+  end
+
+  # Counts of `main`, which has no loan step.
+  EXPECTED_QUERIES = { edit_transfer: 76, edit_expense: 46, delete_transfer: 46, delete_expense: 31 }.freeze
+
+  # A write with nothing to do with a loan costs what it did before #436.
+  def queries
+    count = 0
+    counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+    count
+  end
+
+  test "a write that has nothing to do with a loan costs what it did before" do
+    transfer = Transaction.transaction do
+      w = writer
+      w.persist_new!(w.build("account_id" => @checking.public_id, "date" => DECEMBER.iso8601, "amount" => -5_000,
+        "payee_id" => @savings.transfer_payee.public_id, "cleared" => "cleared"))
+    end
+    expense = Transaction.transaction do
+      w = writer
+      w.persist_new!(w.build("account_id" => @checking.public_id, "date" => DECEMBER.iso8601, "amount" => -3_000, "cleared" => "cleared"))
+    end
+    edit(transfer, { "memo" => "warm" }) # the first write loads what the others reuse
+    counts = {
+      edit_transfer: queries { edit(transfer, { "memo" => "x" }) },
+      edit_expense: queries { edit(expense, { "memo" => "x" }) },
+      delete_transfer: queries { remove(transfer) },
+      delete_expense: queries { remove(expense) }
+    }
+    assert_equal EXPECTED_QUERIES, counts
+  end
+
   # ---- steps recorded before the images existed ----
 
   def forget_images
@@ -460,6 +571,18 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     assert_equal payment.reload.loan_request_id, row.reload.loan_request_id.split("#").first
   end
 
+  test "a bulk v1 move of two old payments on one date leaves no row behind" do
+    first = legacy_payment
+    second = legacy_payment
+    unlinked_row
+    patch "/v1/plans/#{@plan.public_id}/transactions", headers: @api, as: :json,
+      params: { transactions: [ first, second ].map { |row| { id: row.public_id, date: NOVEMBER.iso8601 } } }
+    assert_response :ok
+    assert_empty month_of.side_rows
+    assert_equal 2_080, held_by(first, @loan) + held_by(second, @loan)
+    assert_balance(-500_000 + 100_000 - 2_080)
+  end
+
   test "an old row on a date with one payment leaves with the payment" do
     payment = legacy_payment
     unlinked_row
@@ -497,15 +620,19 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
 
   # ---- generated histories ----
 
-  # Seeded histories of payments, edits, deletes and recorded interest in
-  # November and December on two loans. After every step the rule holds in
-  # each month the step touched; then every step is undone back to the first
-  # state and redone to the last. They come in four tests, so the parallel
-  # runner spreads them over its workers. Server knowledge and the query log
+  # Seeded histories of 6 to 8 steps: payments, edits, deletes and recorded
+  # interest in November and December on two loans. After every step the rule
+  # holds in each month the step touched; then every step is undone back to
+  # the first state and redone to the last. Some histories also get, between
+  # steps, a rate edit or a payment or fee in October, which move a month's
+  # target without deriving it again; for those the Undo and Redo may refuse,
+  # and what they apply must leave every month settled or no further off than
+  # it was, on the same side. They come in four tests, so the parallel runner
+  # spreads them over its workers. Server knowledge and the query log
   # are not under test and would take much of the time, so both are off.
   4.times do |part|
-    test "seeded histories #{part * 60} to #{part * 60 + 59} keep the rule and undo and redo exactly" do
-      run_histories((part * 60)...(part * 60 + 60))
+    test "seeded histories #{part * 20} to #{part * 20 + 19} keep the rule and undo and redo exactly" do
+      run_histories((part * 20)...(part * 20 + 20))
     end
   end
 
@@ -538,7 +665,8 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     loans = [ @loan, @mortgage ]
     dates = [ NOVEMBER, NOVEMBER + 3, DECEMBER, DECEMBER + 3 ]
     amounts = [ 1_000, 1_500, 3_000, 22_000, 50_000 ]
-    random.rand(2..3).times do
+    off = false
+    random.rand(6..8).times do
       touched = []
       roll = random.rand(10)
       if payments.empty? || roll < 4
@@ -574,15 +702,58 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
         assert month.settled?, "seed #{seed}: #{month.key} holds #{month.held}, expected #{month.target}"
       end
       states << snapshot
+      off = true if random.rand(4).zero? && move_targets(random, loans, token)
     end
 
+    undone = 0
     states.reverse.drop(1).each do |state|
-      undo(token)
-      assert_equal state, snapshot, "seed #{seed}: Undo"
+      break unless step_by_gap_rule(seed, off, "Undo") { undo(token) }
+
+      undone += 1
+      assert_equal state, snapshot, "seed #{seed}: Undo" unless off
     end
-    states.drop(1).each do |state|
-      redo_step(token)
-      assert_equal state, snapshot, "seed #{seed}: Redo"
+    states.drop(1).first(undone).each do |state|
+      break unless step_by_gap_rule(seed, off, "Redo") { redo_step(token) }
+
+      assert_equal state, snapshot, "seed #{seed}: Redo" unless off
     end
+  end
+
+  # A rate edit, or a payment or a fee in October, between two steps: the
+  # target of later months moves and they are not derived again.
+  def move_targets(random, loans, token)
+    loan = loans.sample(random: random)
+    case random.rand(3)
+    when 0 then loan.reload.update!(interest_rate: [ 3, 6, 8 ].sample(random: random))
+    when 1 then pay([ 5_000, 40_000 ].sample(random: random), date: Date.new(2026, 10, 20), loan: loan, token: nil)
+    else loan.reload.record_loan_activity!(kind: "fee", amount: 15_000, date: Date.new(2026, 10, 21))
+    end
+    true
+  end
+
+  # Runs an Undo or Redo. Returns whether it applied. When some month was off
+  # its target, after it applied each month is settled or no further off than
+  # before, on the same side, in the months whose payments are not as the step left them; a refusal changes nothing.
+  def step_by_gap_rule(seed, off, what)
+    step = what == "Undo" ? UndoStep.where(undone: false).order(:position).last : UndoStep.where(undone: true).order(:position).first
+    left = what == "Undo" ? step.after : step.before
+    months = left.fetch(LoanStep::KEY, {}).filter_map do |key, image|
+      month = LoanMonth.parse(key)
+      month unless month.image["basis"] == image["basis"] # as the step left it: restored as it was
+    end
+    gaps = months.map(&:gap)
+    state = snapshot
+    yield
+    if off
+      months.zip(gaps).each do |month, gap|
+        assert month.no_worse_than?(gap), "seed #{seed}: #{what} left #{month.key} at #{month.held} of #{month.target} (was #{gap} off)"
+      end
+    end
+    true
+  rescue UndoHistory::Refused => error
+    assert off, "seed #{seed}: #{what} refused with nothing moved: #{error.message}"
+    assert_equal UndoHistory::STALE, error.message
+    assert_equal state, snapshot, "seed #{seed}: a refused #{what} changed something"
+    false
   end
 end
