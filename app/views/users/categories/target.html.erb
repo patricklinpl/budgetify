@@ -54,7 +54,7 @@
         row, Underfunded, Auto-Assign and the API read. %>
     <% balance = MonthlyTarget.have_balance?(@category) %>
     <p class="target-title"><strong><%= dated_target_title(@category, fmt) %></strong></p>
-    <% if MonthlyTarget.repeating_dated?(@category) && !MonthlyTarget.repeating_dated_period?(@category, @month) %>
+    <% if MonthlyTarget.dated_unavailable?(@category, @month) %>
       <p><%= repeating_dated_unavailable_text(@category) %></p>
     <% else %>
       <% funded = MonthlyTarget.funded(@category, @month) %>

@@ -100,7 +100,8 @@ class YearlyCustomTargetsTest < ActionDispatch::IntegrationTest
     assert_select ".budget-grid__need-text", text: "$153.21 more needed eventually"
     assert_equal 0, AutoAssign.build(@budget, "underfunded").needed
     row = api_category
-    assert_equal [ 23, 0, 46_790, 153_210 ], row.values_at("goal_percentage_complete", "goal_under_funded", "goal_overall_funded", "goal_overall_left")
+    # [reference, edit_target/custom_switch_to_have_balance] funded is carried plus Assigned.
+    assert_equal [ 23, 0, 56_790, 153_210 ], row.values_at("goal_percentage_complete", "goal_under_funded", "goal_overall_funded", "goal_overall_left")
   end
 
   test "[reference] fill up to 200 by Dec 31 with the same state: funded 56.79, to go 143.21, 28%" do
@@ -295,6 +296,54 @@ class YearlyCustomTargetsTest < ActionDispatch::IntegrationTest
     row = response.parsed_body.dig("data", "category")
     assert_equal [ "NEED", 66_670, 0, 200_000, 3, 0 ], row.values_at("goal_type", "goal_under_funded", "goal_overall_funded", "goal_overall_left", "goal_months_to_budget", "goal_percentage_complete")
     assert_equal 66_670, MonthlyTarget.auto_need(other.reload, DEC)
+  end
+
+  test "[engineering] the grid row of a monthly target with a fraction of a cent shows whole cents" do
+    @cat.update!(goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: 66_667)
+    get users_budget_path(@budget.public_id)
+    assert_select ".budget-grid__more", text: /\$66\.67 more needed this month/
+    assert_select ".budget-grid__more .budget-grid__exact", count: 0
+  end
+
+  test "[reference] have a balance by a date: v1 funded is carried plus Assigned, left and percentage stay on the balance" do
+    custom("balance", date: nil)
+    seed_assigned_and_spent
+    assert_equal [ 56_790, 153_210, 23, 0 ], api_category.values_at("goal_overall_funded", "goal_overall_left", "goal_percentage_complete", "goal_under_funded")
+  end
+
+  test "[inferred] a yearly target whose date has passed is treated like a repeating one: nothing needed, no figures" do
+    yearly(date: "2027-02-05")
+    travel_to(Date.new(2027, 2, 5)) { assert_equal 200_000, need(FEB) }
+    [ Date.new(2027, 2, 6), Date.new(2027, 3, 3) ].each do |today|
+      travel_to(today) do
+        month = today.beginning_of_month
+        assert_equal 0, need(month)
+        get users_budget_path(@budget.public_id)
+        assert_select ".budget-grid__need-text", text: "This target's saved due date has passed. The next repeat isn't calculated here."
+        assert_select ".budget-grid__more", count: 0
+        get path(:target)
+        assert_select "p", text: "This target's saved due date has passed. The next repeat isn't calculated here."
+        assert_select "p", text: /to go/, count: 0
+        assert_equal 0, AutoAssign.build(@budget, "underfunded").needed
+        assert_equal [ 0, 0, 0 ], api_category.values_at("goal_under_funded", "goal_overall_funded", "goal_percentage_complete")
+      end
+    end
+  end
+
+  test "[engineering] have a balance by a date floors the balance at 0 so overspending is counted once" do
+    custom("balance", amount: "300", date: "2027-02-05", has_date: "1", custom_has_date: "1")
+    MonthAssignment.set!(budget: @budget, category: @cat, month: DEC, amount: 50_000, user: @user)
+    writer = TransactionWriter.new(@budget)
+    writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601,
+      "amount" => -300_000, "payee_name" => "Store", "category_id" => @cat.public_id, "cleared" => "cleared"))
+    # 300.00 over 3 months is 100.00 a month, less 50.00 assigned; the 250.00 overspent is
+    # not counted again by the target.
+    assert_equal 50_000, need
+    get users_budget_path(@budget.public_id)
+    assert_select ".budget-grid__need-text", text: "$50.00 more needed this month"
+    underfunded = AutoAssign.build(@budget, "underfunded")
+    # Underfunded takes the larger of the overspent amount and the need for an overspent category.
+    assert_equal 250_000, underfunded.needed
   end
 
   test "[engineering] monthly and debt needs are whole cents, also for fractions of a cent from the API" do

@@ -63,12 +63,12 @@ module DataTableHelper
     # #58 TARGET-02 [reference]: a snoozed category is treated as if it had no
     # target, so the row shows no pill for that month.
     return if MonthlyTarget.snoozed?(category, month)
-    return if MonthlyTarget.repeating_dated?(category) && !MonthlyTarget.repeating_dated_period?(category, month)
+    return if MonthlyTarget.dated_unavailable?(category, month)
     return weekly_or_dated_need(category, assigned, format, month) if MonthlyTarget.weekly?(category) || MonthlyTarget.dated?(category)
     return balance_need(category, format, month) if MonthlyTarget.have_balance?(category)
 
     target = category.goal_target.to_i
-    remaining = [ target - assigned.to_i, 0 ].max
+    remaining = MonthlyTarget.remaining(category, month)
     if MonthlyTarget.debt?(category)
       due = MonthlyTarget.due_phrase(category)[:row]
       text = if remaining.zero?

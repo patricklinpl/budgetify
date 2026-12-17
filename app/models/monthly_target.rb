@@ -111,7 +111,14 @@ class MonthlyTarget
     # differ only in how the need is worded.
     return 0 unless refill?(category) || dated_kind?(category)
     return 0 if month.beginning_of_month > Date.current.beginning_of_month
-    return 0 if repeating_dated?(category) && !repeating_dated_period?(category, month)
+    return 0 if dated_unavailable?(category, month)
+
+    carried(category, month) + assigned(category, month)
+  end
+
+  # The v1 goal_overall_funded: carried plus Assigned, also for Have a balance.
+  def self.overall_funded(category, month)
+    return funded(category, month) unless have_balance?(category)
 
     carried(category, month) + assigned(category, month)
   end
@@ -149,16 +156,21 @@ class MonthlyTarget
   end
 
   # The v1 API goal figures for a target this module computes; nil for the
-  # kinds it does not (monthly, weekly, debt). [unverified] The spec describes
-  # the fields but no recording shows them: goal_under_funded is this month's
-  # need, goal_overall_funded the Funded or Current figure, goal_overall_left To
-  # Go, and goal_months_to_budget the months left through the target month.
+  # kinds it does not (monthly, weekly, debt). [reference] The calculation
+  # entities in create_target/yearly_*, edit_target/custom_* and
+  # validation/past_due_date: goal_under_funded is this month's need,
+  # goal_overall_left To Go, goal_months_to_budget the months left through the
+  # target month, goal_overall_funded carried plus Assigned (Funded). For Have a
+  # balance goal_overall_funded is also carried plus Assigned (56790 for 56.79
+  # assigned and 10.00 spent) while left and percentage stay on the balance:
+  # 153210 and 23, under_funded 0 [reference,
+  # edit_target/custom_switch_to_have_balance].
   def self.api_figures(category, month)
     empty = { goal_percentage_complete: nil, goal_months_to_budget: nil, goal_under_funded: nil, goal_overall_funded: nil, goal_overall_left: nil }
     return empty unless have_balance?(category) || dated_kind?(category)
 
     empty.merge(goal_percentage_complete: percent(category, month), goal_months_to_budget: months_left(category, month),
-      goal_under_funded: auto_need(category, month), goal_overall_funded: funded(category, month), goal_overall_left: to_go(category, month))
+      goal_under_funded: auto_need(category, month), goal_overall_funded: overall_funded(category, month), goal_overall_left: to_go(category, month))
   end
 
   # #58 TARGET-02 [reference, captured 2026-12-14]: snoozing is per month and
@@ -283,6 +295,18 @@ class MonthlyTarget
     category.goal_created_on.nil? || month >= category.goal_created_on.beginning_of_month
   end
 
+  # A repeating target outside its analysed period, or a yearly target whose
+  # saved date has passed (Date.current > goal_target_date, also later in the due
+  # month): no need and no funded or to-go figures; the page and row say the
+  # date has passed. [inferred] A yearly target is treated like a repeating one
+  # (nothing is guessed after a passed date). Earlier months stay computed.
+  def self.dated_unavailable?(category, month)
+    return !repeating_dated_period?(category, month) if repeating_dated?(category)
+    return false unless yearly?(category)
+
+    Date.current > category.goal_target_date && month.beginning_of_month >= category.goal_target_date.beginning_of_month
+  end
+
   # #58 TARGET-DATED-01: in the next-month due-month preview the installment
   # is the full amount left (there is only one month left). Do not use the
   # live Auto-Assign result, which intentionally cannot project future months.
@@ -339,7 +363,7 @@ class MonthlyTarget
     # underfunded); a payment made from the category does not reduce it.
     # [reference, captured 2026-12-14] a Refill category's Underfunded is its
     # To Go: carried 100 => 100 underfunded; -300 assigned => 500 underfunded.
-    return 0 if repeating_dated?(category) && !repeating_dated_period?(category, month)
+    return 0 if dated_unavailable?(category, month)
     return to_go(category, month) if refill?(category)
     return remaining(category, month) if monthly?(category) || debt?(category)
     if weekly?(category)
@@ -352,15 +376,20 @@ class MonthlyTarget
 
     date = category.goal_target_date
     # [reference, validation/past_due_date] a date in an earlier month needs
-    # nothing (months below). [engineering] A date earlier in this month still
-    # needs the whole target, as before (auto_assign_test).
+    # nothing (months below). [inferred] A date earlier in this month still
+    # needs the rest this month: targets are computed per month, the recordings
+    # only show a date in an earlier month giving To Go 0.00, and API-written
+    # dated targets already needed the remainder in their due month
+    # (auto_assign_test).
     months = (date.year * 12 + date.month) - (month.year * 12 + month.month) + 1
     return 0 if months < 1
 
     held = carried(category, month)
     # [inferred] A balance by a date follows the same rule on the balance, so
     # this month's spending counts against it; set aside and fill up to do not.
-    held += month_row(category, month)&.activity.to_i if have_balance?(category)
+    # [engineering] The balance is floored at 0: overspending is counted once, by
+    # the overspent line of Underfunded, not again by the target.
+    held = [ held + month_row(category, month)&.activity.to_i, 0 ].max if have_balance?(category)
     dated_installment_shortfall(category.goal_target.to_i, months, held, assigned(category, month))
   end
 
