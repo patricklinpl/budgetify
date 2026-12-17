@@ -19,7 +19,7 @@ class RegisterAmountSearchModelTest < ActiveSupport::TestCase
         next if group.present? && group == decimal
 
         CurrencyFormat::GROUP_STYLES.each do |style|
-          [ "$", "kr.", "Rs.", "z-a", "€" ].each do |symbol|
+          [ "$", "kr.", "Rs.", "z-a", "€", "-", "+", "5" ].each do |symbol|
             [ true, false ].each do |symbol_first|
               [ 0, 2, 3 ].each do |digits|
                 fmt = format(decimal_separator: decimal, group_separator: group, group_style: style, currency_symbol: symbol, symbol_first: symbol_first, decimal_digits: digits)
@@ -53,6 +53,15 @@ class RegisterAmountSearchModelTest < ActiveSupport::TestCase
     assert_equal 5_000..5_999, parse("z-a5", currency_symbol: "z-a").range
     assert_equal 5_000..5_999, parse("5z-a", currency_symbol: "z-a").range
     assert_equal "-", parse("-z-a5", currency_symbol: "z-a").sign
+  end
+
+  test "[engineering] a symbol that is a sign or a digit keeps every reading of the text" do
+    assert_equal [ [ 5_550..5_559, nil ], [ 5_550..5_559, "-" ] ], parse("-5.55", currency_symbol: "-").readings
+    assert_equal [ 5_550..5_559, "-" ], parse("--5.55", currency_symbol: "-").readings.first
+    assert_includes parse("5", currency_symbol: "5").readings, [ 5_000..5_999, nil ]
+    assert_includes parse("50.00", currency_symbol: "5").readings, [ 50_000..50_009, nil ]
+    assert_equal [ 5_550..5_559, nil ], parse("5.555", currency_symbol: "5", symbol_first: false).readings.first
+    assert_equal 1, parse("-$5.55").readings.size
   end
 
   test "the symbol may stand before or after the number, and on either side of a sign" do

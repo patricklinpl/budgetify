@@ -313,7 +313,7 @@ class RegisterBulkCategorizeTest < ActionDispatch::IntegrationTest
     begin
       steps = UndoStep.count
       post bulk_users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: { operation: "categorize", category_id: @target.public_id, transaction_ids: [ row.public_id, other.public_id ] }
-      assert_equal "#{TransactionWriter::GONE} Nothing was changed.", flash[:alert]
+      assert_equal "Some selected transactions could not be found. Nothing was changed.", flash[:alert]
       assert_equal @fun.id, other.reload.category_id
       assert_equal steps, UndoStep.count
     ensure

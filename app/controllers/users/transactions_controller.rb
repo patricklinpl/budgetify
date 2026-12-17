@@ -381,7 +381,7 @@ module Users
         rows = Transaction.uncached do
           @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, sub_transactions: [ :payee, :category ]).to_a
         end
-        raise TransactionWriter::Gone, TransactionWriter::GONE if rows.size != ids.size
+        raise TransactionWriter::Gone, "Some selected transactions could not be found." if rows.size != ids.size
 
         rows
       end
