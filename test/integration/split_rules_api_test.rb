@@ -315,4 +315,63 @@ class SplitRulesApiTest < ActionDispatch::IntegrationTest
     Transaction.transaction { writer.update!(split, { "memo" => "still editable", "amount" => -9_000 }, rebuild_subs: true) }
     assert_equal "still editable", split.reload.memo
   end
+
+  # --- a payee_name that names a transfer payee ---
+
+  test "[reference] a split with the payee_name of an on-budget transfer payee is a 400, on create and update" do
+    names = [ "Transfer : Savings", "TRANSFER : SAVINGS", "  Transfer : Savings " ]
+    plain = stored_split(@checking, -30_000, lines(-10_000, -20_000))
+    to_house = stored_split(@checking, -40_000, lines(-40_000), target: @house)
+    before = [ @plan.transactions.not_deleted.count, balances, activity(@groceries) ]
+    names.each do |name|
+      [ { "payee_name" => name }, { "payee_name" => name, "payee_id" => nil } ].each do |payee|
+        [ plain, to_house ].each do |row|
+          put_row(row, payee)
+          assert_response :bad_request
+          patch_rows({ "id" => row.public_id }.merge(payee))
+          assert_response :bad_request
+        end
+        entry = { "account_id" => @checking.public_id, "date" => @today.iso8601, "amount" => -5_000, "subtransactions" => lines(-5_000) }.merge(payee)
+        post base, params: { transaction: entry }, headers: headers, as: :json
+        assert_response :bad_request
+        post base, params: { transactions: [ entry ] }, headers: headers, as: :json
+        assert_response :bad_request
+      end
+    end
+    assert_equal before, [ @plan.transactions.not_deleted.count, balances, activity(@groceries) ]
+    assert_equal @house, to_house.reload.transfer_account
+  end
+
+  test "[engineering] a payee_id wins over a payee_name, and an ordinary name is saved" do
+    row = stored_split(@checking, -30_000, lines(-30_000))
+    shop = @plan.payees.create!(name: "Corner Shop")
+    put_row(row, "payee_id" => shop.public_id, "payee_name" => "Transfer : Savings")
+    assert_response :success
+    assert_equal shop, row.reload.payee
+    put_row(row, "payee_name" => "Market")
+    assert_response :success
+    assert_equal "Market", row.reload.payee.name
+  end
+
+  test "[engineering] a split stored on a tracking account can be unlinked" do
+    row = stored_split(@house, -30_000, [ { "amount" => -30_000 } ], target: @checking)
+    put_row(row, "payee_id" => nil)
+    assert_response :success
+    assert_nil row.reload.transfer_account
+  end
+
+  test "[engineering] counterparts kept by a refused update are not deleted by the next one on the same writer" do
+    one = stored_split(@checking, -20_000, [ { "amount" => -20_000, "transfer_account_id" => @savings.public_id } ])
+    counterpart = one.sub_transactions.first.transfer_transaction
+    other = stored_split(@checking, -10_000, lines(-10_000))
+    shared = writer
+    assert_raises(TransactionWriter::Invalid) do
+      Transaction.transaction(requires_new: true) do
+        shared.update!(one, { "amount" => -20_000, "subtransactions" => [ { "amount" => -20_000, "transfer_account_id" => "missing" } ] }, rebuild_subs: true)
+      end
+    end
+    Transaction.transaction { shared.update!(other, { "memo" => "later" }, rebuild_subs: false) }
+    assert_not counterpart.reload.deleted
+    assert_ledger_consistent(@plan)
+  end
 end

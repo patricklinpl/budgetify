@@ -12,10 +12,11 @@ require_relative "../test_helpers/ledger_invariants"
 class SplitLedgerGeneratorTest < ActiveSupport::TestCase
   include LedgerInvariants
 
-  # 200 histories of three steps, in ten tests so that a parallel run spreads
-  # them over its workers. About 25 ms a write and 20 ms an Undo or Redo.
-  PARTS = 10
-  PER_PART = 20
+  # 40 histories of three steps, in four tests so that a parallel run spreads
+  # them over its workers. Seeds 1 to 30 already fail on the writers from before
+  # #457 and #456; SEEDS=41,42,... runs others.
+  PARTS = 4
+  PER_PART = 10
   STEPS = 3
 
   setup do

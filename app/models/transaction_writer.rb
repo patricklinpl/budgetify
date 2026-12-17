@@ -68,7 +68,8 @@ class TransactionWriter
   attr_reader :loan_step
 
   # An unsaved transaction from permitted attributes, with unsaved split
-  # children. Nothing is written.
+  # children. Nothing is written. api_rules is positional: with a keyword, the
+  # callers that pass a bare hash would have it read as keywords.
   def build(attributes, api_rules = false)
     raise Invalid, FUTURE_DATE if attributes["date"].blank?
     date = parse_date(attributes["date"])
@@ -83,7 +84,7 @@ class TransactionWriter
     raise Invalid, SUB_TOTAL unless sub_amounts_valid?(attributes, transaction.amount)
 
     build_sub_transactions(transaction, attributes["subtransactions"])
-    refuse_api_split!(transaction.account, transaction.transfer_account) if api_rules && transaction.sub_transactions.any?
+    refuse_api_split!(transaction, attributes) if api_rules && transaction.sub_transactions.any?
     transaction
   end
 
@@ -140,6 +141,7 @@ class TransactionWriter
   # tracking account or on a transfer between on-budget accounts.
   def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, api_rules: false)
     ensure_live!(transaction)
+    @spare_counterparts = nil # never those of an update that was refused
     own_lines, pair_lines = stored_lines_around(transaction, attributes, own: api_rules)
     attributes = api_split_attributes(attributes, own_lines) if api_rules
     check_date!(attributes["date"])
@@ -544,19 +546,33 @@ class TransactionWriter
     # between on-budget accounts. A split that is already stored that way and
     # keeps its transfer account is left alone.
     def refuse_api_split_change!(transaction, attributes, was_split:, rebuild_subs:)
-      target = requested_target(transaction, attributes)
       is_split = was_split || (rebuild_subs && attributes["subtransactions"].present?)
       return unless is_split
 
+      named = named_transfer_account(attributes)
+      target = named || requested_target(transaction, attributes)
       refusal = api_split_refusal(transaction.account, target)
-      return if refusal.nil? || (was_split && api_split_refusal(transaction.account, transaction.transfer_account) == refusal && target == transaction.transfer_account)
+      return if refusal.nil?
+      # Stored that way already: unlinking a split on a tracking account does not
+      # make it one, and an on-budget transfer keeps its account.
+      return if was_split && (refusal == SPLIT_ON_TRACKING || (named.nil? && target == transaction.transfer_account))
 
       raise Invalid, refusal
     end
 
-    def refuse_api_split!(account, target)
-      refusal = api_split_refusal(account, target)
+    def refuse_api_split!(transaction, attributes)
+      refusal = api_split_refusal(transaction.account, transaction.transfer_account || named_transfer_account(attributes))
       raise Invalid, refusal if refusal
+    end
+
+    # The account of the transfer payee a payee_name names, when the name is
+    # what picks the payee (the spec uses it only without a payee_id). The
+    # writer makes no transfer from a name, but a split with the payee of an
+    # on-budget transfer is refused like one that names its id (#457).
+    def named_transfer_account(attributes)
+      return if attributes["transfer_account_id"].present? || attributes["payee_id"].present? || attributes["payee_name"].blank?
+
+      @plan.payees.not_deleted.named(attributes["payee_name"]).where.not(transfer_account_id: nil).first&.transfer_account
     end
 
     def api_split_refusal(account, target)
@@ -568,13 +584,17 @@ class TransactionWriter
     end
 
     # #472 [engineering] The caller's lookup ran before its database
-    # transaction began, so another request may have deleted the row since.
-    # Read it again, past the query cache, inside the transaction (Rails opens
-    # it with BEGIN IMMEDIATE, so nothing changes after this read) and refuse
-    # before anything is validated, snapshotted or reversed.
+    # transaction began, so another request may have deleted or changed the row
+    # since. Read it again, past the query cache, inside the transaction (Rails
+    # opens it with BEGIN IMMEDIATE, so nothing changes after this read), before
+    # anything is validated, snapshotted or reversed. A deleted row is refused;
+    # for any other, the checks and the write use what is stored now, so a split
+    # and another amount sent at the same time cannot both be saved (#457).
     def ensure_live!(transaction)
-      live = Transaction.uncached { Transaction.where(id: transaction.id, deleted: false).exists? }
-      raise Gone, GONE unless live
+      Transaction.uncached { transaction.reload }
+      raise Gone, GONE if transaction.deleted
+    rescue ActiveRecord::RecordNotFound
+      raise Gone, GONE
     end
 
     # A transfer between two on-budget accounts has no category, on either

@@ -185,6 +185,57 @@ class StaleReadConcurrencyTest < ActiveSupport::TestCase
     assert_balances_match_live_rows
   end
 
+  # #457 A split and another amount, each from a row looked up before the other
+  # was saved. Whichever runs first, the stored lines add up to the stored row.
+  test "a row split while another request changes its amount or memo keeps lines that add up" do
+    house = Account.open!(budget: @plan, attributes: { "name" => "House", "type" => "otherAsset", "balance" => 0 })
+    split = ->(total) { { "amount" => total, "subtransactions" => [ { "amount" => total + 10_000, "category_id" => @category.public_id }, { "amount" => -10_000 } ] } }
+    others = {
+      "the same amount and a memo, from the row opposite" => [ :transfer_transaction, { "amount" => 50_000, "memo" => "x" }, {} ],
+      "the old amount and a memo, from the register form" => [ :itself, { "amount" => -50_000, "memo" => "x" }, {} ],
+      "another amount, through v1" => [ :itself, { "amount" => -70_000 }, { api_rules: true } ]
+    }
+    others.each do |name, (side, attributes, options)|
+      3.times do
+        row = TransactionWriter.new(@plan).then do |w|
+          w.persist_new!(w.build({ "account_id" => @checking.public_id, "date" => @today.iso8601, "amount" => -50_000, "transfer_account_id" => house.public_id }))
+        end
+        relined = lambda do
+          found = Transaction.find(row.id)
+          -> { Transaction.transaction { TransactionWriter.new(@plan).update!(found, split.(-25_000), rebuild_subs: true) } }
+        end
+        edited = lambda do
+          found = Transaction.find(row.id).public_send(side)
+          -> { Transaction.transaction { TransactionWriter.new(@plan).update!(found, attributes, rebuild_subs: false, **options) } }
+        end
+        results = race(relined, edited)
+
+        assert_empty results - [ :ok, TransactionWriter::Invalid ], name
+        assert_empty Transaction.uncached { @plan.transactions.unbalanced_splits.to_a }, name
+        assert_balances_match_live_rows
+      end
+    end
+  end
+
+  test "a v1 split with no amount against another amount keeps lines that add up" do
+    row = TransactionWriter.new(@plan).then do |w|
+      w.persist_new!(w.build({ "account_id" => @checking.public_id, "date" => @today.iso8601, "amount" => -50_000, "category_id" => @category.public_id }))
+    end
+    relined = lambda do
+      found = Transaction.find(row.id)
+      -> { Transaction.transaction { TransactionWriter.new(@plan).update!(found, { "subtransactions" => [ { "amount" => -20_000 }, { "amount" => -30_000 } ] }, rebuild_subs: true, api_rules: true) } }
+    end
+    changed = lambda do
+      found = Transaction.find(row.id)
+      -> { Transaction.transaction { TransactionWriter.new(@plan).update!(found, { "amount" => -70_000 }, rebuild_subs: true, api_rules: true) } }
+    end
+    results = race(relined, changed)
+
+    assert_empty results - [ :ok, TransactionWriter::Invalid ]
+    assert_empty Transaction.uncached { @plan.transactions.unbalanced_splits.to_a }
+    assert_balances_match_live_rows
+  end
+
   private
     def schedule(date_next:)
       @plan.scheduled_transactions.create!(account: @checking, date_first: date_next, date_next: date_next, frequency: "monthly",

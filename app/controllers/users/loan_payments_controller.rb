@@ -41,8 +41,11 @@ module Users
           # update! reverses the old account's effects, moves the row,
           # sync_transfer! re-links the mirror (transfer_account and payee)
           # and the new effects apply, all inside one Undo step.
-          writer.update!(@source, { "date" => @form[:date], "amount" => -(BigDecimal(@form[:amount]) * 1000).to_i,
-            "memo" => @form[:memo].presence }, rebuild_subs: false, move_to_account: new_from)
+          # [engineering] An amount field left as it was shown (two decimals)
+          # sends no amount, so a stored -12.345 is kept (#457).
+          changes = { "date" => @form[:date], "memo" => @form[:memo].presence }
+          changes["amount"] = -(BigDecimal(@form[:amount]) * 1000).to_i unless @form[:amount] == form_from_payment[:amount]
+          writer.update!(@source, changes, rebuild_subs: false, move_to_account: new_from)
         end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
