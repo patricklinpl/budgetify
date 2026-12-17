@@ -115,10 +115,11 @@ class UndoHistory
     # months whose rule must still hold after the step: those with other
     # payments or interest than the step left, and, for a step recorded before
     # the images existed, every month its rows are in. A month that was off
-    # its target to begin with is still one of them: it is remembered with its gap
-    # (held - target), and refused afterwards unless it is settled, or the gap
-    # grew in size or changed sign. A rate edit or a payment in an earlier
-    # month moves the target without deriving the month again.
+    # its target to begin with is still one of them: it is remembered with its
+    # gap (held - target), and the step is refused if it leaves the month
+    # unsettled with a larger gap or one of the other sign. A rate edit or a
+    # payment in an earlier month moves the target without deriving the month
+    # again.
     def check_loan_months!(from, to)
       section = from[LoanStep::KEY]
       months = if section
