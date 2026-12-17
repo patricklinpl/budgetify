@@ -43,11 +43,11 @@ class ReconciliationStatusTest < ActionDispatch::IntegrationTest
   test "a new account reads Not Yet Reconciled and the prompt asks for the cleared balance with an empty stamp" do
     get register
     assert_select ".reconcile-status", text: /Not Yet Reconciled/
-    assert_select "a[href='#{path}'][data-dialog-id='reconcile-dialog']", text: "Reconcile"
-    assert_select "dialog#reconcile-dialog .reconcile-prompt__question", text: /Is your current balance\s+\$100\.00\?/
-    assert_select "dialog#reconcile-dialog summary", text: "How do I find my account balance?"
-    assert_select "dialog#reconcile-dialog form input[name=answer][value=yes] ~ input[name=reconciled_stamp][value='']"
-    assert_select "dialog#reconcile-dialog form[hidden] label", text: "What is your current account balance?"
+    assert_select "a[href='#{path}'][data-popover-target='trigger']", text: "Reconcile"
+    assert_select "#reconcile-popover .reconcile-prompt__question", text: /Is your current balance\s+\$100\.00\?/
+    assert_select "#reconcile-popover summary", text: "How do I find my account balance?"
+    assert_select "#reconcile-popover form input[name=answer][value=yes] ~ input[name=reconciled_stamp][value='']"
+    assert_select "#reconcile-popover form[hidden] label", text: "What is your current account balance?"
   end
 
   test "Yes stamps the account, the headline moves with the clock and the API reports the time" do
@@ -176,10 +176,10 @@ class ReconciliationStatusTest < ActionDispatch::IntegrationTest
   test "the plan page register header shows the status and the prompt; a closed account has no prompt" do
     get users_budget_path(@budget.public_id, account: @account.public_id)
     assert_select ".shell-header--register .reconcile-status", text: /Not Yet Reconciled/
-    assert_select ".shell-header--register dialog#reconcile-dialog"
+    assert_select ".shell-header--register #reconcile-popover"
     @account.update!(closed: true)
     get register
-    assert_select "dialog#reconcile-dialog", count: 0
+    assert_select "#reconcile-popover", count: 0
   end
 
   test "the API reports last_reconciled_at and a reconciliation and its Undo each move server knowledge" do
