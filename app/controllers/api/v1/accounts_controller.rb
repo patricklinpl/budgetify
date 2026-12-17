@@ -88,11 +88,11 @@ module Api
       # DELETE .../accounts/:account_id: only an account whose sole activity
       # is its opening balance (TRACK-03, ACCT-LOC-01).
       def destroy
-        account = plan.accounts.not_deleted.find_by(public_id: params[:account_id])
-        return render_api_error(:not_found, "No account was found with the given id.", id: "404.2", name: "resource_not_found") if account.nil?
-
+        account = plan.accounts.not_deleted.find_by!(public_id: params[:account_id])
         account.delete_opening_only!
         render json: { data: { account: AccountSerializer.as_json(account.reload) } }
+      rescue ActiveRecord::RecordNotFound
+        render_api_error(:not_found, "No account was found with the given id.", id: "404.2", name: "resource_not_found")
       rescue Account::Blocked => error
         render_api_error(:unprocessable_entity, error.message, id: "422", name: "unprocessable_entity")
       end

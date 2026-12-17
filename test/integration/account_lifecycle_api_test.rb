@@ -88,6 +88,31 @@ class AccountLifecycleApiTest < ActionDispatch::IntegrationTest
     assert_equal 0, @plan.payees.not_deleted.where("name LIKE ?", "Transfer : #{@plan.accounts.find_by!(public_id: id).name}").count
   end
 
+  test "DELETE returns the normal account 404.2 when the account disappears after lookup" do
+    id = create("checking", 100_000)
+    stale_request_hook = Module.new do
+      define_method(:delete_opening_only!) do
+        if public_id == id && !deleted?
+          fresh = Account.find(self.id)
+          # Run the winning request's delete using the original implementation.
+          method(:delete_opening_only!).super_method.unbind.bind_call(fresh)
+        end
+        super()
+      end
+    end
+    Account.prepend(stale_request_hook)
+    begin
+      delete "#{@path}/accounts/#{id}", headers: @headers
+      assert_response :not_found
+      assert_equal "404.2", response.parsed_body.dig("error", "id")
+      assert_equal "resource_not_found", response.parsed_body.dig("error", "name")
+      account = @plan.accounts.find_by!(public_id: id)
+      assert_equal [ true, 0, 0 ], [ account.deleted?, account.balance, account.transactions.not_deleted.count ]
+    ensure
+      stale_request_hook.send(:remove_method, :delete_opening_only!)
+    end
+  end
+
   test "opening-only on-budget deletion removes its Ready to Assign funding" do
     id = create("checking", 100_000)
     assert_equal 100_000, month.fetch("to_be_budgeted")
