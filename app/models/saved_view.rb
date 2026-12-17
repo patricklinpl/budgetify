@@ -118,8 +118,9 @@ class SavedView < ApplicationRecord
 
     def name_unique_in_plan
       return if name.blank? || budget.nil?
+      return unless new_record? || name_changed?
 
-      clash = budget.saved_views.where("lower(name) = ?", name.downcase).where.not(id: id)
+      clash = budget.saved_views.where("name_key(name) = ?", NameCheck.key(name)).where.not(id: id)
       errors.add(:name, NAME_TAKEN) if clash.exists?
     end
 end

@@ -37,7 +37,7 @@ class Transaction < ApplicationRecord
   # Adjustment editor, not the ordinary transaction editor [reference,
   # captured 2026-12-02: the adjustment row opens its own dialog].
   def balance_adjustment?
-    !!(payee&.name&.casecmp?(Account::ADJUSTMENT_PAYEE_NAME))
+    payee.present? && NameCheck.key(payee.name) == NameCheck.key(Account::ADJUSTMENT_PAYEE_NAME)
   end
 
   # Adjusts the account balance and the category's month activity for this
