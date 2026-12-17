@@ -233,7 +233,13 @@
                 <% end %>
               </td>
               <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, row[:activity]) %></td>
-              <td class="data-table__money" data-label="Available"><%= dated_unavailable && !row[:available].negative? ? grid_money(fmt, row[:available]) : status_pill(pill, row[:available], text: grid_money(fmt, row[:available])) %>
+              <td class="data-table__money" data-label="Available"><% available_html = dated_unavailable && !row[:available].negative? ? grid_money(fmt, row[:available]) : status_pill(pill, row[:available], text: grid_money(fmt, row[:available])) %>
+                <%# Move money (#408): a normal category's positive Available opens the Move money page. %>
+                <% if row[:available].positive? && category.payment_account_id.nil? && !category.hidden %>
+                  <%= link_to available_html, move_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-grid__move", "aria-label": "Move money from #{category.name}" %>
+                <% else %>
+                  <%= available_html %>
+                <% end %>
                 <% if row[:available].negative? && row[:category].payment_account_id.nil? %>
                   <%= link_to "Cover", cover_users_budget_category_path(@budget.public_id, row[:category].public_id), class: "budget-back-link budget-grid__cover", "aria-label": "Cover overspending for #{row[:category].name}" %>
                 <% end %></td>

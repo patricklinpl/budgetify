@@ -6,7 +6,8 @@
 # Assigned, Ready to Assign and account balances do not change.
 #
 # Not covered by the audit (U), so refused instead of guessed: partial or
-# arbitrary-amount moves, a source with less Available than the deficit,
+# arbitrary-amount moves (Move money, #408, is MoneyMove), a source with less
+# Available than the deficit,
 # payment categories as either side, hidden categories or groups as a source
 # (not offered, and refused if posted), and months other than the current one.
 class CoverOverspending
@@ -43,11 +44,11 @@ class CoverOverspending
     budget.categories.not_deleted.where(internal: false, payment_account_id: nil, hidden: false).joins(:category_group).where(category_groups: { hidden: false, deleted: false }).includes(:category_group)
   end
 
-  def self.cover!(budget:, target:, source:, month:, user:, expected_deficit:)
+  def self.cover!(budget:, target:, source:, month:, user:, expected_deficit:, history: nil)
     raise Refused, "Choose a different category to cover from." if source.nil? || source.id == target.id
     raise Refused, "The overspending changed. Review and try again." unless expected_deficit.is_a?(Integer)
 
-    budget.transaction do
+    MoneyMove.write_transaction do
       # Lock both month rows' categories so concurrent moves cannot both use the same Available.
       Category.where(id: [ target.id, source.id ]).order(:id).lock.to_a
       needed = deficit(budget, target, month)
@@ -58,17 +59,9 @@ class CoverOverspending
           " available, less than the whole overspending." ]
       end
 
-      from = source.month_category_for(month)
-      to = target.month_category_for(month)
-      from.budgeted = from.budgeted.to_i - needed
-      to.budgeted = to.budgeted.to_i + needed
-      from.save!
-      to.save!
-      group = budget.money_movement_groups.create!(group_created_at: Time.current, month: month, performed_by_user: user)
-      budget.money_movements.create!(
-        money_movement_group: group, month: month, moved_at: Time.current, performed_by_user: user,
-        from_category: source, to_category: target, amount: needed
-      )
+      before = UndoSnapshot.assign_image([ source, target ], month)
+      MoneyMove.write!(budget: budget, source: source, destination: target, month: month, amount: needed, user: user)
+      MoneyMove.record!(history, :cover, before, UndoSnapshot.assign_image([ source, target ], month))
       needed
     end
   end
