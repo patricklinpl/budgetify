@@ -54,7 +54,7 @@ class PlanFigures
     funding = CreditCardFunding.new(budget)
     averages = AutoAssignHistory.averages(shown, month: month)
     {
-      ready_to_assign: MonthSerializer.new(budget, month).as_json.fetch(:to_be_budgeted),
+      ready_to_assign: ReadyToAssign.for(budget, month).total,
       left_over: available - assigned - activity,
       assigned: assigned,
       activity: activity,

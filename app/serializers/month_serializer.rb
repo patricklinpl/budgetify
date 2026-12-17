@@ -111,20 +111,29 @@ class MonthSerializer
     # next month asked for.
     def walk(months)
       walkers = category_walks
-      months.map do |month|
-        # Transfers from credit (debt) accounts into cash accounts bring new
-        # money into the plan, increasing Ready to Assign (YNAB's "Inflow
-        # from Debt Account"; docs: Credit Card Cash Advances: An Overview).
-        # Cumulative through the month like the rest of the walk. Card
-        # payments (cash -> credit) move existing money only. A balance
-        # transfer (credit -> credit) counts only the cash it creates from
-        # new debt, on a card that ends above zero (#435).
-        # Card rows in Ready to Assign that only pay down debt are stored as
-        # activity in full but are not money to assign (#399).
-        total = ledger.debt_inflow_through(month) + ledger.internal_inflow_adjustment_through(month) - uncategorized_cash_overspending(month)
-        walkers.each { |walk| total += walk.through(month) }
-        total
-      end
+      months.map { |month| total_through(walkers, month) }
+    end
+
+    # The parts that make up the month's Ready to Assign (the same figure
+    # `walk` returns), for ReadyToAssign's breakdown: the previous month's
+    # total, the month's inflows and debt-account inflow, the cash overspending
+    # of the previous month (categories and uncategorized spending), and the
+    # month's assigned total. Always: leftover + inflows + debt_inflow -
+    # cash_overspending - assigned == total.
+    def parts(month)
+      prev = month.prev_month
+      walkers = category_walks
+      leftover = total_through(walkers, prev)
+      total = total_through(walkers, month)
+      income, assigned, = totals(month)
+      {
+        leftover: leftover,
+        inflows: income + ledger.internal_inflow_adjustment_through(month) - ledger.internal_inflow_adjustment_through(prev),
+        debt_inflow: ledger.debt_inflow_through(month) - ledger.debt_inflow_through(prev),
+        cash_overspending: walkers.sum { |walk| walk.shortfall_in(prev) } + uncategorized_cash_overspending(month) - uncategorized_cash_overspending(prev),
+        assigned: assigned,
+        total: total
+      }
     end
 
     # Cash spent without a category is overspending for its month and is
@@ -141,6 +150,21 @@ class MonthSerializer
     end
 
     private
+      # Transfers from credit (debt) accounts into cash accounts bring new
+      # money into the plan, increasing Ready to Assign (YNAB's "Inflow
+      # from Debt Account"; docs: Credit Card Cash Advances: An Overview).
+      # Cumulative through the month like the rest of the walk. Card
+      # payments (cash -> credit) move existing money only. A balance
+      # transfer (credit -> credit) counts only the cash it creates from
+      # new debt, on a card that ends above zero (#435).
+      # Card rows in Ready to Assign that only pay down debt are stored as
+      # activity in full but are not money to assign (#399).
+      def total_through(walkers, month)
+        total = ledger.debt_inflow_through(month) + ledger.internal_inflow_adjustment_through(month) - uncategorized_cash_overspending(month)
+        walkers.each { |walk| total += walk.through(month) }
+        total
+      end
+
       # Normalized month rows for the Ready-to-Assign walk: stored month
       # rows plus synthesized rows for Credit Card Payment categories,
       # whose activity is derived (CreditCardFunding). A red payment
@@ -160,7 +184,12 @@ class MonthSerializer
           @index = 0
           @balance = 0
           @total = 0
+          @shortfalls = Hash.new(0)
         end
+
+        # The cash part of the shortfall the category had in the month, once
+        # `through` has been asked for a later month.
+        def shortfall_in(month) = @shortfalls[month]
 
         def through(month)
           while (entry = @entries[@index]) && entry.month < month
@@ -172,6 +201,7 @@ class MonthSerializer
               if @balance.negative?
                 cash, _credit = MonthCategory.overspend_split(@balance, entry.credit_activity)
                 @total -= cash
+                @shortfalls[entry.month] += cash
                 @balance = 0
               end
             end

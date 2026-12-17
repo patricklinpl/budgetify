@@ -116,7 +116,8 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
         assert_select "h2", "December 2026 preview"
         assert_select "[data-snapshot-category='#{@cat.public_id}'] [data-label=Available]", "$56.79"
         assert_select "[data-snapshot-category='#{@cat.public_id}'] .budget-grid__need-text", "$143.21 needed by Dec 31 2026"
-        assert_select "section.budget-grid form, section.budget-grid button", count: 0
+        # [engineering] #409: December is next month here, so its Assigned editors are the only forms.
+        assert_select "section.budget-grid form:not(.budget-grid__assigned), section.budget-grid button:not([data-assigned-editor-target]):not([data-testid=ready-breakdown-trigger])", count: 0
         get users_budget_auto_assign_path(@budget.public_id, kind: "underfunded")
         assert_select "td", text: "+$43.21"
       end

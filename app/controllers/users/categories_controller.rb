@@ -4,6 +4,7 @@ module Users
   # current plan month is the only month shown; month navigation is not built.
   class CategoriesController < ApplicationController
     include MoneyNotice
+    include PlanSnapshot
     layout "app_shell"
 
     before_action :set_budget
@@ -41,21 +42,29 @@ module Users
     # Assigned from the grid. A rejected expression re-renders the plan page
     # with the typed text kept in that row's field and an inline error, and
     # saves nothing (FRM-02, FRM-05).
+    #
+    # #409: an optional `month` ("YYYY-MM") names the current month or the
+    # month after it; anything else is a 404 and writes nothing. The reply
+    # returns to the page the editor was on.
     def assign
+      month = assign_month
+      return head :not_found if month.nil?
+
       text = params.dig(:assigned, :amount).to_s
       parsed = AssignedExpression.parse(text)
-      return render_assign_error(text, parsed.error) if parsed.error
+      return render_assign_error(text, parsed.error, month) if parsed.error
 
-      saved = MoneyMove.assign!(budget: @budget, category: @category, month: Date.current.beginning_of_month, amount: parsed.milliunits, user: Current.user, history: undo_history)
-      return render_assign_error(text, "#{saved.errors.full_messages.to_sentence}.") if saved.errors.any?
+      saved = MoneyMove.assign!(budget: @budget, category: @category, month: month, amount: parsed.milliunits, user: Current.user, history: undo_history)
+      return render_assign_error(text, "#{saved.errors.full_messages.to_sentence}.", month) if saved.errors.any?
 
       announce_undo_notice
-      keep_undo_history_for(users_budget_path(@budget.public_id))
+      path = assign_page_path(month)
+      keep_undo_history_for(path)
 
-      redirect_with_money_notice users_budget_path(@budget.public_id),
+      redirect_with_money_notice path,
         "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(parsed.milliunits) }, "."
     rescue MoneyMove::Refused => e
-      render_assign_error(text, e.message)
+      render_assign_error(text, e.message, month)
     end
 
     # Cover Overspending (#57 MONEY-04): full deficit coverage only. The page
@@ -315,15 +324,38 @@ module Users
     end
 
     private
-      def render_assign_error(text, message)
+      # The month an assignment is for: no `month` is the current month, "YYYY-MM"
+      # may be the current or the next month. Nil for anything else (a past or
+      # later month, a malformed value, an array or hash).
+      def assign_month
+        current = Date.current.beginning_of_month
+        return current unless params.key?(:month)
+
+        token = params[:month]
+        return unless token.is_a?(String) && token.match?(/\A[0-9]{4}-(0[1-9]|1[0-2])\z/)
+
+        month = Date.iso8601("#{token}-01")
+        month if month == current || month == current.next_month
+      end
+
+      def assign_page_path(month)
+        month > Date.current.beginning_of_month ? users_budget_path(@budget.public_id, month: month.strftime("%Y-%m")) : users_budget_path(@budget.public_id)
+      end
+
+      def render_assign_error(text, message, month = Date.current.beginning_of_month)
+        @assign_error = { id: @category.public_id, text: text, message: "#{message} Nothing was changed." }
+        response.set_header("X-Budgetify-Assignment-Rejected", "true")
+        if month > Date.current.beginning_of_month
+          load_snapshot_for(month)
+          return render "users/budgets/month_snapshot", status: :unprocessable_entity
+        end
+
         @month = Date.current.beginning_of_month
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)
         @overspent_chip_count, @overspent_chip_kind = PlanGrid.overspent_chip(@grid, budget: @budget, month: Date.current.beginning_of_month)
         @view_rows = SavedView.ordered_rows(@budget)
         @saved_views = @view_rows.filter_map(&:third)
-        response.set_header("X-Budgetify-Assignment-Rejected", "true")
-        @assign_error = { id: @category.public_id, text: text, message: "#{message} Nothing was changed." }
         render "users/budgets/show", status: :unprocessable_entity
       end
 
@@ -415,7 +447,7 @@ module Users
         @destinations = MoneyMove.destinations(@budget, @category).preload(:month_categories).map do |destination|
           [ destination, CoverOverspending.available(@budget, destination, @month, funding: funding) ]
         end
-        @ready_to_assign = MonthSerializer.new(@budget, @month).as_json.fetch(:to_be_budgeted)
+        @ready_to_assign = ReadyToAssign.for(@budget, @month).total
         @amount_text ||= ""
         @destination_id ||= "ready_to_assign"
       end

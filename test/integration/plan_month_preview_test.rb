@@ -48,7 +48,9 @@ class PlanMonthPreviewTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_amounts transportation, "$40.00", "$0.00", "$40.00"
       assert_select "dl .shell-panel-row", text: /Ready to Assign\s*\$750\.00/
-      assert_select "main form, [data-controller~='undo-shortcuts'], [data-month-note-form]", count: 0
+      # #409: next month has Assigned editors and the Undo and Redo buttons, but no note form.
+      assert_select "main form:not(.budget-grid__assigned), [data-month-note-form]", count: 0
+      assert_select "[data-controller~='undo-shortcuts']", count: 1
       assert_select "a[aria-label='Previous month'][href=?]", users_budget_path(plan.public_id)
       assert_select "button[aria-label='Next month'][disabled]"
       assert_select "a[href=?]", users_budget_path(plan.public_id), text: "Today"
@@ -70,7 +72,7 @@ class PlanMonthPreviewTest < ActionDispatch::IntegrationTest
   private
     def assert_amounts(category, assigned, activity, available)
       assert_select "tr[data-snapshot-category=?]", category.public_id do
-        assert_select "td[data-label=Assigned]", text: assigned
+        assert_select "td[data-label=Assigned] .money", text: assigned
         assert_select "td[data-label=Activity]", text: activity
         assert_select "td[data-label=Available]", text: available
       end
