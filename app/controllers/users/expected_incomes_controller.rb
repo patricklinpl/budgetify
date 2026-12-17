@@ -19,8 +19,9 @@ module Users
       announce_undo_notice
       path = return_path
       # The Undo history belongs to the page-load token: the redirect back is a
-      # plain GET and would look like a reload, so it names the path it keeps.
-      keep_undo_history_for(path.split("?", 2).first) if changed
+      # plain GET and would look like a reload. Keep the prior history even
+      # when the amount was unchanged and no step was recorded.
+      keep_undo_history_for(path.split("?", 2).first)
       redirect_to path, notice: ("Expected income saved." if changed), status: :see_other
     end
 
