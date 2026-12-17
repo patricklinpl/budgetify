@@ -20,6 +20,12 @@ class Category < ApplicationRecord
   has_many :month_categories, dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
+  # The order a person sees: group position and id, then category position and
+  # id (#411 [engineering]). Old data holds equal or empty positions; the id
+  # settles them, and PlanOrder renumbers with the same rule.
+  scope :in_plan_order, -> {
+    joins(:category_group).order("category_groups.position", "category_groups.id", "categories.position", "categories.id")
+  }
 
   # True while an open, non-deleted loan account is paired with this
   # category (#66 LOAN-06): the category can hold a Debt Payment Target.

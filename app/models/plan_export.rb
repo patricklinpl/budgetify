@@ -55,7 +55,7 @@ class PlanExport
   end
 
   def plan_csv
-    categories = @budget.categories.not_deleted.includes(:category_group).where(internal: false).order(:id).to_a
+    categories = @budget.categories.not_deleted.includes(:category_group).where(internal: false).in_plan_order.to_a
     return quote_row(PLAN_HEADER) if categories.empty?
     rows = [ quote_row(PLAN_HEADER) ]
     funding = CreditCardFunding.new(@budget)

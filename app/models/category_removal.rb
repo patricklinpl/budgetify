@@ -91,7 +91,7 @@ class CategoryRemoval
     budget.categories.not_deleted
       .where(internal: false, hidden: false, payment_account_id: nil).where.not(id: excluding_ids)
       .joins(:category_group).where(category_groups: { hidden: false, deleted: false, internal: false })
-      .order("category_groups.name, categories.name").includes(:category_group)
+      .in_plan_order.includes(:category_group)
   end
 
   # What the form showed: the category ids, the counts and the assigned

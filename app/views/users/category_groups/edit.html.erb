@@ -7,6 +7,9 @@
 <% end %>
 
 <section class="plan-settings">
+  <% if flash[:alert] %>
+    <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"><p><%= flash[:alert] %></p></div>
+  <% end %>
   <% if @errors.any? %>
     <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
       <p>The category group was not changed.</p>
@@ -30,6 +33,21 @@
       <button type="submit" class="btn btn--primary">Save group</button>
       <%= link_to "Cancel", users_budget_path(@budget.public_id), class: "btn btn--secondary" %>
     </div>
+  <% end %>
+
+  <%# #411: the same move as the plan page's Move button, without JavaScript. %>
+  <% others = @budget.category_groups.not_deleted.where(internal: false).where.not(id: @group.id).in_plan_order.to_a %>
+  <% previous_group = @budget.category_groups.not_deleted.where(internal: false).in_plan_order.to_a.take_while { |g| g.id != @group.id }.last %>
+  <%= form_with url: users_budget_place_category_group_path(@budget.public_id, @group.public_id), method: :patch, class: "plan-settings__form" do %>
+    <input type="hidden" name="from" value="edit">
+    <div class="field">
+      <label class="field__label" for="category_group_place_after">Place after</label>
+      <select class="field__input" id="category_group_place_after" name="after">
+        <option value="top" <%= "selected" if previous_group.nil? %>>At the top of the plan</option>
+        <% others.each do |other| %><option value="<%= other.public_id %>" <%= "selected" if previous_group && other.id == previous_group.id %>><%= other.name %></option><% end %>
+      </select>
+    </div>
+    <div class="plan-settings__actions"><button type="submit" class="btn btn--secondary">Move group</button></div>
   <% end %>
 
   <%= render "users/shared/removal", subject: "group", name: @group.name, url: users_budget_category_group_path(@budget.public_id, @group.public_id),

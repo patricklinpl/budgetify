@@ -7,6 +7,8 @@ class CategoryGroup < ApplicationRecord
   has_many :categories, dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
+  # The order a person sees: position, then id (#411 [engineering]).
+  scope :in_plan_order, -> { order("category_groups.position", "category_groups.id") }
 
   # CAT-05 [engineering]: the web lifecycle controls must not rename, hide,
   # or delete groups maintained by the card-account lifecycle.

@@ -59,6 +59,9 @@ Rails.application.routes.draw do
         end
         collection { post :combine }
       end
+      # #411: reorder groups and categories, move a category to another group.
+      patch "category_groups/:public_id/place", to: "plan_orders#group", as: :place_category_group
+      patch "categories/:public_id/place", to: "plan_orders#category", as: :place_category
       resources :category_groups, only: %i[create edit update destroy], param: :public_id do
         resources :categories, only: %i[create], param: :public_id
       end

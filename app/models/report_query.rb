@@ -131,14 +131,14 @@ class ReportQuery
   end
 
   # Spending cells as [group, [category, ...]] pairs in plan order (groups and
-  # categories by creation order) [reference, grid CSV ordering]. The empty
+  # categories in the order shown on the plan, #411) [reference, grid CSV ordering]. The empty
   # Uncategorized group sorts after the first plan-order group, the one
   # captured position; the full ordering rule is [unverified].
   def spending_grid
     by_category = spending_by_category_month
     ordinary = by_category.keys.reject { |category| category.equal?(UNCATEGORIZED) }
-    rows = ordinary.group_by(&:category_group).sort_by { |group, _| group.id }
-      .map { |group, categories| [ group, categories.sort_by(&:id) ] }
+    rows = ordinary.group_by(&:category_group).sort_by { |group, _| [ group.position || -Float::INFINITY, group.id ] }
+      .map { |group, categories| [ group, categories.sort_by { |category| [ category.position || -Float::INFINITY, category.id ] } ] }
     if by_category.key?(UNCATEGORIZED)
       rows.insert([ rows.empty? ? 0 : 1, rows.size ].min, [ nil, [ UNCATEGORIZED ] ])
     end
