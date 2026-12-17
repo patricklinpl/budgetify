@@ -71,6 +71,8 @@ Rails.application.routes.draw do
           patch :assign
           get :cover
           get :move
+          get :quick_assign
+          post "quick_assign", action: :quick_assign_create, as: :quick_assign_confirm
           get :target
           patch "target", action: :target_update, as: :target_update
           delete "target", action: :target_destroy, as: :target_destroy

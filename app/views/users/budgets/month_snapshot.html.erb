@@ -54,6 +54,9 @@
             <tr class="data-table__row" data-snapshot-category="<%= category.public_id %>">
               <th scope="row" class="budget-grid__name">
                 <%= category.name %>
+                <% if @snapshot_preview && category.payment_account_id.nil? %>
+                  <span class="budget-grid__actions"><%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id, month: @snapshot_month.strftime("%Y-%m")), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %></span>
+                <% end %>
                 <% if @snapshot_preview && MonthlyTarget.repeating_dated?(category) %>
                   <% carried = row[:available] - row[:activity] - row[:assigned] %>
                   <% need = MonthlyTarget.repeating_dated_due_preview(category, month: @snapshot_month, assigned: row[:assigned], carried: carried) %>
