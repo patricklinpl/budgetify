@@ -443,7 +443,13 @@ class YnabContractTest < ActionDispatch::IntegrationTest
     get "/v1/plans/#{plan.public_id}/accounts/#{cash.public_id}/transactions", headers: headers
     assert_json_conforms_to_schema response.parsed_body, "HybridTransactionsResponse"
 
+    # #457 [reference] "Updating `subtransactions` on an existing split transaction
+    # is not supported and will return an error"; the old test sent new lines and
+    # expected 200. Another field of the split still saves.
     put "#{base}/#{split.fetch("id")}", params: { transaction: { amount: -25_000, subtransactions: children.(35_000) } }, headers: headers, as: :json
+    assert_response :bad_request
+    assert_json_conforms_to_schema response.parsed_body, "ErrorResponse"
+    put "#{base}/#{split.fetch("id")}", params: { transaction: { memo: "kept" } }, headers: headers, as: :json
     assert_response :ok
     assert_json_conforms_to_schema response.parsed_body, "TransactionResponse"
 

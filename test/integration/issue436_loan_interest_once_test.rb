@@ -489,8 +489,11 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     assert_equal 2_080, held_by(first)
   end
 
-  # Counts of `main`, which has no loan step.
-  EXPECTED_QUERIES = { edit_transfer: 77, edit_expense: 47, delete_transfer: 47, delete_expense: 32 }.freeze
+  # Counts of `main`, which has no loan step, were 77, 47, 47 and 32. #456 reads
+  # the lines of the row opposite a transfer (one query more for a transfer's edit
+  # and delete) and reads a row's lines once where two queries did (two fewer for
+  # an expense's edit). Not more than one more for either.
+  EXPECTED_QUERIES = { edit_transfer: 78, edit_expense: 45, delete_transfer: 48, delete_expense: 32 }.freeze
 
   # Counts of Undo on `main`: expense 20, cash transfer 34. A step with no row that
   # has a transfer account or a loan_kind does no loan query; a transfer needs

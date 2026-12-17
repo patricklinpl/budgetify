@@ -81,18 +81,23 @@ class SplitTransferApiTest < ActionDispatch::IntegrationTest
     assert_equal 0, @card.reload.balance
   end
 
+  # #457 [reference] v1 cannot update the lines of an existing split, so the
+  # re-split goes through the writer, as the web split editor does.
   test "updating the split's child amount moves the counterpart with it" do
     create_split
     split_id = response.parsed_body.dig("data", "transaction", "id")
     pair_id = @cash.transactions.not_deleted.sole.public_id
-    put "#{base}/#{split_id}", params: { transaction: { amount: -25_000, subtransactions: [
-      { amount: -35_000, payee_id: @cash.transfer_payee.public_id },
-      { amount: 10_000, category_id: @groceries.public_id }
-    ] } }, headers: headers, as: :json
-    assert_response :ok
-    assert_equal [ 35_000 ], @cash.transactions.not_deleted.pluck(:amount)
+    split = @plan.transactions.find_by!(public_id: split_id)
+    Transaction.transaction do
+      TransactionWriter.new(@plan).update!(split, { "amount" => -25_000, "subtransactions" => [
+        { "amount" => -35_000, "payee_id" => @cash.transfer_payee.public_id },
+        { "amount" => 10_000, "category_id" => @groceries.public_id }
+      ] }, rebuild_subs: true)
+    end
+    get "#{base}/#{split_id}", headers: headers
     child = response.parsed_body.dig("data", "transaction", "subtransactions").find { |sub| sub["transfer_account_id"] }
     assert_equal pair_id, child.fetch("transfer_transaction_id"), "the counterpart keeps its id across the edit"
+    assert_equal [ 35_000 ], @cash.transactions.not_deleted.pluck(:amount)
     assert_equal 35_000, @cash.reload.balance
     assert_equal(-25_000, @savings.reload.balance)
   end

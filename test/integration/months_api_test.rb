@@ -242,7 +242,8 @@ class MonthsApiTest < ActionDispatch::IntegrationTest
     test "editing split lines" do
       row = add_split(date: "2026-10-05")
       assert_delta do
-        update_row(row, "subtransactions" => [ { "amount" => -1_000, "category_id" => @groceries.public_id }, { "amount" => -9_000 } ])
+        # v1 cannot update an existing split's lines (#457), so the web editor's path.
+        @writer.update!(row, { "amount" => -10_000, "subtransactions" => [ { "amount" => -1_000, "category_id" => @groceries.public_id }, { "amount" => -9_000 } ] }, rebuild_subs: true)
       end
     end
 
