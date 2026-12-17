@@ -1,7 +1,7 @@
 require "application_system_test_case"
 
 # #416 in a real browser: select two rows, Delete, one Undo brings both back,
-# one Redo deletes both again. Synthetic data only. Set BULK_UNDO_PROOF=1 to
+# one Redo deletes both again. Synthetic data only. Set BULK_UNDO_PROOF=<directory> to
 # save screenshots.
 class RegisterBulkUndoSystemTest < ApplicationSystemTestCase
   test "[reference] Delete two selected rows, Undo once restores both, Redo deletes both" do
@@ -21,7 +21,7 @@ class RegisterBulkUndoSystemTest < ApplicationSystemTestCase
     assert_no_current_path users_sign_in_path
 
     visit users_budget_account_transactions_path(plan.public_id, checking.public_id)
-    save_screenshot("/downloads/budgetify-bulk-undo-before.png") if ENV["BULK_UNDO_PROOF"] == "1"
+    save_screenshot(File.join(ENV["BULK_UNDO_PROOF"], "budgetify-bulk-undo-before.png")) if ENV["BULK_UNDO_PROOF"].present?
     find("input[aria-label='Select transaction #{Date.current.iso8601} Grocer']").click
     find("input[aria-label='Select transaction #{Date.current.iso8601} Cafe']").click
     click_button "Delete"
@@ -29,7 +29,7 @@ class RegisterBulkUndoSystemTest < ApplicationSystemTestCase
     assert_no_selector "td[data-label=Payee]", text: "Grocer"
     assert_no_selector "td[data-label=Payee]", text: "Cafe"
     assert_selector "td[data-label=Payee]", text: "Market"
-    save_screenshot("/downloads/budgetify-bulk-undo-deleted.png") if ENV["BULK_UNDO_PROOF"] == "1"
+    save_screenshot(File.join(ENV["BULK_UNDO_PROOF"], "budgetify-bulk-undo-deleted.png")) if ENV["BULK_UNDO_PROOF"].present?
 
     click_button "Undo"
     assert_text "Undid deleting the transactions."
@@ -37,7 +37,7 @@ class RegisterBulkUndoSystemTest < ApplicationSystemTestCase
     assert_selector "td[data-label=Payee]", text: "Cafe"
     assert_equal [ [ "red", "cleared" ], [ "blue", "uncleared" ], [ nil, "uncleared" ] ],
       plan.transactions.not_deleted.where.not(opening_balance: true).order(:id).map { |t| [ t.flag_color, t.cleared ] }
-    save_screenshot("/downloads/budgetify-bulk-undo-restored.png") if ENV["BULK_UNDO_PROOF"] == "1"
+    save_screenshot(File.join(ENV["BULK_UNDO_PROOF"], "budgetify-bulk-undo-restored.png")) if ENV["BULK_UNDO_PROOF"].present?
 
     click_button "Redo"
     assert_text "Redid deleting the transactions."
