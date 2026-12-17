@@ -35,6 +35,12 @@ class DialogPrimitivesTest < ActionDispatch::IntegrationTest
     assert_select "dialog#dlg-long input#long-note"
     # DLG-04 viewport-edge menus in a bar fixed to the bottom of the window
     assert_select ".dialog-demo__dock [data-controller='menu'] [role='menu']", count: 2
+    # Anchored popover with a pointer: a dialog-role panel, not a menu or modal
+    assert_select ".popover[data-controller='popover'] .popover__panel[role='dialog'][hidden]", count: 3
+    assert_select "button[aria-haspopup='dialog'][aria-expanded='false'][data-popover-target='trigger']", count: 3
+    assert_select ".popover .popover__panel[aria-labelledby]", minimum: 2
+    # DLG-04-style viewport-edge popover in the bar fixed to the bottom of the window
+    assert_select ".dialog-demo__dock [data-controller='popover'] .popover__panel", count: 1
     # DLG-08 error dialog with retry
     assert_select "dialog.dialog--error[role='alertdialog'] [data-retry]"
   end
