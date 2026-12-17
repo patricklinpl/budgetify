@@ -525,6 +525,16 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     assert_equal EXPECTED_QUERIES, counts
   end
 
+  test "a payment edit costs the same however many payments the loan has in other months" do
+    december = pay(50_000)
+    edit(december, { "amount" => -51_000 }) # the first write loads what the others reuse
+    before = queries { edit(december, { "amount" => -52_000 }) }
+    others = (1..10).map { |back| pay(10_000, date: DECEMBER << back) }
+    edit(december, { "amount" => -52_500 }) # takes the interest of the new starting balance
+    others.each { |row| assert_operator held_by(row), :>, 0 }
+    assert_equal before, queries { edit(december, { "amount" => -53_000 }) }
+  end
+
   # ---- steps recorded before the images existed ----
 
   def forget_images

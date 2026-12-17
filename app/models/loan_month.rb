@@ -90,13 +90,8 @@ class LoanMonth
     return if rows.empty?
 
     unlinked, linked = rows.partition { |row| row.loan_request_id.blank? }
-    if linked.any?
-      account = loan
-      owned = account.transactions.not_deleted.where(loan_kind: nil).where.not(transfer_account_id: nil)
-        .includes(:transfer_transaction).flat_map { |side| [ side, side.transfer_transaction ] }
-        .select { |row| row && !row.deleted && row.loan_request_id.present? }.uniq
-      unlinked += linked.reject { |row| owned.any? { |source| account.loan_payment_side_rows_for(source).exists?(row.id) } }
-    end
+    live = live_payment_request_ids(linked.map { |row| payment_request_id(row) })
+    unlinked += linked.reject { |row| live.include?(payment_request_id(row)) }
     return if unlinked.empty?
 
     by_date = loan_sides.group_by(&:date)
@@ -171,6 +166,22 @@ class LoanMonth
   end
 
   private
+    # The request id of the payment a linked row names: what stands before
+    # "#<kind>" (Account#side_row_request_id).
+    def payment_request_id(row)
+      row.loan_request_id[/\A(.+)##{row.loan_kind}(?:#g\d+)?\z/m, 1]
+    end
+
+    # Which of these ids a live row on either side of a transfer with this
+    # loan has. One query, however many payments the loan has.
+    def live_payment_request_ids(ids)
+      return Set.new if ids.compact.empty?
+
+      rows = Transaction.not_deleted.where(loan_request_id: ids.compact.uniq, loan_kind: nil)
+      rows.where(account_id: loan_id).where.not(transfer_account_id: nil).or(rows.where(transfer_account_id: loan_id))
+        .pluck(:loan_request_id).to_set
+    end
+
     def live = Transaction.not_deleted.where(account_id: loan_id, date: month.all_month)
 
     def sum_of(rows, kind) = -rows.select { |row| row.loan_kind == kind }.sum(&:amount)
