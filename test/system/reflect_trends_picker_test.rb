@@ -79,6 +79,30 @@ class ReflectTrendsPickerTest < ApplicationSystemTestCase
     assert find("#trends-categories input[value='#{@petrol.public_id}']").checked?
   end
 
+  test "tabbing from a staged Categories checkbox to Accounts and pressing ArrowDown discards the draft" do
+    petrol = find("#trends-categories input[value='#{@petrol.public_id}']")
+    assert petrol.checked?
+    petrol.send_keys :space
+    assert_not petrol.checked?
+    assert_selector "#trends-categories input[value='#{@petrol.public_id}']:focus"
+
+    # Follow the actual tab order through the remaining Categories controls.
+    30.times do
+      break if has_selector?("#trends-accounts summary:focus", wait: 0)
+
+      page.send_keys :tab
+    end
+    assert_selector "#trends-accounts summary:focus"
+    page.send_keys :arrow_down
+    assert_selector "#trends-accounts[open] input[type=search]:focus"
+    assert_no_selector "#trends-categories[open]"
+    assert find("#trends-categories input[value='#{@petrol.public_id}']", visible: :all).checked?
+
+    within("#trends-accounts") { click_button "Done" }
+    assert_current_path(/filtered=1/)
+    assert_selector "#trends-categories summary", text: "All Categories"
+  end
+
   test "the two shared pickers stay inside a 390px viewport with no added horizontal overflow" do
     page.driver.browser.manage.window.resize_to(390, 844)
     visit users_budget_reflect_trends_path(@plan.public_id)
