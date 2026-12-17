@@ -113,11 +113,13 @@ module Users
     # stay refused for now [unverified: the reference flagged a transfer row].
     FLAG_OPERATIONS = (Transaction::FLAG_COLORS + [ "none" ]).map { |c| "flag:#{c}" }.freeze
     MOVE_ACCOUNT_TYPES = %w[checking savings cash].freeze
-    BULK_OPERATIONS = (%w[memo clear duplicate delete move categorize] + FLAG_OPERATIONS).freeze
+    # #415 review actions on imported rows. They have their own rules (bulk_review).
+    REVIEW_OPERATIONS = %w[approve reject match unmatch].freeze
+    BULK_OPERATIONS = (%w[memo clear duplicate delete move categorize] + REVIEW_OPERATIONS + FLAG_OPERATIONS).freeze
 
     def bulk
       operation = params[:operation].to_s
-      return bulk_refuse("Choose Memo, Clear, Flag, Categorize, Duplicate, Delete or Move.") unless BULK_OPERATIONS.include?(operation)
+      return bulk_refuse("Choose Memo, Clear, Flag, Categorize, Duplicate, Delete, Move, Approve, Reject, Match or Unmatch.") unless BULK_OPERATIONS.include?(operation)
 
       ids = Array(params[:transaction_ids]).map(&:to_s).reject(&:blank?)
       return bulk_refuse("Select at least one transaction.") if ids.empty?
@@ -127,6 +129,8 @@ module Users
 
       rows = @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, sub_transactions: [ :payee, :category ]).to_a
       return bulk_refuse("#{ids.size - rows.size} of the #{ids.size} selected transactions could not be found. Nothing was changed.") if rows.size != ids.size
+
+      return bulk_review(operation, ids, rows) if REVIEW_OPERATIONS.include?(operation)
 
       problem = bulk_problem(rows, operation)
       return bulk_refuse("#{problem} Nothing was changed.") if problem
@@ -378,10 +382,89 @@ module Users
         nil
       end
 
+      # #415 Approve, Reject, Match and Unmatch on imported rows. [reference]
+      # fixtures/undocumented/register/import_review/*.json. Each is one Undo
+      # step (group!); every check runs again inside the write transaction on
+      # rows read fresh, so a double click or a second tab cannot do it twice.
+      # [engineering] Approve is allowed on every posted row and writes only the
+      # approval mark. Reject refuses what Delete refuses, and any row that is
+      # already approved. One refusal refuses the whole action.
+      def bulk_review(operation, ids, rows)
+        problem = review_problem(rows, operation)
+        return bulk_refuse("#{problem} Nothing was changed.") if problem
+
+        changed = 0
+        begin
+          Transaction.transaction do
+            rows = bulk_reread(ids)
+            problem = review_problem(rows, operation)
+            raise TransactionWriter::Invalid, problem if problem
+
+            changed = review_apply(operation, rows)
+          end
+        rescue TransactionWriter::Invalid => e
+          return bulk_refuse("#{e.message} Nothing was changed.")
+        end
+        announce_undo_notice
+        redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: review_notice(operation, rows.size, changed)
+      end
+
+      def review_problem(rows, operation)
+        case operation
+        when "reject"
+          bulk_problem(rows, "delete") || begin
+            approved = rows.select(&:approved)
+            "#{approved.size} selected #{"transaction".pluralize(approved.size)} #{approved.size == 1 ? "is" : "are"} already approved. Only transactions that need approval can be rejected." if approved.any?
+          end
+        when "match"
+          review_match.check_match(rows)
+          nil
+        when "unmatch"
+          rows.reject(&:matched_transaction_id).any? ? "Every selected transaction must be matched to unmatch it." : rows.filter_map { |row| review_match.unmatch_problem(row) }.first
+        end
+      rescue TransactionMatch::Refused => e
+        e.message
+      end
+
+      def review_match = TransactionMatch.new(@budget, writer)
+
+      # Returns how many rows were changed.
+      def review_apply(operation, rows)
+        case operation
+        when "approve"
+          return 0 if rows.all?(&:approved)
+
+          writer.group!("bulk_approve", rows) { rows.count { |row| writer.approve!(row) } }.to_i
+        when "reject"
+          writer.group!("bulk_reject", rows) { rows.each { |row| writer.destroy!(row) } }
+          rows.size
+        when "match"
+          writer.group!("match", rows) { review_match.match!(rows) }
+          rows.size
+        when "unmatch"
+          writer.group!("unmatch", rows + rows.map(&:matched_transaction)) { review_match.unmatch!(rows) }
+          rows.size
+        end
+      end
+
+      def review_notice(operation, total, changed)
+        noun = "transaction".pluralize(total)
+        case operation
+        when "approve"
+          return "The selected #{"transaction".pluralize(total)} #{total == 1 ? "is" : "are"} already approved." if changed.zero?
+
+          notice = "#{changed} #{"transaction".pluralize(changed)} approved."
+          changed == total ? notice : "#{notice} #{total - changed} already approved."
+        when "reject" then "#{total} #{noun} rejected."
+        when "match" then "Transactions matched."
+        when "unmatch" then total == 1 ? "Transaction unmatched." : "#{total} transactions unmatched."
+        end
+      end
+
       def bulk_reread(ids, explain_deleted: false)
         Transaction.uncached do
           selected = @account.transactions.where(budget: @budget, public_id: ids)
-          rows = selected.not_deleted.includes(:payee, :category, sub_transactions: [ :payee, :category ]).to_a
+          rows = selected.not_deleted.includes(:payee, :category, :matched_transaction, sub_transactions: [ :payee, :category ]).to_a
           if rows.size != ids.size
             # #478: distinguish a known deletion from a row gone from this
             # register for another reason (for example a Move).

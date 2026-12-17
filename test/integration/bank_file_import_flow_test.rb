@@ -116,11 +116,11 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     assert_equal [ 1, [ 40_440, 40_440, 0 ] ], [ imported.count, balances ]
   end
 
-  test "a CSV import still adds uncleared rows" do
+  test "[reference] a CSV import adds cleared rows too (#415, csv_import.json)" do
     preview("Date,Payee,Outflow,Inflow\n2026-11-23,Shop,1.00,\n", "bank.csv", date_format: "iso")
-    assert_select ".import-confirm__note", text: /1 new \(uncleared, not approved/
+    assert_select ".import-confirm__note", text: /1 new \(cleared, not approved/
     confirm
-    assert_equal "uncleared", imported.sole.cleared
+    assert_equal "cleared", imported.sole.cleared
   end
 
   # Finding 2: the column choices were reset for bank files.
@@ -186,6 +186,21 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     assert_select "form.import-confirm button", text: "Import 1 transactions"
     confirm
     assert_equal [ -4_560, -1_000 ].sort, imported.pluck(:amount).sort
+  end
+
+  test "[engineering] an OFX row whose import was matched by hand to a typed transfer is not called deleted" do
+    other = Account.open!(budget: @budget, attributes: { "name" => "Other", "type" => "checking", "balance" => 0 })
+    preview(ofx(fitid: "N6"), "first.ofx")
+    confirm
+    bank = imported.sole
+    writer = TransactionWriter.new(@budget)
+    transfer = writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => "2026-11-23", "amount" => -4_560, "transfer_account_id" => other.public_id, "cleared" => "uncleared"))
+    post bulk_users_budget_account_transactions_path(@budget.public_id, @account.public_id), params: { operation: "match", transaction_ids: [ transfer.public_id, bank.public_id ] }
+    assert_nil flash[:alert]
+    assert_equal bank.id, transfer.reload.matched_transaction_id
+    preview(ofx(fitid: "N6"), "again.ofx")
+    assert_select "tr[data-status=matched]", text: /Matches the transaction already imported with the same FITID \(N6\)/
+    assert_select "tr", text: /and then deleted/, count: 0
   end
 
   test "[engineering] an OFX row whose earlier import the user deleted is skipped" do

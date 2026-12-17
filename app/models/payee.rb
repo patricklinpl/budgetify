@@ -1,6 +1,8 @@
 require "securerandom"
 
 class Payee < ApplicationRecord
+  MAX_NAME_LENGTH = 500
+
   belongs_to :budget
   belongs_to :transfer_account, class_name: "Account", optional: true, inverse_of: :transfer_payee
   has_many :payee_locations, dependent: :destroy
@@ -37,7 +39,7 @@ class Payee < ApplicationRecord
   before_validation :assign_public_id, on: :create
   before_save :assign_knowledge
 
-  validates :name, presence: true, length: { maximum: 500 }
+  validates :name, presence: true, length: { maximum: MAX_NAME_LENGTH }
   validate :name_is_unique_within_plan, unless: :transfer_payee?, if: :name_check_due?
 
   # Transfer payees are auto-created per account and managed through the
