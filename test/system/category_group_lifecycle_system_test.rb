@@ -85,7 +85,7 @@ class CategoryGroupLifecycleSystemTest < ApplicationSystemTestCase
     assert_selector "tr.data-table__group", text: "AUD Empty"
     assert_no_link "Show 1 hidden group", exact: true
     open_group(group, "AUD Empty")
-    assert_text "This category group is empty."
+    assert_text "This group has no categories. It is deleted at once."
     save_screenshot("cat05_empty_group_delete.png")
     click_button "Delete group"
     assert_text "Category group deleted."

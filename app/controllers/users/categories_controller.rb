@@ -260,17 +260,19 @@ module Users
       replacement = nil
       if params[:replacement_id].present?
         replacement = @budget.categories.find_by(public_id: params[:replacement_id])
-        if replacement.nil?
-          @errors = [ "Choose a replacement from the list." ]
-          @name = @category.name
-          load_removal
-          return render(:edit, status: :unprocessable_entity)
-        end
+        raise CategoryRemoval::Blocked, "Choose a replacement from the list." if replacement.nil?
       end
-      CategoryRemoval.delete_category!(@category, replacement: replacement, return_assigned: params[:return_assigned] == "1")
-      redirect_to users_budget_path(@budget.public_id), notice: "Category deleted."
+      result = CategoryRemoval.delete_category!(@category, replacement: replacement, return_assigned: params[:return_assigned] == "1",
+        user: Current.user, digest: params[:impact_digest].to_s)
+      notice = if replacement then "Category deleted. Everything moved to #{replacement.name}."
+      elsif result[:assigned_months].positive? then "Category deleted. Assigned money returned to Ready to Assign."
+      else "Category deleted."
+      end
+      redirect_to users_budget_path(@budget.public_id), notice: notice
     rescue CategoryRemoval::Blocked => e
       @errors = [ e.message ]
+      @selected = params[:replacement_id].to_s
+      @removal_error = true
       @name = @category.name
       load_removal
       render :edit, status: :unprocessable_entity
@@ -383,9 +385,9 @@ module Users
 
       def load_removal
         @impact = CategoryRemoval.impact([ @category ])
-        @replacements = @budget.categories.not_deleted
-          .where(internal: false, hidden: false, payment_account_id: nil).where.not(id: @category.id)
-          .joins(:category_group).where(category_groups: { hidden: false, deleted: false }).order("category_groups.name, categories.name")
+        @digest = CategoryRemoval.digest([ @category ])
+        @state = CategoryRemoval.state(@impact)
+        @replacements = CategoryRemoval.replacements(@budget, [ @category.id ])
       end
   end
 end

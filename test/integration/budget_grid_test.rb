@@ -102,12 +102,13 @@ class BudgetGridTest < ActionDispatch::IntegrationTest
     other = budget.category_groups.find_by!(name: "Everyday").categories.create!(budget: budget, name: "Fun")
     patch assign_users_budget_category_path(budget.public_id, category.public_id), params: { assigned: { amount: "50" } }
 
-    delete users_budget_category_path(budget.public_id, category.public_id)
+    digest = CategoryRemoval.digest([ category ])
+    delete users_budget_category_path(budget.public_id, category.public_id), params: { impact_digest: digest }
     assert_response :unprocessable_entity
-    assert_select "[role=alert]", text: /Choose a replacement/
+    assert_select "[role=alert]", text: /money assigned/
     assert_not category.reload.deleted
 
-    delete users_budget_category_path(budget.public_id, category.public_id), params: { replacement_id: other.public_id }
+    delete users_budget_category_path(budget.public_id, category.public_id), params: { replacement_id: other.public_id, impact_digest: digest }
     assert_redirected_to users_budget_path(budget.public_id)
     assert category.reload.deleted
     assert_equal 50_000, other.month_category_for(Date.current.beginning_of_month).budgeted

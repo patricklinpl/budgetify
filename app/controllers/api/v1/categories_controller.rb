@@ -92,7 +92,7 @@ module Api
           replacement = plan.categories.find_by(public_id: params[:replacement_category_id])
           return render_bad_request("The replacement_category_id is not valid.") if replacement.nil? || replacement.deleted?
         end
-        report = CategoryRemoval.delete_category!(category, replacement: replacement, return_assigned: params[:return_assigned] == "true")
+        report = CategoryRemoval.delete_category!(category, replacement: replacement, return_assigned: params[:return_assigned] == "true", user: Current.user)
         render_data({ category: CategorySerializer.as_json(category.reload), migration: report }, server_knowledge: plan.reload.server_knowledge)
       rescue CategoryRemoval::Blocked => error
         render json: { error: { id: "422", name: "unprocessable_entity", detail: error.message }, impact: error.impact }, status: :unprocessable_entity

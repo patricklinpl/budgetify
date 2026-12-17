@@ -8,20 +8,21 @@ class CategoryGroupAssignmentReturnSystemTest < ApplicationSystemTestCase
     row = category.month_category_for(Date.current.beginning_of_month)
     row_before = row.attributes
     open_return
-    within("#dlg-return-group-assignment[open]") do
-      assert_text "Deleting AUD Temp will return $12.00 to Ready to Assign."
+    within("#dlg-delete-group[open]") do
+      assert_text "There is money currently assigned to AUD Temp. When you delete this category group, all assigned amounts will be moved to Ready to Assign."
+      assert_text "Total returned: $12.00"
       assert_equal "Cancel", page.evaluate_script("document.activeElement.textContent.trim()")
       save_screenshot("cat06_regenerated_confirmation.png")
       click_button "Cancel"
     end
-    assert_no_selector "#dlg-return-group-assignment[open]"
+    assert_no_selector "#dlg-delete-group[open]"
     click_button id: "plan-menu-trigger"
     within("#plan-menu") { click_button "Hide Amounts" }
     within("#hide-amounts-dialog") { click_button "Continue" }
     assert_selector "html[data-amounts-masked]", visible: :all
-    click_button "Delete group", exact: true
-    within("#dlg-return-group-assignment[open]") do
-      assert_text "Deleting AUD Temp will return ••••• to Ready to Assign."
+    click_button "Delete Category Group", exact: true
+    within("#dlg-delete-group[open]") do
+      assert_text "Total returned: •••••"
       assert_no_text "$12.00"
       save_screenshot("cat06_regenerated_masked.png")
       click_button "Cancel"
@@ -53,16 +54,53 @@ class CategoryGroupAssignmentReturnSystemTest < ApplicationSystemTestCase
     assert_not_equal original.money_movement_group_id, returned.money_movement_group_id
     save_screenshot("cat06_regenerated_returned.png")
     visit moves_users_budget_path(plan.public_id)
-    assert_text "Assigned: AUD Cat D"
-    assert_text "Removed: AUD Cat D"
+    assert_text "Assigned: deleted category" # [reference] assignments/recent_moves
+    assert_text "Removed: deleted category"
   ensure
     page.execute_script("window.localStorage.removeItem('budgetify.hideAmounts')")
+  end
+
+  test "#411 a group with history: choose a replacement, cancel changes nothing, everything moves" do
+    user, plan, cash, group, category = prepare_assignment
+    keep = plan.category_groups.create!(name: "AUD Keep").categories.create!(budget: plan, name: "AUD Dest")
+    payee = plan.payees.create!(name: "Shop")
+    txn = plan.transactions.create!(account: cash, payee: payee, category: category, date: Date.current, amount: -5_000, cleared: "cleared", approved: true)
+    txn.apply_amounts!(+1)
+    row = MonthCategory.find_by!(category_id: category.id, month: Date.current.beginning_of_month)
+    assert_equal [ 12_000, -5_000 ], [ row.budgeted, row.activity ]
+    visit users_budget_path(plan.public_id)
+    assert_selector ".shell-pill-amount", exact_text: "$978.00"
+    open_return
+    within("#dlg-delete-group[open]") do
+      assert_text "All 1 category in the group AUD Temp will be reassigned to the selected category"
+      assert_text "1 transaction line"
+      assert_equal "removal_replacement_id", page.evaluate_script("document.activeElement.id")
+      save_screenshot("cat06_history_dialog.png")
+      send_keys(:escape)
+    end
+    assert_no_selector "#dlg-delete-group[open]"
+    assert_not group.reload.deleted?
+    assert_equal row.reload.attributes, MonthCategory.find(row.id).attributes
+    click_button "Delete Category Group", exact: true
+    within("#dlg-delete-group[open]") do
+      click_button "Delete group and move everything"
+      assert_selector "#removal_replacement_id:invalid" # the browser refuses a submit with no choice
+      select "AUD Keep: AUD Dest", from: "Move everything to"
+    end
+    click_button "Delete group and move everything"
+    assert_text "Category group deleted. Everything moved to AUD Dest."
+    assert_selector ".shell-pill-amount", exact_text: "$978.00"
+    moved = MonthCategory.find_by!(category_id: keep.id, month: Date.current.beginning_of_month)
+    assert_equal [ 12_000, -5_000 ], [ moved.budgeted, moved.activity ]
+    assert_equal keep.id, txn.reload.category_id
+    assert group.reload.deleted?
+    save_screenshot("cat06_history_moved.png")
   end
 
   test "CAT-06 stale confirmation refuses after a second tab changes a $12 assignment to $13" do
     _user, plan, cash, group, category = prepare_assignment
     open_return
-    assert_selector "#dlg-return-group-assignment[open]", text: "$12.00"
+    assert_selector "#dlg-delete-group[open]", text: "$12.00"
     original = current_window
     second = open_new_window
     begin
@@ -75,11 +113,11 @@ class CategoryGroupAssignmentReturnSystemTest < ApplicationSystemTestCase
         plan.money_movement_groups.order(:id).map(&:attributes), plan.reload.server_knowledge ] }
       before = snapshot.call
       switch_to_window(original)
-      within("#dlg-return-group-assignment[open]") do
+      within("#dlg-delete-group[open]") do
         assert_text "$12.00"
         click_button "Delete group and return money"
       end
-      assert_text "This group's assignment can't be returned here."
+      assert_text "This changed while you were looking at it. Review and try again."
       assert_equal before, snapshot.call
       save_screenshot("cat06_regenerated_stale.png")
       visit users_budget_path(plan.public_id)
@@ -123,6 +161,6 @@ class CategoryGroupAssignmentReturnSystemTest < ApplicationSystemTestCase
     def open_return
       find("a[aria-label='Edit group AUD Temp']").click
       assert_selector '[data-controller="dialog"][data-dialog-ready=true]'
-      click_button "Delete group", exact: true
+      click_button "Delete Category Group", exact: true
     end
 end

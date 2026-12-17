@@ -56,24 +56,25 @@ module Users
       redirect_to users_budget_path(@budget.public_id), notice: "Category group saved."
     end
 
-    # CAT-05 [reference]: an empty group deletes directly. A populated group
-    # requires the separate CAT-06 flow, even if its categories have no money.
+    # CAT-05, CAT-06 [reference]: an empty group deletes at once; assigned money
+    # only needs a confirmation and returns to Ready to Assign; history needs a
+    # replacement category (see CategoryRemoval).
     def destroy
-      if params[:return_assigned] == "1"
-        CategoryRemoval.return_group_assignment!(@group, digest: params[:return_digest], user: Current.user)
-        return redirect_to users_budget_path(@budget.public_id), notice: "Category group deleted. Assigned money returned to Ready to Assign."
+      replacement = nil
+      if params[:replacement_id].present?
+        replacement = @budget.categories.find_by(public_id: params[:replacement_id])
+        raise CategoryRemoval::Blocked, "Choose a replacement from the list." if replacement.nil?
       end
-
-      @group.with_lock do
-        unless @group.categories.not_deleted.exists?
-          CategoryRemoval.delete_group!(@group)
-          return redirect_to users_budget_path(@budget.public_id), notice: "Category group deleted."
-        end
+      result = CategoryRemoval.delete_group!(@group, replacement: replacement, return_assigned: params[:return_assigned] == "1",
+        user: Current.user, digest: params[:impact_digest].to_s)
+      notice = if replacement then "Category group deleted. Everything moved to #{replacement.name}."
+      elsif result[:assigned_months].positive? then "Category group deleted. Assigned money returned to Ready to Assign."
+      else "Category group deleted."
       end
-      load_form
-      @errors << "Only an empty category group can be deleted without confirmation."
-      render :edit, status: :unprocessable_entity
+      redirect_to users_budget_path(@budget.public_id), notice: notice
     rescue CategoryRemoval::Blocked => error
+      @selected = params[:replacement_id].to_s
+      @removal_error = true
       load_form
       @errors << error.message
       render :edit, status: :unprocessable_entity
@@ -92,9 +93,13 @@ module Users
       end
 
       def load_empty
-        @empty = !@group.categories.not_deleted.exists?
-        @assignment_return = CategoryRemoval.group_assignment_return(@group) unless @empty
+        categories = @group.categories.not_deleted.to_a
+        @impact = CategoryRemoval.impact(categories)
+        @digest = CategoryRemoval.digest(categories)
+        @state = CategoryRemoval.state(@impact)
+        @replacements = CategoryRemoval.replacements(@budget, categories.map(&:id))
       end
+
       def set_budget
         @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])
       end

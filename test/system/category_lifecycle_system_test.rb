@@ -6,6 +6,12 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
   # 2026-12-14 (fixtures/undocumented/categories). Budgetify's surface is the
   # category edit page and the plan's hidden-categories toggle rather than the
   # reference's popup [engineering]; the verified behaviors are the reference's.
+  def open_delete_dialog
+    assert_selector '[data-controller="dialog"][data-dialog-ready=true]'
+    click_button "Delete Category", exact: true
+    assert_selector "#dlg-delete-category[open]"
+  end
+
   def sign_in_and_open(plan, user)
     visit users_sign_in_path
     fill_in "Email", with: user.email_address
@@ -128,7 +134,7 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
 
       sign_in_and_open(plan, user)
       find("a[aria-label='Edit category AUD Cat C']").click
-      assert_text "0 transaction lines"
+      assert_text "This category has no transactions or assigned money. It is deleted at once."
       click_button "Delete category"
       assert_text "Category deleted."
       assert_no_selector "tr.data-table__row", text: "AUD Cat C"
@@ -139,7 +145,7 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
     end
   end
 
-  test "CAT-04 delete impact separates future assignment from this month's available amount" do
+  test "CAT-04 a future-month assignment alone is confirmed and returned, not migrated" do
     user = users(:one)
     plan = PlanLifecycle.create_plan(user, name: "Delete impact audit")
     group = plan.category_groups.not_deleted.where(internal: false).first
@@ -153,10 +159,12 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
     assert_selector "[data-snapshot-category='#{source.public_id}'] [data-label=Available]", exact_text: "$25.00"
     assert_no_selector "a[aria-label='Edit category AUD Future']"
     visit edit_users_budget_category_path(plan.public_id, source.public_id, month: next_month.strftime("%Y-%m"))
-    within(".plan-settings__fresh") do
-      assert_text "$25.00 assigned in total and $0.00 available in #{current_month.strftime('%B %Y')}."
-      assert_no_text "available in #{next_month.strftime('%B %Y')}"
-    end
+    # [engineering] A future-month assignment alone is assigned money: it asks
+    # to be confirmed and returns to Ready to Assign, with no replacement.
+    assert_text "$25.00 is assigned and will return to Ready to Assign."
+    open_delete_dialog
+    assert_text "Total returned: $25.00"
+    assert_no_selector "#removal_replacement_id"
   end
 
   test "CAT-04 card vector: two card transactions, migration keeps both payment availabilities" do
@@ -197,10 +205,11 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
       find("a[aria-label='Edit category AUD Cat A2']").click
       assert_text "2 transaction lines"
       assert_text "$200.00 assigned in total"
-      assert_text "$0.00 available in December 2026"
+      open_delete_dialog
+      assert_text "$0.00 available"
       save_screenshot("cat04_delete_impact.png")
-      click_button "Delete category"
-      assert_text "Choose a replacement category to move them to."
+      click_button "Delete category and move everything"
+      assert_selector "#removal_replacement_id:invalid" # the browser refuses a submit with no choice
       visit users_budget_path(plan.public_id)
       within("tr.data-table__row", text: "AUD Cat A2") do
         assert_button "Edit assigned for AUD Cat A2: $200.00", exact: true
@@ -215,8 +224,11 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
       # Back out using the edit page's Cancel link, not a delete modal.
       # Verify the unchanged state after a fresh visit.
       find("a[aria-label='Edit category AUD Cat A2']").click
+      open_delete_dialog
       select "#{group.name}: AUD Cat Z", from: "replacement_id"
       transaction_states = [ first.reload.attributes, second.reload.attributes ]
+      send_keys(:escape)
+      assert_no_selector "dialog[open]"
       click_link "Cancel"
       assert_current_path users_budget_path(plan.public_id)
       visit users_budget_path(plan.public_id)
@@ -237,8 +249,9 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
 
       # Migrate to the zero destination.
       find("a[aria-label='Edit category AUD Cat A2']").click
+      open_delete_dialog
       select "#{group.name}: AUD Cat Z", from: "replacement_id"
-      click_button "Delete category"
+      click_button "Delete category and move everything"
       assert_text "Category deleted."
       assert_no_selector "tr.data-table__row", text: "AUD Cat A2"
       within("tr.data-table__row", text: "AUD Cat Z") do
@@ -288,9 +301,11 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
       # [reference cancel: the source keeps $10.00 / -$5.00 / $5.00].
       find("a[aria-label='Edit category AUD Cat A2']").click
       assert_text "1 transaction line"
-      assert_text "$5.00 available in December 2026"
-      click_button "Delete category"
-      assert_text "Choose a replacement category to move them to."
+      open_delete_dialog
+      assert_text "$5.00 available"
+      click_button "Delete category and move everything"
+      assert_selector "#removal_replacement_id:invalid"
+      send_keys(:escape)
       visit users_budget_path(plan.public_id)
       within("tr.data-table__row", text: "AUD Cat A2") do
         assert_button "Edit assigned for AUD Cat A2: $10.00", exact: true
@@ -300,8 +315,9 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
 
       # With a replacement, everything moves [reference with_history].
       find("a[aria-label='Edit category AUD Cat A2']").click
+      open_delete_dialog
       select "#{group.name}: AUD Cat B", from: "replacement_id"
-      click_button "Delete category"
+      click_button "Delete category and move everything"
       assert_text "Category deleted."
       assert_no_selector "tr.data-table__row", text: "AUD Cat A2"
       within("tr.data-table__row", text: "AUD Cat B") do

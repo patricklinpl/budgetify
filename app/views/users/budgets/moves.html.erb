@@ -19,12 +19,15 @@
         </thead>
         <tbody>
           <% @moves.each do |move| %>
-            <% if move.from_category && move.to_category %>
-              <% kind = "Moved"; detail = "#{move.from_category.name} to #{move.to_category.name}" %>
-            <% elsif move.to_category %>
-              <% kind = "Assigned"; detail = move.to_category.name %>
+            <%# [reference] assignments/recent_moves: a deleted category stays in the list and reads "deleted category". %>
+            <% from_name = move.from_category&.then { |c| c.deleted? ? "deleted category" : c.name } %>
+            <% to_name = move.to_category&.then { |c| c.deleted? ? "deleted category" : c.name } %>
+            <% if from_name && to_name %>
+              <% kind = "Moved"; detail = "#{from_name} to #{to_name}" %>
+            <% elsif to_name %>
+              <% kind = "Assigned"; detail = to_name %>
             <% else %>
-              <% kind = "Removed"; detail = move.from_category&.name.to_s %>
+              <% kind = "Removed"; detail = from_name.to_s %>
             <% end %>
             <tr class="data-table__row">
               <td data-label="When (UTC)"><%= move.moved_at ? move.moved_at.utc.strftime("%Y-%m-%d %H:%M") : "" %></td>
