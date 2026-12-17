@@ -55,16 +55,36 @@ class LoanPaymentExecutionTest < ActionDispatch::IntegrationTest
   # [engineering] an edit re-derives the side rows for the new amount and
   # swaps them inside the edit's Undo step (uncaptured: the reference audit
   # did not exercise Edit Payment on a held-back payment).
-  # [engineering] the side-row LIKE prefix lookup interpolates the request
-  # id: sanitize LIKE metacharacters so a crafted id cannot swallow another
-  # payment's side rows on the same account (#260 review caveat).
-  test "side-row lookup treats the request id as literal, not a LIKE pattern" do
+  # [engineering] A request id is literal text even if it contains characters
+  # SQLite would otherwise interpret as pattern syntax (#260).
+  test "side-row lookup treats the request id as literal, not a pattern" do
     mine = @loan.transactions.create!(budget: @plan, loan_kind: "interest_estimated", loan_request_id: "abc%def#interest_estimated",
       amount: -1000, date: Date.current, cleared: "uncleared")
     @loan.transactions.create!(budget: @plan, loan_kind: "interest_estimated", loan_request_id: "abcXdef#interest_estimated",
       amount: -2000, date: Date.current, cleared: "uncleared")
     source = @loan.transactions.new(loan_request_id: "abc%def")
     assert_equal [ mine ], @loan.loan_payment_side_rows_for(source).to_a
+  end
+
+  test "side rows belong only to the exact payment id and a valid generation of their kind" do
+    row = lambda do |request_id, kind: "interest_estimated", account: @loan, deleted: false|
+      account.transactions.create!(budget: @plan, loan_kind: kind, loan_request_id: request_id,
+        amount: -1_000, date: Date.current, cleared: "uncleared", deleted: deleted)
+    end
+    base = row.call("payment-ab#interest_estimated")
+    generated = row.call("payment-ab#escrow#g12", kind: "escrow")
+    row.call("payment-AB#interest_estimated")
+    row.call("payment-ab#interest_estimated_extra")
+    row.call("payment-ab#interest_estimated#g")
+    row.call("payment-ab#interest_estimated#g2again")
+    row.call("payment-ab#interest_estimated#G2")
+    row.call("payment-ab#interest_estimated#g5", kind: "escrow")
+    row.call("payment-ab#escrow#g2", kind: "escrow", deleted: true)
+    row.call("payment-ab#interest_estimated#g3", account: @cash)
+
+    source = @loan.transactions.new(loan_request_id: "payment-ab")
+    assert_equal [ base.id, generated.id ], @loan.loan_payment_side_rows_for(source).order(:id).ids
+    assert_empty @loan.loan_payment_side_rows_for(@loan.transactions.new)
   end
 
   test "editing a payment replaces its side rows inside the same Undo step" do
