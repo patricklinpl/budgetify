@@ -479,9 +479,15 @@ class Account < ApplicationRecord
   end
 
   def delete_opening_only!
-    reason = delete_blocker
-    raise Blocked, reason if reason
     transaction do
+      # The lookup may predate an edit or a completed delete. Recheck with
+      # the current balances and eligibility under the same write lock.
+      reload
+      raise ActiveRecord::RecordNotFound if deleted?
+
+      reason = delete_blocker
+      raise Blocked, reason if reason
+
       opening = transactions.not_deleted.sole
       opening.apply_amounts!(-1)
       opening.update!(deleted: true)
