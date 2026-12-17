@@ -3,7 +3,7 @@
 # [reference] fixtures/undocumented/register/import_review/*.json and
 # file_import/*.json:
 # - Match leaves ONE row: the typed row keeps its payee, memo and category,
-#   becomes cleared and approved; the bank row's memo is dropped.
+#   becomes cleared and approved; the bank row's memo is not shown.
 # - Unmatch gives two rows: the typed one (not cleared, approved) and the bank's
 #   (its own memo, cleared, needs approval, the typed row's category).
 # [engineering] A match keeps the bank row as a hidden counterpart: a deleted
@@ -23,9 +23,10 @@ class TransactionMatch
   # The one definition of a stored match, shared by the file import and by
   # Match. `bank` is a saved row whose money is not counted (the caller took its
   # effects back, or created it hidden). The typed row becomes cleared, approved
-  # and linked, through the writer so account balances follow.
-  def store!(typed, bank, memo:)
-    bank.update!(deleted: true, approved: true, cleared: "uncleared", memo: memo, category: nil, matched_transaction: typed)
+  # and linked, through the writer so account balances follow. The hidden row
+  # keeps its own date, payee and memo, for Unmatch.
+  def store!(typed, bank)
+    bank.update!(deleted: true, approved: true, cleared: "uncleared", category: nil, matched_transaction: typed)
     @writer.set_cleared!(typed, "cleared", approved: true)
     typed.reload.update!(matched_transaction: bank)
   end
@@ -35,7 +36,7 @@ class TransactionMatch
   def match!(rows)
     typed, imported = check_match(rows)
     @writer.apply_all_amounts!(imported, -1)
-    store!(typed, imported, memo: nil)
+    store!(typed, imported)
   end
 
   # The reason these rows cannot be matched, as a Refused.
@@ -83,10 +84,9 @@ class TransactionMatch
     typed_rows.each do |typed|
       bank = typed.matched_transaction
       category = offered_category(typed)
-      payee_name = bank.import_payee_name.presence || bank.import_payee_name_original
       @writer.set_cleared!(typed, "uncleared")
       typed.reload.update!(matched_transaction: nil)
-      bank.update!(deleted: false, cleared: "cleared", approved: false, category: category, payee: @writer.payee_for(payee_name), matched_transaction: nil)
+      bank.update!(deleted: false, cleared: "cleared", approved: false, category: category, payee: bank_payee(bank), matched_transaction: nil)
       @writer.apply_all_amounts!(bank, +1)
     end
   end
@@ -102,6 +102,14 @@ class TransactionMatch
 
     def split?(row)
       row.sub_transactions.any? { |sub| !sub.deleted? }
+    end
+
+    # The payee the hidden row had when it was matched by hand; an import match
+    # stores only the bank's text.
+    def bank_payee(bank)
+      return bank.payee if bank.payee && !bank.payee.deleted
+
+      @writer.payee_for(bank.import_payee_name.presence || bank.import_payee_name_original)
     end
 
     # The typed row's category when the row is not a split and the account

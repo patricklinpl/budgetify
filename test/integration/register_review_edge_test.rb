@@ -145,6 +145,21 @@ class RegisterReviewEdgeTest < ActionDispatch::IntegrationTest
     bulk("approve", bank_rows(@card))
   end
 
+  test "[engineering] a row matched by hand keeps the bank's memo and its payee for a later unmatch" do
+    row = typed(-3_210)
+    import!(MATCH_CSV.sub("3.21", "9.99"))
+    bank = live.find { |t| t.import_id.present? }
+    @writer.update!(bank, { "payee_name" => "Renamed Shop", "amount" => -3_210 }, rebuild_subs: false)
+    bulk("match", [ row, bank ])
+    assert flash[:alert].blank?, flash[:alert]
+    assert_equal "typed", row.reload.memo
+    bulk("unmatch", [ row ])
+    assert flash[:alert].blank?, flash[:alert]
+    bank = Transaction.find(bank.id)
+    assert_equal [ false, "AUD match 1", "Renamed Shop", "cleared", false ], [ bank.deleted, bank.memo, bank.payee.name, bank.cleared, bank.approved ]
+    assert_books("unmatch after a match by hand")
+  end
+
   test "[engineering] an edit between match and unmatch: each row keeps its own amount, and the books hold" do
     bank = bank!(-3_210)
     manual = typed(-3_210)

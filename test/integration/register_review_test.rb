@@ -56,7 +56,7 @@ class RegisterReviewTest < ActionDispatch::IntegrationTest
     row = live.find { |r| r.amount == -3_210 }
     assert_equal [ "AUD match manual", "cleared", true ], [ row.memo, row.cleared, row.approved ]
     assert_equal 1, hidden.size
-    assert_nil hidden.first.memo, "the imported memo is dropped"
+    assert_equal "AUD match 1", hidden.first.memo, "the hidden row keeps its memo, the shown row does not take it"
     assert_books(money: true)
   end
 

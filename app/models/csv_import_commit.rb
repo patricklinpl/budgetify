@@ -105,7 +105,7 @@ class CsvImportCommit
       end
       bank = @budget.transactions.create!(account: @account, date: row.date, amount: row.amount, memo: row.memo, cleared: "uncleared",
         approved: true, deleted: true, import_id: row.import_id, import_payee_name: row.payee, import_payee_name_original: row.payee)
-      match.store!(manual, bank, memo: row.memo)
+      match.store!(manual, bank)
       outcome.matched += 1
       bank.id
     end
