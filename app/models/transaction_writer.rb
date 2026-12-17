@@ -483,14 +483,18 @@ class TransactionWriter
   end
 
   # #415 Changes the cleared state of a live row with its balances: the row's
-  # effects are taken back, the state is written on the row (and on the rows
-  # that mirror it, as sync_transfer! does), and the effects are applied again.
-  # `approved` is written too when given. Used by match and unmatch.
+  # effects are taken back, the state is written on that row ONLY, and the
+  # effects are applied again. The other side of a transfer and the counterparts
+  # of split transfer lines keep their own state: [reference]
+  # fixtures/undocumented/loans/payment/record_payment_from_checking.json shows
+  # the two sides of a transfer with different cleared states. `approved` is
+  # written too when given, on that row only, as an import match does on main.
+  # Used by match and unmatch.
   def set_cleared!(transaction, cleared, approved: nil)
     apply_all_amounts!(transaction, -1)
     attributes = { cleared: cleared }
     attributes[:approved] = approved unless approved.nil?
-    mirrored_rows(transaction).each { |row| row.update!(attributes) }
+    transaction.update!(attributes)
     apply_all_amounts!(transaction, +1)
   end
 

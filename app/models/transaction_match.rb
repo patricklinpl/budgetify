@@ -56,8 +56,6 @@ class TransactionMatch
     raise Refused, "An imported split or transfer cannot be matched." if plain_problem?(imported) || imported.transfer_account_id.present? || imported.transfer_transaction_id.present? || split?(imported)
     raise Refused, "That transaction cannot be matched." if plain_problem?(typed) || @writer.split_transfer_source(typed)
 
-    pair = typed.transfer_transaction
-    raise Refused, "A reconciled transaction cannot be matched." if pair && !pair.deleted && pair.cleared == "reconciled"
     [ typed, imported ]
   end
 
@@ -66,10 +64,7 @@ class TransactionMatch
     bank = typed.matched_transaction
     return "That transaction is not matched." if bank.nil? || !bank.deleted || bank.import_id.blank? || bank.matched_transaction_id != typed.id
     return "A reconciled transaction cannot be unmatched." if typed.cleared == "reconciled"
-    return "That account is closed." if typed.account.closed
-
-    pair = typed.transfer_transaction
-    "A reconciled transaction cannot be unmatched." if pair && !pair.deleted && pair.cleared == "reconciled"
+    "That account is closed." if typed.account.closed
   end
 
   # Unmatch the typed rows (each linked to its hidden bank row): the typed row
@@ -105,11 +100,13 @@ class TransactionMatch
     end
 
     # The payee the hidden row had when it was matched by hand; an import match
-    # stores only the bank's text.
+    # stores only the bank's text, which gets the cleanup of a newly imported
+    # row (CsvImport.clean_payee) and the payee name limit [engineering].
     def bank_payee(bank)
       return bank.payee if bank.payee && !bank.payee.deleted
 
-      @writer.payee_for(bank.import_payee_name.presence || bank.import_payee_name_original)
+      text = bank.import_payee_name.presence || bank.import_payee_name_original
+      @writer.payee_for(text.present? ? CsvImport.clean_payee(text).first(Payee::MAX_NAME_LENGTH) : nil)
     end
 
     # The typed row's category when the row is not a split and the account

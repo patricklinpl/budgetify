@@ -31,7 +31,7 @@ class RegisterReviewEdgeTest < ActionDispatch::IntegrationTest
     assert_not row.deleted
     assert_equal before, state
     bulk("approve", [ row ], account: other_account)
-    assert_response :not_found.then { |_| response.status }.then { response.status } if false
+    assert_response :not_found
   end
 
   test "scheduled rows in the selection are refused" do
@@ -127,12 +127,97 @@ class RegisterReviewEdgeTest < ActionDispatch::IntegrationTest
     transfer = typed(-4_000, extra: { "transfer_account_id" => @savings.public_id }, category: nil)
     savings_before = figures(@savings)
     assert_one_step("match", [ transfer, bank_two ])
-    assert_equal "cleared", transfer.transfer_transaction.reload.cleared
-    assert_not_equal savings_before, figures(@savings)
+    # [reference] record_payment_from_checking.json: the two sides of a transfer can differ in cleared state.
+    assert_equal "uncleared", transfer.transfer_transaction.reload.cleared
+    assert_equal savings_before, figures(@savings)
     bulk("unmatch", [ transfer ])
     assert_equal [ "uncleared", "uncleared" ], [ transfer.reload.cleared, transfer.transfer_transaction.reload.cleared ]
     assert_equal savings_before, figures(@savings)
     assert_books
+  end
+
+  # Reconciles a row in its own account only, with the stored balances following.
+  def reconcile!(row)
+    Transaction.transaction { @writer.set_cleared!(row, "reconciled") }
+  end
+
+  def split_to_savings
+    split = typed(-5_000, lines: [ { "amount" => -2_000, "category_id" => @groceries.public_id }, { "amount" => -3_000, "transfer_account_id" => @savings.public_id } ])
+    counterpart = @plan.transactions.not_deleted.where(account: @savings).where.not(opening_balance: true).sole
+    [ split, counterpart ]
+  end
+
+  test "[engineering] B2: an import match, Match and Unmatch leave a reconciled counterpart of a split transfer line alone; Undo and Redo are exact" do
+    split, counterpart = split_to_savings
+    reconcile!(counterpart)
+    savings_before = figures(@savings)
+
+    # An import that matches the typed split. A row an Undo removed stays as a deleted row without an import id.
+    shown = -> { state.then { |current| current.merge(rows: current[:rows].reject { |row| row["deleted"] && row["import_id"].nil? && row["import_payee_name"] }) } }
+    before = shown.call
+    count = steps
+    assert import!("Date,Payee,Memo,Outflow,Inflow\n2026-12-12,Bank Split,bank memo,5.00,\n")
+    assert_equal count + 1, steps
+    assert_equal "reconciled", counterpart.reload.cleared
+    assert_equal "cleared", split.reload.cleared
+    assert_equal savings_before, figures(@savings)
+    assert_books("import match")
+    done = shown.call
+    undo_step
+    assert_equal before, shown.call, "Undo of the import"
+    redo_step
+    assert_equal done, shown.call, "Redo of the import"
+
+    bulk("unmatch", [ split ])
+    assert_equal "reconciled", counterpart.reload.cleared
+    assert_equal savings_before, figures(@savings)
+  end
+
+  test "[engineering] B2: Match and Unmatch of a split with a reconciled counterpart, each with Undo and Redo" do
+    split, counterpart = split_to_savings
+    reconcile!(counterpart)
+    savings_before = figures(@savings)
+    # The import matches the typed split by itself; Unmatch gives the live bank row back, then Match again.
+    assert import!("Date,Payee,Memo,Outflow,Inflow\n2026-12-12,Bank Split,bank memo,5.00,\n")
+    assert_one_step("unmatch", [ split.reload ])
+    bank = bank_rows.sole
+    typed_split = split.reload
+    assert_one_step("match", [ typed_split, bank ])
+    assert_equal "reconciled", counterpart.reload.cleared
+    assert_equal savings_before, figures(@savings)
+    assert_one_step("unmatch", [ typed_split ])
+    assert_equal "reconciled", counterpart.reload.cleared
+    assert_equal savings_before, figures(@savings)
+  end
+
+  test "[engineering] B3: a transfer matched on both sides, then unmatched on one: the other side keeps its state and its match" do
+    transfer = typed(-4_000, extra: { "transfer_account_id" => @savings.public_id }, category: nil)
+    other = transfer.transfer_transaction
+    bank_checking = bank!(-4_000)
+    bank_savings = bank!(4_000, account: @savings)
+    assert_one_step("match", [ transfer, bank_checking ])
+    assert_equal "uncleared", other.reload.cleared
+    assert_one_step("match", [ other, bank_savings ], account: @savings)
+    assert_equal "cleared", other.reload.cleared
+    figures_savings = figures(@savings)
+    assert_one_step("unmatch", [ transfer ])
+    assert_equal "cleared", other.reload.cleared
+    assert_equal other.id, bank_savings.reload.matched_transaction_id
+    assert_equal bank_savings.id, other.matched_transaction_id
+    assert_equal figures_savings, figures(@savings)
+    assert_books
+  end
+
+  test "[engineering] N4: Unmatch of an import match cleans the bank payee as a newly imported row does, and N5: limits its length" do
+    long = "Q" * 600
+    [ [ "STARBUCKS COFFEE #3562", "Starbucks Coffee" ], [ long, "Q" + "q" * (Payee::MAX_NAME_LENGTH - 1) ] ].each_with_index do |(raw, expected), index|
+      row = typed(-1_000 - index * 100, memo: "typed #{index}")
+      assert import!("Date,Payee,Memo,Outflow,Inflow\n2026-12-12,#{raw},bank,#{format('%.2f', (1_000 + index * 100) / 1000.0)},\n")
+      assert row.reload.matched_transaction_id, "the import matched the typed row"
+      bulk("unmatch", [ row.reload ])
+      assert flash[:alert].blank?, flash[:alert]
+      assert_equal expected, bank_rows.find { |r| r.id != row.id && r.amount == row.amount }.payee.name
+    end
   end
 
   test "[engineering] a card account: match, unmatch and Undo keep balances, activity and card funding" do

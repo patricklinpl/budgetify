@@ -17,8 +17,8 @@ class RegisterReviewGeneratedTest < ActionDispatch::IntegrationTest
 
   PARTS.times do |part|
     test "generated histories keep every figure equal to a fresh calculation, and Undo and Redo exact (part #{part + 1} of #{PARTS})" do
-      seeds = ENV["SEEDS"] ? ENV["SEEDS"].split(",").map(&:to_i) : ((part * PER_PART + 1)..((part + 1) * PER_PART)).to_a
-      seeds = [] if ENV["SEEDS"] && part.positive?
+      # SEEDS=3,7 replays those seeds, dealt out over the parts so each part has some.
+      seeds = ENV["SEEDS"] ? ENV["SEEDS"].split(",").map(&:to_i).each_slice(PARTS).filter_map { |group| group[part] } : ((part * PER_PART + 1)..((part + 1) * PER_PART)).to_a
       @recorded = Hash.new(0)
       seeds.each do |seed|
         # Each history starts from the same plan: its writes are rolled back.
@@ -27,7 +27,7 @@ class RegisterReviewGeneratedTest < ActionDispatch::IntegrationTest
           raise ActiveRecord::Rollback
         end
       end
-      assert_operator @recorded.values.sum, :>, 0, "the histories recorded no step"
+      assert_operator @recorded.values.sum, :>, 0, "the histories recorded no step" if seeds.size >= PER_PART
     end
   end
 

@@ -162,7 +162,7 @@
         </span>
         <input type="text" name="memo" form="register-selection-form" class="register-selection-bar__memo" aria-label="Memo for selected transactions" maxlength="200" placeholder="Memo" autocomplete="off">
         <% bulk_path = bulk_users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>
-        <%# #415 Approve and Reject first, as in YNAB. The script shows them when they apply; without it all four are there and the server refuses with a reason. %>
+        <%# #415 Approve and Reject first, as in YNAB. The script shows them when they apply and the server refuses with a reason. Without the script the selection bar stays hidden, as for the other bulk actions, so the four buttons are in the page but not shown; plain form posts to them work. %>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="approve" class="shell-button" data-selection-target="approve">Approve</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="reject" class="shell-button" data-selection-target="reject">Reject</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="match" class="shell-button" data-selection-target="match">Match</button>

@@ -53,7 +53,7 @@ class RegisterReviewSystemTest < ApplicationSystemTestCase
     assert_selector "td[data-label=Payee]", count: 3
     assert_no_selector ".register-chip--matched"
     assert_selector "td[data-label=Memo]", text: "typed memo"
-    assert_no_selector "td[data-label=Memo]", text: "bank memo" # [reference] match_again.json: the imported memo is dropped by Match
+    assert_selector "td[data-label=Memo]", text: "bank memo" # [reference] unmatch.json: the bank row comes back with its own memo
     shot("unmatched")
     assert_equal 100_000 - 6_420, @checking.reload.balance
   end
