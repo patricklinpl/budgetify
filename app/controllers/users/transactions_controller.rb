@@ -114,11 +114,11 @@ module Users
     # stay refused for now [unverified: the reference flagged a transfer row].
     FLAG_OPERATIONS = (Transaction::FLAG_COLORS + [ "none" ]).map { |c| "flag:#{c}" }.freeze
     MOVE_ACCOUNT_TYPES = %w[checking savings cash].freeze
-    BULK_OPERATIONS = (%w[memo clear duplicate delete move] + FLAG_OPERATIONS).freeze
+    BULK_OPERATIONS = (%w[memo clear duplicate delete move categorize] + FLAG_OPERATIONS).freeze
 
     def bulk
       operation = params[:operation].to_s
-      return bulk_refuse("Choose Memo, Clear, Flag, Duplicate, Delete or Move.") unless BULK_OPERATIONS.include?(operation)
+      return bulk_refuse("Choose Memo, Clear, Flag, Categorize, Duplicate, Delete or Move.") unless BULK_OPERATIONS.include?(operation)
 
       ids = Array(params[:transaction_ids]).map(&:to_s).reject(&:blank?)
       return bulk_refuse("Select at least one transaction.") if ids.empty?
@@ -132,6 +132,11 @@ module Users
       problem = bulk_problem(rows, operation)
       return bulk_refuse("#{problem} Nothing was changed.") if problem
 
+      if operation == "categorize"
+        category, problem = bulk_category(rows)
+        return bulk_refuse("#{problem} Nothing was changed.") if problem
+      end
+
       memo = params[:memo].to_s.strip
       return bulk_refuse("A memo can be at most 200 characters. Nothing was changed.") if operation == "memo" && memo.size > 200
 
@@ -142,12 +147,30 @@ module Users
         return bulk_refuse("Choose another open cash, checking or savings account in this plan.") unless destination
       end
 
+      unchanged = 0
       begin
-        Transaction.transaction { rows.each { |row| bulk_apply(row, operation, memo, destination: destination) } }
+        Transaction.transaction do
+          # [engineering] The selected rows are read again first, past the query
+          # cache, so a change another request made since the lookup is not
+          # written back; the checks run on these rows.
+          rows = bulk_reread(ids)
+          problem = bulk_problem(rows, operation)
+          raise TransactionWriter::Invalid, problem if problem
+
+          if operation == "categorize"
+            category, problem = bulk_category(rows)
+            raise TransactionWriter::Invalid, problem if problem
+
+            unchanged = rows.count { |row| row.category_id == category.id }
+          end
+          rows.each { |row| bulk_apply(row, operation, memo, destination: destination, category: category) }
+        end
       rescue TransactionWriter::Invalid => e
         return bulk_refuse("#{e.message} Nothing was changed.")
       end
       announce_undo_notice
+      return redirect_to(users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: bulk_categorize_notice(rows.size, unchanged, category)) if operation == "categorize"
+
       verb = { "memo" => "updated", "clear" => "cleared", "duplicate" => "duplicated", "delete" => "deleted", "move" => "moved" }.fetch(operation) { operation == "flag:none" ? "unflagged" : "flagged" }
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "#{rows.size} #{"transaction".pluralize(rows.size)} #{verb}."
     end
@@ -155,11 +178,14 @@ module Users
     # #62 REG-01 / REG-DATE-01. The GET form applies on Enter or Search,
     # never while typing. [reference, register/search/by_memo and by_category]
     # Memo and category can also match posted rows. [engineering] Treat the
-    # entire query as a literal case-insensitive substring; combined predicates,
-    # amount parsing and split-child searches are outside this slice. The filter
-    # changes what's listed but not balances, data, or reconciled visibility.
+    # entire query as a literal case-insensitive substring; combined predicates
+    # are outside this slice. #416 [reference, register/search/by_amount]: a query
+    # that is one amount in the plan's number format also matches the amount (see
+    # RegisterAmountSearch), on the row or on one of a split's live lines, alongside
+    # the text match. The filter changes what's listed but not balances, data, or
+    # reconciled visibility.
     def apply_register_filters(scope)
-      @search = params[:q].to_s.strip.first(200)
+      @search = params[:q].to_s.delete("\u0000").strip.first(200)
       @period = PERIODS.key?(params[:period]) ? params[:period] : "all"
       before = scope.count
       range = period_range(@period)
@@ -178,7 +204,12 @@ module Users
         # #402 [engineering] a loan payment is listed as "Payment: <loan>", which is not its stored payee name.
         loans = @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).select { |a| payment_target?(a) && transfer_label(a).downcase.include?(@search.downcase) }
         matching = matching.or(table[:transfer_account_id].in(loans.map(&:id))) if loans.any?
-        scope = scope.where(matching.or(table[:memo].lower.matches(pattern, "\\")).or(table[:category_id].in(categories.arel)))
+        matching = matching.or(table[:memo].lower.matches(pattern, "\\")).or(table[:category_id].in(categories.arel))
+        if (amount = RegisterAmountSearch.parse(@search, @budget.currency_format))
+          lines = SubTransaction.not_deleted.where(transaction_id: @account.transactions.select(:id)).where(amount.condition(SubTransaction.arel_table[:amount])).select(:transaction_id)
+          matching = matching.or(amount.condition(table[:amount])).or(table[:id].in(lines.arel))
+        end
+        scope = scope.where(matching)
       end
       @hidden_by_filters = before - scope.count
       @filtered = @search.present? || range.present?
@@ -346,6 +377,45 @@ module Users
         nil
       end
 
+      def bulk_reread(ids)
+        rows = Transaction.uncached do
+          @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, sub_transactions: [ :payee, :category ]).to_a
+        end
+        raise TransactionWriter::Gone, "Some selected transactions could not be found." if rows.size != ids.size
+
+        rows
+      end
+
+      # #416 [engineering] Categorize uses the options the transaction form offers
+      # for this account, without hidden categories. A split keeps its categories on
+      # its lines; reconciled rows are allowed since no amount changes. Returns
+      # [category, problem].
+      def bulk_category(rows)
+        return [ nil, "This account has no categories." ] unless @account.on_budget?
+        return [ nil, "Choose a category." ] if params[:category_id].blank?
+
+        category = category_options.find { |option| option.public_id == params[:category_id].to_s }
+        return [ nil, "That category isn't available for this account." ] if category.nil? || categorize_hidden?(category)
+
+        splits = rows.select { |r| r.sub_transactions.any? { |sub| !sub.deleted? } }
+        return [ nil, "#{splits.size} selected #{"transaction".pluralize(splits.size)} #{splits.size == 1 ? "is a split" : "are splits"}. A split keeps its categories on its lines." ] if splits.any?
+
+        fixed = rows.select { |r| r.opening_balance? && r.category_id != category.id }
+        return [ nil, "#{fixed.size} selected #{"transaction".pluralize(fixed.size)} #{fixed.size == 1 ? "is a starting balance" : "are starting balances"}. A starting balance keeps its Inflow category." ] if fixed.any?
+
+        [ category, nil ]
+      end
+
+      # The internal Inflow category is itself marked hidden but is offered.
+      def categorize_hidden?(category)
+        !category.internal? && (category.hidden? || category.category_group.hidden?)
+      end
+
+      def bulk_categorize_notice(total, same, category)
+        notice = "#{total} #{"transaction".pluralize(total)} categorized as #{category.name}."
+        same.zero? ? notice : "#{notice} #{same} already had it."
+      end
+
       def movable_register_account?(account)
         account.on_budget? && !account.closed? && MOVE_ACCOUNT_TYPES.include?(account.type)
       end
@@ -354,8 +424,10 @@ module Users
         @budget.accounts.not_deleted.where(closed: false, on_budget: true, type: MOVE_ACCOUNT_TYPES).where.not(id: @account.id).order(:name, :id)
       end
 
-      def bulk_apply(row, operation, memo, destination:)
+      def bulk_apply(row, operation, memo, destination:, category: nil)
         case operation
+        when "categorize"
+          writer.update!(row, bulk_attributes(row).merge("category_id" => category.public_id), rebuild_subs: false) unless row.category_id == category.id
         when "memo"
           writer.update!(row, bulk_attributes(row).merge("memo" => memo), rebuild_subs: false)
         when "clear"
@@ -641,11 +713,23 @@ module Users
 
       def category_options
         @category_options ||= begin
-          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).includes(:category_group).order(:name).to_a
           inflow = inflow_category_option
           inflow ? ([ inflow ] + options) : options
         end
       end
+
+      # #416 [reference] the Categorize menu lists Inflow first, then the plan's
+      # groups. Hidden categories and groups are left out.
+      def categorize_option_groups
+        options = category_options.reject { |category| categorize_hidden?(category) }
+        inflow, others = options.partition(&:internal?)
+        groups = others.group_by(&:category_group).sort_by { |group, _| [ group.position || 0, group.id ] }
+        groups = groups.map { |group, categories| [ group.name, categories.sort_by { |c| [ c.position || 0, c.id ] }.map { |c| [ c.name, c.public_id ] } ] }
+        groups.unshift([ "Inflow", inflow.map { |c| [ c.name, c.public_id ] } ]) if inflow.any?
+        groups
+      end
+      helper_method :categorize_option_groups
 
       # #397 the rule lives in Account#inflow_category_option; a row that already
       # carries the category keeps it as an option so saving another field
