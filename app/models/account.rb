@@ -60,8 +60,7 @@ class Account < ApplicationRecord
         interest_rate: attributes["interest_rate"], minimum_payment: attributes["minimum_payment"],
         escrow: attributes["escrow"], paired_category_id: attributes["paired_category_id"]
       )
-      payee = budget.payees.not_deleted.where("LOWER(name) = ?", "starting balance").first ||
-        budget.payees.create!(name: "Starting Balance")
+      payee = budget.payees.not_deleted.find_or_create_named!("Starting Balance")
       # The marked transaction selects its category on every validation,
       # including later amount edits across zero.
       opening = budget.transactions.create!(account: account, payee: payee,
@@ -142,7 +141,7 @@ class Account < ApplicationRecord
       next existing if existing
 
       entry = budget.transactions.new(account: from_account, date: date, amount: -amount.to_i,
-        payee: budget.payees.not_deleted.find_or_create_by!(name: "Payment: #{name}"),
+        payee: budget.payees.not_deleted.find_or_create_named!("Payment: #{name}"),
         category: paired_category, transfer_account: self,
         cleared: "cleared", approved: true, memo: memo.presence, loan_request_id: request_id)
       begin
@@ -242,8 +241,7 @@ class Account < ApplicationRecord
         raise Blocked, "The difference between the new balance and the current balance is too large to record."
       end
 
-      payee = budget.payees.not_deleted.where("LOWER(name) = ?", ADJUSTMENT_PAYEE_NAME.downcase).first ||
-        budget.payees.create!(name: ADJUSTMENT_PAYEE_NAME)
+      payee = budget.payees.not_deleted.find_or_create_named!(ADJUSTMENT_PAYEE_NAME)
       entry = budget.transactions.new(account: self, payee: payee, date: Date.current,
         amount: delta, cleared: "cleared", approved: true, memo: memo)
       if on_budget? && !loan?
@@ -293,8 +291,7 @@ class Account < ApplicationRecord
         row.update!(amount: -amount)
         row.apply_amounts!(+1)
       else
-        payee = budget.payees.not_deleted.where("LOWER(name) = ?", ESCROW_HOLD_PAYEE.downcase).first ||
-          budget.payees.create!(name: ESCROW_HOLD_PAYEE)
+        payee = budget.payees.not_deleted.find_or_create_named!(ESCROW_HOLD_PAYEE)
         entry = budget.transactions.create!(account: self, payee: payee, date: Date.current,
           amount: -amount, cleared: "cleared", approved: true,
           memo: ESCROW_HOLD_MEMO, loan_kind: ESCROW_HOLD_KIND)
@@ -362,8 +359,7 @@ class Account < ApplicationRecord
 
       adjustment = nil
       unless difference.zero?
-        payee = budget.payees.not_deleted.where("LOWER(name) = ?", RECONCILIATION_PAYEE_NAME.downcase).first ||
-          budget.payees.create!(name: RECONCILIATION_PAYEE_NAME)
+        payee = budget.payees.not_deleted.find_or_create_named!(RECONCILIATION_PAYEE_NAME)
         adjustment = budget.transactions.create!(account: current, payee: payee, date: Date.current, amount: difference,
           cleared: "reconciled", approved: true, memo: RECONCILIATION_MEMO,
           category: (budget.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME) if current.reconciliation_moves_ready_to_assign?))

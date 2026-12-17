@@ -166,8 +166,10 @@ module Users
       scope = scope.where(date: range) if range
       if @search.present?
         pattern = "%#{ActiveRecord::Base.sanitize_sql_like(@search.downcase)}%"
-        payees = @budget.payees.where("lower(payees.name) LIKE ? ESCAPE '\\'", pattern).select(:id)
-        categories = @budget.categories.not_deleted.where("lower(categories.name) LIKE ? ESCAPE '\\'", pattern).select(:id)
+        # #459 names are matched by NameCheck.key, as SQLite's lower() only folds ASCII.
+        name_pattern = "%#{ActiveRecord::Base.sanitize_sql_like(NameCheck.key(@search))}%"
+        payees = @budget.payees.where("name_key(payees.name) LIKE ? ESCAPE '\\'", name_pattern).select(:id)
+        categories = @budget.categories.not_deleted.where("name_key(categories.name) LIKE ? ESCAPE '\\'", name_pattern).select(:id)
         # #65 FLAG-01 [reference]: the search also matched a flagged row by its flag name
         # and by its color name, and a non-matching color hid it.
         flagged = Transaction::FLAG_COLORS.select { |c| c.include?(@search.downcase) || @budget.flag_label(c).downcase.include?(@search.downcase) }
@@ -476,7 +478,8 @@ module Users
         category = category_options.find { |option| option.public_id == @form[:category_id] && !option.hidden? }
         return false unless category
 
-        payee_id = payees_with_category_suggestions.where("LOWER(name) = ?", name).pick(:id)
+        saved_as = @budget.payees.not_deleted.named(@form[:payee]).limit(1).select(:id)
+        payee_id = payees_with_category_suggestions.where(id: saved_as).pick(:id)
         return false unless payee_id
 
         history = payee_category_history.where(payee_id: payee_id).order(date: :desc, created_at: :desc, id: :desc)
@@ -665,16 +668,29 @@ module Users
           plan_last = last_category_by_payee(base)
           account_last = last_category_by_payee(base.where(account_id: @account.id))
           options_by_id = category_options.index_by(&:id)
-          payees_with_category_suggestions.filter_map do |payee|
+          payees_with_category_suggestions.order(:id).filter_map do |payee|
             plan_category_id = plan_last[payee.id]
             next unless plan_category_id
             account_category_id = account_last[payee.id]
             next unless account_category_id == plan_category_id
             category = options_by_id[plan_category_id]
-            [ payee.name.downcase, category.public_id ] if category && !category.hidden?
-          end.to_h
+            [ payee.name, category.public_id ] if category && !category.hidden?
+          end.group_by { |name, _| NameCheck.key(name) }
         end
       end
-      helper_method :payee_last_categories
+
+      # #459 data attributes for one payee option. Existing duplicates share a
+      # key: the exact spelling gets its own category, and the lowest id is
+      # marked for text that matches neither spelling exactly.
+      def payee_category_data(name)
+        candidates = payee_last_categories[NameCheck.key(name)]
+        return {} unless candidates
+
+        match = candidates.find { |candidate, _| candidate == name }
+        return {} unless match
+
+        { category_default: match.last, payee_first: match.equal?(candidates.first) || nil }
+      end
+      helper_method :payee_category_data
   end
 end

@@ -13,7 +13,9 @@
 #
 # The Undo step stores the ids of the rows it moved, not row images, so a large
 # combine still fits the step size cap. Undo and Redo refuse, changing nothing,
-# when the payees or the moved rows were changed after the step.
+# when the payees or the moved rows were changed after the step. The step also
+# stores the ids of the other payees that already shared a name with a combined
+# one (duplicates from before #459), so they do not block Undo or Redo.
 class PayeeCombine
   class Invalid < StandardError; end
 
@@ -56,14 +58,15 @@ class PayeeCombine
     selected = self.class.manageable(@budget).where(public_id: @payee_ids).lock.to_a
     raise ActiveRecord::RecordNotFound if selected.size != @payee_ids.size
 
-    named = self.class.manageable(@budget).where("LOWER(name) = ?", @name.downcase).first
+    named = self.class.manageable(@budget).named(@name).first
     @kept = named || selected.min_by { |payee| [ payee.name.downcase, payee.id ] }
     sources = selected.reject { |payee| payee.id == @kept.id }
     raise Invalid, TOO_FEW if sources.empty?
 
     touched = [ @kept, *sources ]
-    @before = { "payees" => images(touched), "kept" => @kept.id, "moved" => moved_ids(sources.map(&:id)) }
+    @before = { "payees" => images(touched), "kept" => @kept.id, "moved" => moved_ids(sources.map(&:id)), "twins" => twin_ids(touched) }
     sources.each { |payee| payee.update!(deleted: true) }
+    @kept.restored_with = @before["twins"]
     @kept.update!(name: @name) unless @kept.name == @name
     move!(@before["moved"], to: ->(_source) { @kept.id })
     @combined = sources
@@ -79,6 +82,7 @@ class PayeeCombine
     before = step.before
     after = step.after
     kept = before.fetch("kept")
+    twins = before.fetch("twins", [])
     moved = before.fetch("moved")
     from, to = direction == :undo ? [ after, before ] : [ before, after ]
     payees = budget.payees.where(id: from["payees"].keys.map(&:to_i)).lock.index_by(&:id)
@@ -86,10 +90,10 @@ class PayeeCombine
     check_rows!(budget, moved, kept, before["payees"].keys.map(&:to_i) - [ kept ], direction)
 
     if direction == :undo
-      restore_payees!(payees, to["payees"], order: :kept_first, kept: kept)
+      restore_payees!(payees, to["payees"], order: :kept_first, kept: kept, twins: twins)
       move_rows!(budget, moved) { |source| source.to_i }
     else
-      restore_payees!(payees, to["payees"], order: :sources_first, kept: kept)
+      restore_payees!(payees, to["payees"], order: :sources_first, kept: kept, twins: twins)
       move_rows!(budget, moved) { |_source| kept }
     end
   rescue ActiveRecord::RecordInvalid => e
@@ -127,9 +131,14 @@ class PayeeCombine
 
       # A name is unique among payees that are not deleted, so the order frees a
       # name before another payee takes it.
-      def restore_payees!(payees, images, order:, kept:)
+      def restore_payees!(payees, images, order:, kept:, twins:)
         ids = images.keys.map(&:to_i).sort_by { |id| (id == kept) == (order == :kept_first) ? 0 : 1 }
-        ids.each { |id| payees.fetch(id).update!(images.fetch(id.to_s)) }
+        ids.each do |id|
+          payee = payees.fetch(id)
+          # Existing duplicates that were combined come back side by side (#459).
+          payee.restored_with = ids + twins
+          payee.update!(images.fetch(id.to_s))
+        end
       end
 
       def move_rows!(budget, moved, &target)
@@ -162,6 +171,11 @@ class PayeeCombine
 
   private
     def images(payees) = payees.to_h { |payee| [ payee.id.to_s, payee.reload.attributes.slice(*PAYEE_FIELDS) ] }
+
+    def twin_ids(payees)
+      keys = payees.map { |payee| NameCheck.key(payee.name) }.reject(&:empty?).uniq
+      @budget.payees.not_deleted.where.not(id: payees.map(&:id)).where("name_key(payees.name) IN (?)", keys).order(:id).ids
+    end
 
     def moved_ids(source_ids)
       ROWS.to_h do |key, scope|

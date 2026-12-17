@@ -358,16 +358,21 @@ class CsvImport
     inflow_category = @account.inflow_category_option
     named = rows.select { |row| row.payee.present? }
     if named.any?
-      first_by_key = named.group_by { |row| row.payee.downcase }.transform_values(&:first)
+      first_by_key = named.group_by { |row| NameCheck.key(row.payee) }.transform_values(&:first)
       originals = first_by_key.keys
       remembered = remembered_payees(budget, originals)
       names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
-      payees = budget.payees.not_deleted.where(transfer_account_id: nil).to_a.group_by { |p| p.name.downcase }.transform_values(&:first)
-      categories, inflow_categories = usual_categories(budget, payees.values_at(*names.values.map(&:downcase)).compact, inflow_category)
+      payees_by_key = budget.payees.not_deleted.where(transfer_account_id: nil).order(:id).to_a.group_by { |p| NameCheck.key(p.name) }
+      # The same choice as Payee.named: the exact spelling, then the lowest id.
+      payees = names.values.uniq.to_h do |name|
+        candidates = payees_by_key.fetch(NameCheck.key(name), [])
+        [ name, candidates.find { |p| p.name == name } || candidates.first ]
+      end
+      categories, inflow_categories = usual_categories(budget, payees.values.compact.uniq, inflow_category)
       named.each do |row|
         row.payee_original = row.payee
-        name = names.fetch(row.payee.downcase)
-        payee = payees[name.downcase]
+        name = names.fetch(NameCheck.key(row.payee))
+        payee = payees[name]
         row.payee = payee ? payee.name : name
         row.category = payee && (row.amount.to_i.positive? ? inflow_categories : categories)[payee.id]
       end
@@ -382,9 +387,9 @@ class CsvImport
   def remembered_payees(budget, originals)
     found = {}
     originals.each_slice(LOOKUP_BATCH) do |slice|
-      budget.transactions.where(deleted: false).where.not(payee_id: nil).where("LOWER(import_payee_name_original) IN (?)", slice)
+      budget.transactions.where(deleted: false).where.not(payee_id: nil).where("name_key(import_payee_name_original) IN (?)", slice)
         .order(id: :desc).includes(:payee).each do |t|
-          key = t.import_payee_name_original.downcase
+          key = NameCheck.key(t.import_payee_name_original)
           found[key] ||= (t.payee.deleted || t.payee.transfer_account_id ? nil : t.payee.name)
         end
     end

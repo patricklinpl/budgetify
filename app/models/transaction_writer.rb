@@ -606,8 +606,7 @@ class TransactionWriter
 
     def payee_named(name)
       # Matches an existing payee ignoring case, as payee names are unique that way.
-      @plan.payees.not_deleted.where("LOWER(name) = ?", name.downcase).first ||
-        @plan.payees.create!(name: name)
+      @plan.payees.not_deleted.find_or_create_named!(name)
     rescue ActiveRecord::RecordInvalid => e
       raise Invalid, e.record.errors.full_messages.to_sentence
     end

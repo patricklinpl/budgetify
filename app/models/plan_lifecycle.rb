@@ -173,8 +173,7 @@ class PlanLifecycle
     payee_for = lambda do |payee|
       next nil if payee.nil? || payee.transfer_account_id.present?
 
-      payee_ids[payee.id] ||= fresh.payees.not_deleted.find_by(name: payee.name)&.id ||
-        fresh.payees.create!(name: payee.name).id
+      payee_ids[payee.id] ||= fresh.payees.not_deleted.find_or_create_named!(payee.name).id
     end
     original.scheduled_transactions.not_deleted.order(:id).each do |scheduled|
       account_id = account_map.fetch(scheduled.account_id)

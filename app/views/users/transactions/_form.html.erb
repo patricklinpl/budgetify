@@ -19,7 +19,6 @@
   </div>
   <% labels = transfer_labels %>
   <% current_transfer = transfer_category_for(labels, @form[:payee], kept_ordinary_payee) %>
-  <% category_defaults = transaction ? {} : payee_last_categories %>
   <div data-controller="transfer-payee<%= ' payee-category' unless transaction %>" data-transfer-payee-labels-value="<%= labels.to_json %>"<%= tag.attributes(data: { transfer_payee_kept_value: kept_ordinary_payee }).then { |kept| " #{kept}".html_safe if kept.present? } %>>
     <%= hidden_field_tag "transaction[category_choice]", @category_choice, data: { payee_category_target: "choice" } unless transaction %>
     <div class="field">
@@ -28,7 +27,7 @@
       <datalist id="transaction_payee_options">
         <% labels.each_key do |name| %><option value="<%= name %>"></option><% end %>
         <% payee_suggestions(@budget).reject { |name| labels.keys.any? { |label| label.casecmp?(name) } }.each do |name| %>
-          <%= tag.option value: name, data: { category_default: category_defaults[name.downcase] } %>
+          <%= tag.option value: name, data: transaction ? {} : payee_category_data(name) %>
         <% end %>
       </datalist>
       <span class="field__hint" id="transaction_payee_hint">Choose "To/From" and an account to record a transfer or card payment, or "Payment:" and a loan to pay it. It adds a matching row in that account and replaces the category.</span>
