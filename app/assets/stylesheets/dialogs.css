@@ -206,6 +206,90 @@
   content: var(--glyph-status-negative) " ";
 }
 
+/* Anchored popover with a pointer (#71 overlay captures). Distinct from the
+   modal dialog and the menu: rich content, anchored to its trigger,
+   non-modal. */
+.popover {
+  position: relative;
+  display: inline-block;
+}
+
+.popover__panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(340px, calc(100vw - 2 * var(--space-2)));
+  margin: 10px 0 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-text-primary);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-surface-sunken) 60%, #000);
+  overflow-wrap: anywhere;
+}
+
+/* The pointer: a rotated square on the panel edge, on the trigger's side.
+   --popover-arrow is set by popover_controller#placeArrow. */
+.popover__panel::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: var(--popover-arrow, 16px);
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--color-surface-raised);
+  border-top: 1px solid var(--color-border-strong);
+  border-left: 1px solid var(--color-border-strong);
+  transform: rotate(45deg);
+}
+
+/* Viewport fit (popover_controller#place): flip above the trigger, line up
+   with its right edge, and scroll when capped. */
+.popover__panel--above {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 10px;
+}
+
+.popover__panel--above::before {
+  top: auto;
+  bottom: -6px;
+  border-top: 0;
+  border-left: 0;
+  border-right: 1px solid var(--color-border-strong);
+  border-bottom: 1px solid var(--color-border-strong);
+}
+
+.popover__panel--end {
+  left: auto;
+  right: 0;
+}
+
+.popover__panel[style*="max-height"] {
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.popover__panel[hidden] {
+  display: none;
+}
+
+.popover__panel p {
+  margin: 0 0 var(--space-2);
+}
+
+.popover__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 /* Wizard (DLG-05) */
 .wizard__progress {
   font-size: var(--font-size-sm);
