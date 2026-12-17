@@ -69,6 +69,7 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     get edit_split_path
     assert_response :success
     assert_select "input#split_outflow[value='30.00']"
+    assert_select "button", text: "Auto-Distribute", count: 0
 
     split!
     assert_redirected_to register_path
