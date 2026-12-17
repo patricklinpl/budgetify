@@ -1,9 +1,9 @@
 <%# Searchable checkbox tree [reference, #64 capture]: search, group checkboxes that select their children, Select All and Select None links, Cancel and Done. Summary reads "N Selected Categories" (literal, never singular) and counts Uncategorized when checked [reference]; the Accounts wording is [unverified]. groups: [[label, [[value, label, checked], ...]], ...] %>
 <% uncategorized = local_assigns[:uncategorized] %>
 <% selected = groups.sum { |_, items| items.count { |item| item[2] } } + (uncategorized && uncategorized[:checked] ? 1 : 0) %>
-<details class="filter-picker" id="<%= id %>" data-controller="filter-picker">
-  <summary class="btn btn--secondary"><%= all_selected ? all_label : "#{selected} Selected #{noun}" %></summary>
-  <div class="filter-picker__panel">
+<details class="filter-picker popover" id="<%= id %>" data-controller="popover filter-picker" data-action="keydown->popover#keydown focusout->popover#focusLeft popover:open->filter-picker#snapshot popover:dismiss->filter-picker#reset">
+  <summary id="<%= id %>-trigger" class="btn btn--secondary" aria-controls="<%= id %>-panel" aria-haspopup="dialog" data-popover-target="trigger" data-action="click->popover#toggle keydown->popover#triggerKey"><%= all_selected ? all_label : "#{selected} Selected #{noun}" %></summary>
+  <div id="<%= id %>-panel" class="popover__panel filter-picker__panel" role="dialog" aria-labelledby="<%= id %>-trigger" data-popover-target="panel">
     <input type="search" class="field__input" placeholder="Search" aria-label="Search <%= noun %>" data-filter-picker-target="search" data-action="input->filter-picker#search">
     <p class="filter-picker__links">
       <button type="button" class="filter-picker__link" data-action="filter-picker#selectAll">Select All</button>
@@ -23,7 +23,7 @@
       <% end %>
     </div>
     <p class="filter-picker__footer">
-      <button type="button" class="btn btn--secondary" data-action="filter-picker#cancel">Cancel</button>
+      <button type="button" class="btn btn--secondary" data-action="popover#cancel">Cancel</button>
       <button type="submit" class="btn btn--primary">Done</button>
     </p>
   </div>

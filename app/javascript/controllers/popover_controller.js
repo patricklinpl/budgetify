@@ -16,10 +16,24 @@ const GAP = 8
 export default class extends Controller {
   static targets = [ "trigger", "panel" ]
 
+  // A native details host keeps its summary and form usable without JS.
+  get disclosure() { return this.element instanceof HTMLDetailsElement }
+  get isOpen() { return this.disclosure ? this.element.open : !this.panelTarget.hidden }
+
+  setOpen(open) {
+    if (this.disclosure) this.element.open = open
+    else this.panelTarget.hidden = !open
+    this.triggerTarget.setAttribute("aria-expanded", String(open))
+  }
+
   // Marks the controller as live so tests can tell a click before JS
   // connected from a click that was ignored afterwards.
   connect() {
     this.element.dataset.popoverReady = "true"
+    if (this.disclosure) {
+      this.triggerTarget.setAttribute("aria-expanded", String(this.isOpen))
+      if (this.isOpen) this.place()
+    }
     this.outside = (e) => { if (!e.composedPath().includes(this.element)) this.close(false) }
     document.addEventListener("click", this.outside)
     // The panel's content can change size while it is open (the reconcile
@@ -27,7 +41,7 @@ export default class extends Controller {
     // changes; the panel's own placement writes are not observed, so this
     // cannot loop.
     this.refitObserver = new MutationObserver(() => {
-      if (this.panelTarget.hidden) return
+      if (!this.isOpen) return
       this.place()
       // Focusing freshly shown content can scroll the window to reveal it
       // before the refit lands; once the page has no horizontal overflow,
@@ -44,14 +58,14 @@ export default class extends Controller {
 
   toggle(event) {
     event.preventDefault()
-    this.panelTarget.hidden ? this.open(event) : this.close(true)
+    this.isOpen ? this.close(true) : this.open(event)
   }
 
   open(event) {
     if (event) this.returnFocusTo = event.currentTarget
-    this.panelTarget.hidden = false
+    this.setOpen(true)
+    this.dispatch("open")
     this.place()
-    this.triggerTarget.setAttribute("aria-expanded", "true")
     this.initialFocus()?.focus()
   }
 
@@ -113,7 +127,7 @@ export default class extends Controller {
   }
 
   keydown(event) {
-    if (event.key === "Escape" && !this.panelTarget.hidden) {
+    if (event.key === "Escape" && this.isOpen) {
       event.preventDefault()
       this.close(true)
     }
@@ -126,7 +140,7 @@ export default class extends Controller {
   }
 
   triggerKey(event) {
-    if (event.key === "ArrowDown" && this.panelTarget.hidden) {
+    if (event.key === "ArrowDown" && !this.isOpen) {
       event.preventDefault()
       this.open(event)
     }
@@ -140,10 +154,11 @@ export default class extends Controller {
     this.close(true)
   }
 
+  cancel() { this.close(true) }
+
   close(restore) {
-    if (this.panelTarget.hidden) return
-    this.panelTarget.hidden = true
-    this.triggerTarget.setAttribute("aria-expanded", "false")
+    if (!this.isOpen) return
+    this.setOpen(false)
     this.element.dispatchEvent(new CustomEvent("popover:dismiss", { bubbles: true, detail: { reason: restore ? "close" : "outside" } }))
     this.status(`${this.panelTarget.dataset.popoverName || "Popover"} closed`)
     if (restore) this.restoreFocus()
