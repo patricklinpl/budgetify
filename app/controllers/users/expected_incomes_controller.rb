@@ -4,11 +4,14 @@ module Users
   # The v1 API and the plan's knowledge do not change: the OpenAPI spec has no
   # field for it (see Budget#save_expected_income!).
   class ExpectedIncomesController < ApplicationController
+    MISSING_AMOUNT_MESSAGE = "Expected Income was not submitted as text. Enter an amount, or leave the field blank to clear it.".freeze
     NEGATIVE_MESSAGE = "Enter 0.00 or more.".freeze
 
     def update
       @budget = Current.user.budgets.not_deleted.find_by!(public_id: params[:budget_public_id])
       text = amount_text
+      return refuse("", MISSING_AMOUNT_MESSAGE) if text.nil?
+
       amount, error = parse(text)
       return refuse(text, error) if error
 
@@ -24,14 +27,15 @@ module Users
     private
       def amount_text
         fields = params[:expected_income]
-        fields.is_a?(ActionController::Parameters) && fields[:amount].is_a?(String) ? fields[:amount] : ""
+        fields.is_a?(ActionController::Parameters) && fields[:amount].is_a?(String) ? fields[:amount] : nil
       end
 
       # [reference] an empty field and 0 are accepted and clear the note.
       # [engineering] A negative amount and text that is no amount are refused
-      # with a message, and nothing is saved: YNAB stored 0 for unreadable text.
+      # with a message, and nothing is saved. Missing request data is not an
+      # explicit blank submitted by the editor.
       def parse(text)
-        return [ 0, nil ] if text.gsub(/[$\s]/, "").empty?
+        return [ 0, nil ] if text.strip.empty?
 
         result = AssignedExpression.parse(text)
         return [ nil, result.error ] if result.error
