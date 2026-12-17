@@ -90,4 +90,17 @@ class TransactionWriterTest < ActiveSupport::TestCase
     other_account = other_plan.accounts.create!(name: "Theirs", type: "checking")
     assert_equal "The account_id is not valid.", assert_raises(TransactionWriter::Invalid) { @writer.build(attrs("account_id" => other_account.public_id)) }.message
   end
+
+  test "[engineering] persist_new! never uses the spare counterparts an earlier refused update left behind" do
+    lines = ->(memo) { [ { "amount" => -10_000, "transfer_account_id" => @savings.public_id, "memo" => memo }, { "amount" => -5_000, "category_id" => @groceries.public_id } ] }
+    first = @writer.persist_new!(@writer.build(attrs("amount" => -15_000, "subtransactions" => lines.("one"))))
+    counterpart = SubTransaction.find_by!(transaction_id: first.id, transfer_account_id: @savings.id).transfer_transaction
+    @writer.instance_variable_set(:@spare_counterparts, [ counterpart ])
+    second = @writer.persist_new!(@writer.build(attrs("amount" => -15_000, "subtransactions" => lines.("two"))))
+    other = SubTransaction.find_by!(transaction_id: second.id, transfer_account_id: @savings.id).transfer_transaction
+    assert_not_equal counterpart.id, other.id
+    assert_equal counterpart.id, SubTransaction.find_by!(transaction_id: first.id, transfer_account_id: @savings.id).transfer_transaction_id
+    assert_not counterpart.reload.deleted
+    assert_nil @writer.instance_variable_get(:@spare_counterparts)
+  end
 end

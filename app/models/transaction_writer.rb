@@ -95,6 +95,7 @@ class TransactionWriter
   # step with their effects reversed (recording actual interest supersedes
   # the month's estimated rows). No API caller passes either.
   def persist_new!(transaction, extra_rows: [], replacing: [])
+    @spare_counterparts = nil # never those of an earlier update
     track(:create, nil, extra: extra_rows + replacing) do
       [ transaction, *extra_rows, *replacing ].each { |row| note_loan_months!(row) }
       raise Invalid, transaction.errors.full_messages.to_sentence unless transaction.save
@@ -203,6 +204,40 @@ class TransactionWriter
       (months + months_of_rows(rows)).uniq(&:key).sort_by(&:month).each { |month| settle!(month) }
       transaction
     end
+  end
+
+  # Runs a bulk write as ONE Undo step (#416). While the block runs `track`
+  # records nothing; at the end one step holds the images of every row, line and
+  # counterpart reachable from `rows` before the first write (before) and the
+  # same ids plus the rows created, taken after the last write (after). Images
+  # are never joined from per-row snapshots: a row's image can change when a
+  # later row is written. No step is recorded when nothing changed. A raise
+  # inside the block records nothing and leaves the history as it was; run it
+  # inside a database transaction so the writes are undone too.
+  #
+  # [engineering] Undo and Redo apply the whole group or nothing: if one of the
+  # rows was changed elsewhere (the API, another tab) since, UndoHistory refuses
+  # the whole Undo and writes nothing. The recording does not show this.
+  def group!(kind, rows)
+    return yield if @history.nil? || @group
+
+    @step_started_at = Time.current
+    @loan_step = LoanStep.new(@plan)
+    before_ids = UndoSnapshot.reachable_all(rows)
+    before = UndoSnapshot.take(@plan, before_ids)
+    @group = { created: [] }
+    begin
+      result = yield
+      created = @group[:created]
+    ensure
+      @group = nil
+    end
+    ids = before_ids | UndoSnapshot.reachable_all(rows + created)
+    after = UndoSnapshot.take(@plan, ids)
+    @loan_step.add_to!(before, after)
+    before = UndoSnapshot.blank_new_rows(before, after)
+    @history.record!(kind: kind, before: before, after: after, max_bytes: CsvImportCommit::STEP_MAX_BYTES) unless before == after
+    result
   end
 
   # The live estimated-interest and escrow rows of the loan payment this row
@@ -755,6 +790,7 @@ class TransactionWriter
     def track(kind, transaction, extra: [])
       @step_started_at = Time.current
       return yield if @history.nil?
+      return track_in_group(extra) { yield } if @group
 
       @loan_step = LoanStep.new(@plan)
       # extra rows join the step's snapshots so one Undo reverts the whole
@@ -770,6 +806,14 @@ class TransactionWriter
       after = UndoSnapshot.take(@plan, ids)
       @loan_step.add_to!(before, after)
       @history.record!(kind: kind, before: UndoSnapshot.blank_new_rows(before, after), after: after)
+      result
+    end
+
+    # Inside group!: the write is part of the group's one step. Rows it
+    # creates are remembered so the group's after image holds them.
+    def track_in_group(extra)
+      result = yield
+      @group[:created].concat([ (result if result.is_a?(Transaction)), *extra ].compact.select(&:persisted?))
       result
     end
 
