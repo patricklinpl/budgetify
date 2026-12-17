@@ -59,6 +59,11 @@ module Users
     # CAT-05 [reference]: an empty group deletes directly. A populated group
     # requires the separate CAT-06 flow, even if its categories have no money.
     def destroy
+      if params[:return_assigned] == "1"
+        CategoryRemoval.return_group_assignment!(@group, digest: params[:return_digest], user: Current.user)
+        return redirect_to users_budget_path(@budget.public_id), notice: "Category group deleted. Assigned money returned to Ready to Assign."
+      end
+
       @group.with_lock do
         unless @group.categories.not_deleted.exists?
           CategoryRemoval.delete_group!(@group)
@@ -66,7 +71,11 @@ module Users
         end
       end
       load_form
-      @errors << "Only an empty category group can be deleted here."
+      @errors << "Only an empty category group can be deleted without confirmation."
+      render :edit, status: :unprocessable_entity
+    rescue CategoryRemoval::Blocked => error
+      load_form
+      @errors << error.message
       render :edit, status: :unprocessable_entity
     end
 
@@ -84,6 +93,7 @@ module Users
 
       def load_empty
         @empty = !@group.categories.not_deleted.exists?
+        @assignment_return = CategoryRemoval.group_assignment_return(@group) unless @empty
       end
       def set_budget
         @budget = Current.user.budgets.find_by!(public_id: params[:budget_public_id])

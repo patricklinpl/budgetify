@@ -355,4 +355,99 @@ class DialogPrimitivesSystemTest < ApplicationSystemTestCase
     assert_operator list["top"], :>=, trigger["bottom"] - 1
     assert_not page.evaluate_script("document.querySelector('[aria-label=\"View options\"]').classList.contains('menu__list--above')")
   end
+
+  # ---- Anchored popover with a pointer (#71 overlay captures: the
+  # reconciliation popover and the calendar popup). Popover, menu and modal
+  # are distinct primitives. ----
+
+  test "#71 popover [reference] the popover anchors under its trigger with a pointer and overlays the page" do
+    layout = -> { [ find("h1").native.location.y, page.evaluate_script("document.querySelector('.ui-preview').scrollHeight") ] }
+    before = layout.call
+    click_button "Reconcile", exact: true
+    assert_selector ".popover__panel[role=dialog]", text: "Is your current balance"
+    trigger = rect(".popover:not(.dialog-demo__dock .popover) [data-popover-target=trigger]")
+    panel = rect(".popover:not(.dialog-demo__dock .popover) .popover__panel")
+    assert_operator panel["top"], :>=, trigger["bottom"], "the panel is not below its trigger"
+    assert_operator panel["top"] - trigger["bottom"], :<=, 16, "the panel is not anchored to its trigger"
+    arrow = page.evaluate_script("(() => { const p = document.querySelector('.popover:not(.dialog-demo__dock .popover) .popover__panel'); const a = getComputedStyle(p, '::before'); return { content: a.content, left: p.style.getPropertyValue('--popover-arrow') }; })()")
+    assert_not_equal "none", arrow["content"], "the pointer is not rendered"
+    assert_not_equal "", arrow["left"], "the pointer is not positioned at the trigger"
+    assert_equal before, layout.call, "opening the popover moved the page behind it"
+    page.send_keys :escape
+    assert_no_selector ".popover__panel[role=dialog]", visible: :visible
+  end
+
+  test "#71 popover [engineering] opening focus lands inside, Escape closes and restores focus to the trigger" do
+    click_button "Reconcile", exact: true
+    assert_selector ".popover__panel[role=dialog]"
+    assert_equal "How do I find my account balance?", active_text
+    assert_selector "[data-popover-target=trigger][aria-expanded=true]", text: "Reconcile"
+    page.send_keys :escape
+    assert_no_selector ".popover__panel[role=dialog]", visible: :visible
+    assert_selector "[data-popover-target=trigger][aria-expanded=false]", text: "Reconcile"
+    assert_equal "Reconcile", active_text
+  end
+
+  test "#71 popover [engineering] an outside click closes the popover without a side effect" do
+    page.execute_script(<<~JS)
+      window.__events = [];
+      window.__netCalls = 0;
+      const realFetch = window.fetch;
+      window.fetch = function(...args) { window.__netCalls += 1; return realFetch.apply(this, args); };
+      document.addEventListener("popover:choose", (e) => window.__events.push("choose:" + e.detail.choice));
+      document.addEventListener("popover:dismiss", (e) => window.__events.push("dismiss:" + e.detail.reason));
+    JS
+    click_button "Reconcile", exact: true
+    assert_selector ".popover__panel[role=dialog]"
+    find("h1").click
+    assert_no_selector ".popover__panel[role=dialog]", visible: :visible
+    click_button "Reconcile", exact: true
+    within(".popover:not(.dialog-demo__dock .popover) .popover__panel") { click_button "No" }
+    assert_no_selector ".popover__panel[role=dialog]", visible: :visible
+    assert_equal [ "dismiss:outside", "choose:no", "dismiss:close" ], page.evaluate_script("window.__events")
+    assert_equal 0, page.evaluate_script("window.__netCalls")
+    assert_equal "Reconcile", active_text
+  end
+
+  test "#71 popover [reference] a popover with no room below flips above its trigger, stays in the window and keeps its pointer" do
+    click_button "Reconcile from dock"
+    assert_selector ".popover__panel[role=dialog]", text: "$2,468.10"
+    trigger = page.evaluate_script("(() => { const r = document.querySelector('.dialog-demo__dock [data-popover-target=trigger]').getBoundingClientRect(); return { left: r.left, top: r.top, cx: r.left + r.width / 2 }; })()")
+    panel = rect(".dialog-demo__dock .popover__panel")
+    assert_operator panel["bottom"], :<=, trigger["top"] + 1, "the panel is not above its trigger"
+    assert_operator trigger["top"] - panel["bottom"], :<=, 16, "the panel is not anchored to its trigger"
+    assert_operator panel["top"], :>=, 0, "the panel runs past the top of the window"
+    assert_operator panel["left"], :>=, 0, "the panel runs past the left edge"
+    arrow = page.evaluate_script("(() => { const p = document.querySelector('.dialog-demo__dock .popover__panel'); const off = parseFloat(p.style.getPropertyValue('--popover-arrow')); const r = p.getBoundingClientRect(); return { x: r.left + off, w: r.width, off: off }; })()")
+    assert_operator (arrow["x"] - trigger["cx"]).abs, :<=, 6, "the pointer is not on the trigger"
+    assert_operator arrow["off"], :<=, arrow["w"] - 10, "the pointer fell off the panel"
+    page.send_keys :escape
+    assert_no_selector ".popover__panel[role=dialog]", visible: :visible
+  end
+
+  test "#71 popover [engineering] a popover that would run past the right edge lines up with its trigger's right edge" do
+    page.execute_script("const w = document.querySelector('.ui-preview > .popover'); w.style.position = 'fixed'; w.style.right = '4px'; w.style.left = 'auto'; w.style.top = '120px'")
+    click_button "Reconcile", exact: true
+    assert_selector ".popover__panel[role=dialog]", text: "Is your current balance"
+    trigger = page.evaluate_script("(() => { const r = document.querySelector('.ui-preview > .popover [data-popover-target=trigger]').getBoundingClientRect(); return { right: r.right, bottom: r.bottom }; })()")
+    panel = rect(".ui-preview > .popover .popover__panel")
+    assert_operator panel["right"], :<=, viewport["width"], "the panel runs past the right edge"
+    assert_operator (panel["right"] - trigger["right"]).abs, :<=, 4, "the panel is not lined up with its trigger's right edge"
+    assert_operator panel["top"], :>=, trigger["bottom"] - 1, "the panel did not stay below its trigger"
+    page.send_keys :escape
+    assert_no_selector ".popover__panel[role=dialog]", visible: :visible
+  end
+
+  test "#71 popover [engineering] a popover taller than the room on either side scrolls inside a capped height" do
+    with_window(1280, 260) do
+      page.execute_script("window.scrollTo(0, 0)")
+      page.execute_script("const p = document.querySelector('.dialog-demo__dock .popover__panel'); for (let i = 0; i < 20; i++) { const n = p.firstElementChild.cloneNode(true); p.insertBefore(n, p.querySelector('.popover__actions')) }")
+      click_button "Reconcile from dock"
+      assert_selector ".popover__panel[role=dialog]", text: "$2,468.10"
+      r = rect(".dialog-demo__dock .popover__panel")
+      assert_operator r["top"], :>=, 0, "the panel runs past the top of the window"
+      assert page.evaluate_script("(() => { const p = document.querySelector('.dialog-demo__dock .popover__panel'); return p.scrollHeight > p.clientHeight && getComputedStyle(p).overflowY === 'auto'; })()"),
+        "the capped panel does not scroll"
+    end
+  end
 end

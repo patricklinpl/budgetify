@@ -8,7 +8,7 @@
     <h1 class="app-shell-page-title"><%= @account.name %></h1>
     <%= render "users/reconciliations/status", account: @account %>
   </div>
-  <div class="shell-toolbar" data-controller="dialog">
+  <div class="shell-toolbar">
     <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" unless @account.closed? %>
     <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= render "users/reconciliations/prompt", account: @account, budget: @budget unless @account.closed? %>
@@ -164,9 +164,9 @@
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="memo" class="shell-button">Set Memo</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="clear" class="shell-button">Clear</button>
         <% flag_path = bulk_path %>
-        <div class="register-flag-menu menu" data-controller="menu">
+        <div class="register-flag-menu menu" data-controller="menu" data-menu-prefer-above-value="true">
           <button type="button" class="shell-button" aria-haspopup="menu" aria-expanded="false" title="Flag" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">Flag</button>
-          <ul class="menu__list register-flag-menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
+          <ul class="menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
             <li role="none" data-selection-target="clearFlag" hidden><button type="submit" role="menuitem" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:none" class="menu__item"><%= flag_icon(nil) %><span class="register-flag-menu__name">Clear</span><kbd class="register-flag-menu__key">0</kbd></button></li>
             <% Transaction::FLAG_COLORS.each_with_index do |color, i| %>
               <li role="none"><button type="submit" role="menuitemradio" aria-checked="false" data-selection-target="flagItem" data-flag-color="<%= color %>" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:<%= color %>" class="menu__item"><%= flag_icon(color) %><span class="register-flag-menu__name"><%= @budget.flag_label(color) %></span><kbd class="register-flag-menu__key"><%= i + 1 %></kbd></button></li>

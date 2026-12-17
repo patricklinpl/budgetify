@@ -615,6 +615,7 @@ class Account < ApplicationRecord
     # later last_knowledge_of_server values (spec: delta requests).
     def assign_knowledge
       self.knowledge = budget.next_knowledge!
+      knowledge_will_change!
     end
 
     # YNAB auto-creates a transfer payee for each account; transfers to the

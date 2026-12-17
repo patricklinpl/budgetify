@@ -1,14 +1,13 @@
-<%# Reconcile trigger and prompt (#63 REC-01/02). [reference, 2026-12-05] the
-    Reconcile button opens a small panel: "Is your current balance" with the
-    cleared balance and "?", a "How do I find my account balance?" link, and No
-    and Yes. [engineering] the anchored popover with a pointer is open #71
-    scope, so this uses the existing modal dialog primitive. Without
-    JavaScript the link goes to the full Reconcile page. Needs an ancestor
-    with data-controller="dialog". Expects locals `account` and `budget`. %>
+<%# Reconcile trigger and anchored popover prompt (#63 REC-01/02). [reference, 2026-12-05] the
+    Reconcile button opens a small anchored popover with a pointer: "Is your current balance" with the
+    cleared balance and "?", a "How do I find my account balance?" link, and No and Yes, overlaying
+    the register without moving it. Escape or an outside click closes it with no write; closing or
+    reopening returns to the question. Without JavaScript the link goes to the full Reconcile page.
+    Expects locals `account` and `budget`. %>
 <% path = users_budget_account_reconciliation_path(budget.public_id, account.public_id) %>
-<%= link_to "Reconcile", path, class: "shell-button shell-button--primary", data: { dialog_id: "reconcile-dialog", action: "dialog#open:prevent" } %>
-<dialog id="reconcile-dialog" class="dialog reconcile-prompt" aria-labelledby="reconcile-prompt-title" data-dialog-name="Reconcile" data-dialog-backdrop="dismiss" data-controller="reconcile-prompt" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop dialog:dismiss->reconcile-prompt#reset">
-  <div class="dialog__body">
+<span class="popover" data-controller="popover reconcile-prompt" data-action="keydown->popover#keydown popover:dismiss->reconcile-prompt#reset">
+  <%= link_to "Reconcile", path, class: "shell-button shell-button--primary", aria: { haspopup: "dialog", expanded: "false" }, data: { popover_target: "trigger", action: "popover#toggle keydown->popover#triggerKey" } %>
+  <div id="reconcile-popover" class="popover__panel reconcile-prompt" role="dialog" aria-labelledby="reconcile-prompt-title" data-popover-name="Reconcile" data-popover-target="panel" hidden>
     <div data-reconcile-prompt-target="ask">
       <p class="reconcile-prompt__question" id="reconcile-prompt-title">Is your current balance <strong class="reconcile-prompt__amount"><%= shell_money(account.cleared_balance) %>?</strong></p>
       <details class="reconcile-prompt__help">
@@ -40,4 +39,4 @@
       </div>
     <% end %>
   </div>
-</dialog>
+</span>

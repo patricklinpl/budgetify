@@ -67,4 +67,55 @@ class DialogOverlayLiveTest < ApplicationSystemTestCase
     assert page.evaluate_script("document.activeElement.matches('[data-menu-target=trigger]') && document.activeElement.textContent.trim() === 'Flag'"),
       "focus went to #{page.evaluate_script('document.activeElement.tagName')} instead of the Flag button"
   end
+
+  test "DLG-04 [engineering] the register Flag menu uses shared placement and keeps its actions reachable" do
+    plan = PlanLifecycle.create_plan(@user, name: "Flag menu proof")
+    account = Account.open!(budget: plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 10_000 })
+    writer = TransactionWriter.new(plan)
+    transaction = writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601, "amount" => -1200, "payee_name" => "Grocer", "cleared" => "uncleared"))
+    page.driver.browser.manage.window.resize_to(1400, 1000)
+    visit users_budget_account_transactions_path(plan.public_id, account.public_id)
+    find("input[data-selection-target=row][value='#{transaction.public_id}']").click
+    settled_click_button "Flag"
+    assert_selector ".register-flag-menu [role=menu]"
+    assert_equal "red", page.evaluate_script("document.activeElement.dataset.flagColor"), "opening focus skipped the first visible flag"
+    menu = rect(".register-flag-menu [role=menu]")
+    trigger = rect(".register-flag-menu [data-menu-target=trigger]")
+    assert_operator menu["top"], :>=, 0
+    assert_operator menu["bottom"], :<=, trigger["top"]
+    page.send_keys :end
+    assert_equal "Edit Flags", page.evaluate_script("document.activeElement.textContent.trim()")
+    page.send_keys :escape
+    assert_no_selector "[role=menu][aria-label=Flag]"
+    assert_equal "Flag", page.evaluate_script("document.activeElement.textContent.trim()")
+    assert_nil transaction.reload.flag_color
+
+    # Select an already flagged row in this same register. Give the page
+    # scroll room after the register so we can exercise the alternate
+    # placement without altering the real menu or selection bar geometry.
+    transaction.update!(flag_color: "blue")
+    visit users_budget_account_transactions_path(plan.public_id, account.public_id)
+    find("input[data-selection-target=row][value='#{transaction.public_id}']").click
+    page.execute_script(<<~JS)
+      document.querySelector('.register-page').style.paddingBottom = '100vh'
+      const trigger = document.querySelector('.register-flag-menu [data-menu-target=trigger]')
+      window.scrollBy(0, trigger.getBoundingClientRect().top - 100)
+    JS
+    settled_click_button "Flag"
+    within(".register-flag-menu [role=menu]") do
+      assert_selector "[role=menuitem][value='flag:none']", text: "Clear"
+      assert_selector "[data-flag-color=blue][aria-checked=true]"
+    end
+    assert_equal "flag:none", page.evaluate_script("document.activeElement.value")
+    menu = rect(".register-flag-menu [role=menu]")
+    trigger = rect(".register-flag-menu [data-menu-target=trigger]")
+    assert_operator trigger["top"], :<=, 110, "fixture did not put the trigger near the top"
+    assert_operator menu["top"], :>=, trigger["bottom"], "the menu did not open below the trigger"
+    assert_operator menu["bottom"], :<=, page.evaluate_script("innerHeight")
+    page.send_keys :escape
+    assert_no_selector "[role=menu][aria-label=Flag]"
+    assert_equal "blue", transaction.reload.flag_color
+  ensure
+    page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
+  end
 end

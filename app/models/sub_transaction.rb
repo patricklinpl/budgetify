@@ -26,5 +26,6 @@ class SubTransaction < ApplicationRecord
     # last_knowledge_of_server).
     def assign_knowledge
       self.knowledge = parent_transaction.budget.next_knowledge!
+      knowledge_will_change!
     end
 end

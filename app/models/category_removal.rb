@@ -51,6 +51,48 @@ class CategoryRemoval
     new(group.categories.not_deleted.to_a, replacement, return_assigned, group: group).call
   end
 
+  AssignmentReturn = Struct.new(:row, :digest, keyword_init: true)
+
+  # #56 CAT-06: the captured return had precisely one active ordinary
+  # category, one positive current-month assignment, and its original direct
+  # movement from Ready to Assign. No history or targets can be removed here.
+  def self.group_assignment_return(group)
+    return if group.deleted? || group.internal? || !group.category_creation_allowed?
+
+    categories = group.categories.not_deleted.limit(2).to_a
+    return unless categories.one?
+
+    category = categories.first
+    return if category.internal? || category.payment?
+
+    summary = impact(categories)
+    return if summary[:targets].positive? || history?(summary.merge(money_movements: 0))
+    return unless summary[:money_movements] == 1
+
+    rows = MonthCategory.where(category: category).limit(2).to_a
+    return unless rows.one?
+
+    row = rows.first
+    return unless row.month == Date.current.beginning_of_month && row.budgeted.positive? && row.credit_activity.zero?
+
+    movements = group.budget.money_movements.not_deleted
+      .where("from_category_id = :id OR to_category_id = :id", id: category.id).limit(2).to_a
+    return unless movements.one?
+
+    movement = movements.first
+    return unless movement.from_category_id.nil? && movement.to_category_id == category.id &&
+      movement.month == row.month && movement.amount == row.budgeted
+
+    # Comparing the full confirmed identity also refuses same-amount changes
+    # that swapped the category or the original assignment movement.
+    digest = Digest::SHA256.hexdigest([ group.id, group.name, category.id, row.id, row.month.iso8601, row.budgeted, movement.id ].to_json)
+    AssignmentReturn.new(row: row, digest: digest)
+  end
+
+  def self.return_group_assignment!(group, digest:, user:)
+    new([], nil, false, group: group).return_assignment!(digest: digest, user: user)
+  end
+
   def initialize(categories, replacement, return_assigned, group:)
     @categories = categories
     @replacement = replacement
@@ -65,15 +107,36 @@ class CategoryRemoval
 
     Category.transaction do
       migrate!(budget) if @replacement
+      remove!(budget)
+    end
+    impact.merge(migrated_to: @replacement&.public_id)
+  end
+
+  def return_assignment!(digest:, user:)
+    @group.with_lock do
+      preview = self.class.group_assignment_return(@group)
+      unless preview && preview.digest == digest
+        raise Blocked, "This group's assignment can't be returned here. Review the group before deleting it."
+      end
+
+      row = preview.row
+      budget = @group.budget
+      @categories = [ row.category ]
+      # The reverse movement is an audit event. The deletion of the month row
+      # returns the amount to Ready to Assign exactly once.
+      MonthAssignment.record_movement(budget, row.category, row.month, -row.budgeted, user)
+      remove!(budget)
+    end
+  end
+
+  private
+    def remove!(budget)
       MonthCategory.where(category_id: @categories.map(&:id)).delete_all
       @categories.each { |category| category.update!(deleted: true) }
       @group&.update!(deleted: true)
       budget.categories.not_deleted.where.not(payment_account_id: nil).find_each { |c| c.update_column(:knowledge, budget.next_knowledge!) }
     end
-    impact.merge(migrated_to: @replacement&.public_id)
-  end
 
-  private
     def guard!(impact)
       if @categories.any? { |c| c.internal? || c.payment? }
         raise Blocked.new("Internal and Credit Card Payment categories cannot be deleted.", impact)

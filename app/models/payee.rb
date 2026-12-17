@@ -26,6 +26,7 @@ class Payee < ApplicationRecord
 
     def assign_knowledge
       self.knowledge = budget.next_knowledge!
+      knowledge_will_change!
     end
 
     # Duplicate payee names within a plan are rejected (case-insensitive);

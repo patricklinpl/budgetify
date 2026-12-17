@@ -28,12 +28,12 @@ class PayeeCombine
   PAYEE_FIELDS = %w[name deleted].freeze
   NAME_MISSING = "Enter the name of the payee to combine into.".freeze
   TOO_FEW = "Select at least two payees to combine.".freeze
-  # [engineering] The payee editors read a name that starts with "To/From " as
-  # a transfer, so a payee with such a name could never be chosen there.
-  TRANSFER_PREFIX = Users::TransactionsController::TRANSFER_PREFIX
-  TRANSFER_NAME = "A payee name cannot start with \"#{TRANSFER_PREFIX.strip}\": the payee field uses it for transfers.".freeze
+  # [engineering] The payee editors read a name that starts with "To/From", with
+  # or without a space after it, as a transfer, so a payee with such a name
+  # could never be chosen there.
+  TRANSFER_NAME = "A payee name cannot start with \"#{PayeeText::TRANSFER_PREFIX.strip}\": the payee field uses it for transfers.".freeze
 
-  def self.transfer_like?(name) = name.to_s.strip.downcase.start_with?(TRANSFER_PREFIX.downcase)
+  def self.transfer_like?(name) = PayeeText.transfer?(PayeeText.trim_name(name.to_s))
 
   attr_reader :kept, :combined, :before, :after
 
@@ -133,10 +133,7 @@ class PayeeCombine
       end
 
       def move_rows!(budget, moved, &target)
-        # The payee saves above stamp knowledge through their own copy of the
-        # plan, so this copy is reloaded first: the moved rows must carry the
-        # newest value, or a delta request could skip them.
-        knowledge = budget.reload.next_knowledge!
+        knowledge = budget.next_knowledge!
         moved.each do |key, by_source|
           scope = ROWS.fetch(key).call(budget)
           by_source.each do |source, ids|

@@ -21,6 +21,7 @@
   <% end %>
   <%= form_with url: url, method: :patch, scope: :split, class: "plan-settings__form",
         data: { turbo: false, controller: (reconciled_edit ? "form dialog reconcile-guard" : "form"), "reconcile-guard-initial-value": (reconciled_edit ? { "split[outflow]" => stored_total[:outflow], "split[inflow]" => stored_total[:inflow] } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+    <%= hidden_field_tag :fingerprint, @fingerprint, id: nil unless @fingerprint.nil? %>
     <h2>Total</h2>
     <% { outflow: "Total outflow", inflow: "Total inflow" }.each do |key, label| %>
       <% err = @field_errors[key] %>
@@ -35,7 +36,6 @@
     <%# A row's payee can be "To/From <account>": the row becomes a split
         transfer, as in the register editor its category is replaced by
         "Category not needed", and saving adds the matching row there. %>
-    <% transfer_labels = transfer_options.to_h { |name| [ name, "Category not needed" ] } %>
     <datalist id="split_payee_options">
       <% transfer_options.each do |name| %><option value="<%= name %>"></option><% end %>
         <% payee_suggestions(@budget).each do |name| %><option value="<%= name %>"></option><% end %>
@@ -44,8 +44,10 @@
       <fieldset class="split-editor__row">
         <legend>Row <%= index + 1 %></legend>
         <% (@row_errors[index] || []).each do |message| %><p class="field__error" role="alert"><%= message %></p><% end %>
-        <% current_transfer = transfer_labels.find { |name, _| name.casecmp?(row[:payee].to_s) }&.last %>
-        <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= transfer_labels.to_json %>">
+        <% labels = row_transfer_labels(index) %>
+        <% kept = row_kept_ordinary_payee(row, index) %>
+        <% current_transfer = transfer_category_for(labels, row[:payee], kept) %>
+        <%= tag.div data: { controller: "transfer-payee", transfer_payee_labels_value: labels.to_json, transfer_payee_kept_value: kept } do %>
           <div class="field">
             <label class="field__label" for="split_rows_<%= index %>_payee">Payee</label>
             <input class="field__input" id="split_rows_<%= index %>_payee" name="split[rows][<%= index %>][payee]" value="<%= row[:payee] %>" maxlength="200" autocomplete="off" list="split_payee_options"<%= raw(%( aria-describedby="split_payee_hint")) if index.zero? && transfer_options.any? %> data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
@@ -65,7 +67,7 @@
             </select>
             <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
           </div>
-        </div>
+        <% end %>
         <div class="field">
           <label class="field__label" for="split_rows_<%= index %>_memo">Memo</label>
           <input class="field__input" id="split_rows_<%= index %>_memo" name="split[rows][<%= index %>][memo]" value="<%= row[:memo] %>" autocomplete="off">
