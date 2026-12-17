@@ -10,9 +10,9 @@
 .reconcile-status { display: inline-flex; align-items: center; gap: var(--space-1); margin: var(--space-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
 .reconcile-status__lock { flex: none; }
 
-/* Reconcile prompt (#63): the question, the help disclosure and No / Yes. */
-.reconcile-prompt { max-width: 320px; }
-.reconcile-prompt .dialog__body { display: flex; flex-direction: column; gap: var(--space-3); }
+/* Reconcile prompt (#63): an anchored popover with a pointer holding the
+   question, the help disclosure and No / Yes, then the No-path balance field. */
+.reconcile-prompt { display: flex; flex-direction: column; gap: var(--space-3); max-width: 320px; }
 .reconcile-prompt__question { margin: 0; padding: var(--space-3); text-align: center; background: var(--color-surface-sunken); border-radius: var(--radius-md); }
 .reconcile-prompt__amount { display: block; margin-top: var(--space-1); font-size: var(--font-size-xl, 1.25rem); }
 .reconcile-prompt__help { margin: var(--space-3) 0; text-align: center; }
