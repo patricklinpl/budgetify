@@ -58,6 +58,9 @@ module Users
       Transaction.transaction { writer.destroy!(@source) }
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Payment deleted."
+    rescue TransactionWriter::Invalid => e
+      # #472 deleted by another request since it was looked up.
+      redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: e.message
     end
 
     private

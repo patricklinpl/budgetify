@@ -9,6 +9,11 @@ module Api
       rescue_from TransactionWriter::Invalid do |error|
         render_bad_request(error.message)
       end
+      # #472 [engineering] A row deleted since the lookup answers as a row
+      # deleted earlier. Declared after Invalid, which it belongs to, so it wins.
+      rescue_from TransactionWriter::Gone do
+        render_not_found("No transaction was found with the given id.")
+      end
       before_action :set_month, only: :for_month
 
       # GET /v1/plans/:plan_id/transactions - { data: { transactions: [TransactionSummary], server_knowledge } }.
@@ -173,7 +178,13 @@ module Api
               render_bad_request("A transaction was not found for the given id or import_id.")
               raise ActiveRecord::Rollback
             end
-            writer.update!(transaction, attributes.except("id"), rebuild_subs: false)
+            begin
+              writer.update!(transaction, attributes.except("id"), rebuild_subs: false)
+            rescue TransactionWriter::Gone
+              # #472 Deleted since the lookup: as an unknown id.
+              render_bad_request("A transaction was not found for the given id or import_id.")
+              raise ActiveRecord::Rollback
+            end
             updated << transaction
           end
         end
