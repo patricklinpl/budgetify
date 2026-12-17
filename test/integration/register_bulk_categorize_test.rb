@@ -58,7 +58,7 @@ class RegisterBulkCategorizeTest < ActionDispatch::IntegrationTest
     assert_equal "3 transactions categorized as Target.", flash[:notice]
     assert_equal [ @target.id ] * 3, [ a, b, c ].map { |t| t.reload.category_id }
     assert_equal before, snapshot([ a, b, c ])
-    assert_equal steps + 1, UndoStep.count # [reference] one Undo step for the whole bulk action (#416)
+    assert_equal steps + 1, UndoStep.count # [inferred] one Undo step for the whole bulk action (#416)
     [ @groceries, @fun, @rent, @target ].each { |category| assert_equal fresh_activity(category), stored_activity(category), category.name }
     assert_equal(-60_000, stored_activity(@target))
     assert_equal 0, stored_activity(@groceries)
@@ -121,7 +121,7 @@ class RegisterBulkCategorizeTest < ActionDispatch::IntegrationTest
     assert_equal @groceries.id, spend.reload.category_id
   end
 
-  test "[reference] one Undo restores every categorized row" do
+  test "[inferred] one Undo restores every categorized row" do
     a = put(-10_000, "Alpha", @groceries)
     b = put(-20_000, "Bravo", @fun)
     categorize([ a, b ], @target.public_id)

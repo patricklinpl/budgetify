@@ -105,8 +105,7 @@ module Users
     # id), a scheduled row, a transfer, a loan or adjustment row, and for Clear and
     # Delete a reconciled row. Writes then run in one database transaction, so the
     # affected count always equals the selected count, and the notice says it.
-    # Each row is its own Undo step (the history keeps 50), which is why the limit
-    # is small.
+    # The whole action is one Undo step (#416); the limit keeps one request small.
     BULK_LIMIT = 25
     # #65 FLAG-01: "flag:<color>" sets a flag on every selected row and "flag:none" is
     # the menu's Clear [reference]. A flag changes no amount, date or category, so it
