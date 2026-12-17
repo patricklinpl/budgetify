@@ -12,12 +12,16 @@ class Payee < ApplicationRecord
   # makes "Straße" and "Strasse" one name. Duplicates from before #459 can
   # match together: the exact spelling comes first, then the lowest id, so
   # `.first` is the same payee for every caller.
+  # The typed text goes in as bound values, never into the SQL string: a NUL
+  # character ends a quoted literal early in SQLite.
   scope :named, ->(text) {
     key = NameCheck.key(text)
     next none if key.empty?
 
-    where("name_key(payees.name) = ?", key)
-      .order(Arel.sql("CASE WHEN payees.name = ? THEN 0 ELSE 1 END", text.to_s), :id)
+    bound = ->(name, value) { Arel::Nodes::BindParam.new(ActiveRecord::Relation::QueryAttribute.new(name, value, ActiveModel::Type::String.new)) }
+    exact = Arel::Nodes::Case.new.when(arel_table[:name].eq(bound.call("name", text.to_s))).then(0).else(1)
+    where(Arel::Nodes::NamedFunction.new("name_key", [ arel_table[:name] ]).eq(bound.call("name_key", key)))
+      .order(exact, :id)
   }
 
   # The payee called +text+ in this relation (see `named`), else a new one.
