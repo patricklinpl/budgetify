@@ -24,7 +24,7 @@ module Api
         return if transactions.nil?
 
         render_data({
-          transactions: transactions.map { |transaction| TransactionSerializer.detail_as_json(transaction) },
+          transactions: transactions.map { |transaction| TransactionSerializer.detail_as_json(transaction, parent_tombstone: transaction.deleted) },
           server_knowledge: plan.server_knowledge
         })
       end
@@ -38,7 +38,7 @@ module Api
         transactions = filtered_scope(account.transactions)
         return if transactions.nil?
 
-        render_hybrid(transactions, sub_scope: plan_sub_transactions.joins(:parent_transaction).where(transactions: { account_id: account.id }))
+        render_hybrid(transactions, sub_scope: plan_sub_transactions.where(transactions: { account_id: account.id }))
       end
 
       # GET /v1/plans/:plan_id/categories/:category_id/transactions - hybrid
@@ -75,7 +75,7 @@ module Api
         transactions = filtered_scope(plan.transactions.where(date: @month..@month.end_of_month))
         return if transactions.nil?
 
-        render_hybrid(transactions, sub_scope: plan_sub_transactions.joins(:parent_transaction).where(transactions: { date: @month..@month.end_of_month }))
+        render_hybrid(transactions, sub_scope: plan_sub_transactions.where(transactions: { date: @month..@month.end_of_month }))
       end
 
       # GET /v1/plans/:plan_id/transactions/:transaction_id -
@@ -276,8 +276,7 @@ module Api
           # for delta requests. All five lists keep applying their scopes.
           scope = delta_scope(scope).order(:date, :knowledge)
           begin
-            scope = scope.where("date >= ?", Date.iso8601(params[:since_date])) if params[:since_date].present?
-            scope = scope.where("date <= ?", Date.iso8601(params[:until_date])) if params[:until_date].present?
+            scope = filter_dates(scope, Transaction.arel_table[:date])
           rescue ArgumentError, TypeError
             render_bad_request("The date filter is not valid; use ISO format (e.g. 2016-12-01).")
             return nil
@@ -299,17 +298,36 @@ module Api
         def render_hybrid(transactions, sub_scope: nil)
           rows = transactions.map { |transaction| TransactionSerializer.hybrid_as_json(transaction) }
           if sub_scope
-            sub_scope = sub_scope.not_deleted
-            knowledge = params[:last_knowledge_of_server]
-            sub_scope = sub_scope.where(knowledge: (knowledge.to_i + 1)..) if knowledge.present?
-            subs = sub_scope.includes(parent_transaction: [ :account, :budget ])
+            subs = filtered_sub_scope(sub_scope).includes(:category, :payee, :transfer_account, :transfer_transaction, parent_transaction: [ :account, :budget ])
             rows.concat(subs.map { |sub| TransactionSerializer.hybrid_sub_as_json(sub) })
           end
           render_data({ transactions: rows, server_knowledge: plan.server_knowledge })
         end
 
+        def filtered_sub_scope(scope)
+          live = delta_scope(scope.not_deleted.where(transactions: { deleted: false }))
+          knowledge = params[:last_knowledge_of_server]
+          return live if knowledge.blank?
+
+          # [engineering] Deleting a split does not rewrite its children, so
+          # its newly deleted parent also changes their visible state. Lines
+          # already deleted separately are outside this read-side slice.
+          gone = filter_dates(scope.not_deleted.where(transactions: { deleted: true, knowledge: (knowledge.to_i + 1).. }), Transaction.arel_table[:date])
+          case params[:type]
+          when "uncategorized" then gone = gone.where(category_id: nil)
+          when "unapproved" then gone = gone.where(transactions: { approved: false })
+          end
+          live.or(gone)
+        end
+
+        def filter_dates(scope, date)
+          scope = scope.where(date.gteq(Date.iso8601(params[:since_date]))) if params[:since_date].present?
+          scope = scope.where(date.lteq(Date.iso8601(params[:until_date]))) if params[:until_date].present?
+          scope
+        end
+
         def plan_sub_transactions
-          SubTransaction.where(transaction_id: plan.transactions.select(:id))
+          SubTransaction.joins(:parent_transaction).where(transactions: { budget_id: plan.id })
         end
 
         def render_not_found(detail)
