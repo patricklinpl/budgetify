@@ -42,6 +42,18 @@ module UndoSnapshot
     Ids.new((tx_ids | counterparts).sort, subs.pluck(:id).sort)
   end
 
+  # The same ids as `reachable` for many rows, in one query set instead of
+  # several per row (#416).
+  def reachable_all(transactions)
+    rows = transactions.compact.select(&:persisted?)
+    return Ids.new([], []) if rows.empty?
+
+    pair_ids = rows.filter_map(&:transfer_transaction_id)
+    tx_ids = (rows.map(&:id) | pair_ids).sort
+    subs = SubTransaction.where(transaction_id: tx_ids).pluck(:id, :transfer_transaction_id)
+    Ids.new((tx_ids | subs.filter_map(&:last)).sort, subs.map(&:first).sort)
+  end
+
   def take(budget, ids)
     txs = budget.transactions.where(id: ids.tx).index_by(&:id)
     subs = SubTransaction.where(id: ids.sub, transaction_id: budget.transactions.select(:id)).index_by(&:id)

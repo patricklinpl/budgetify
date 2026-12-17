@@ -196,7 +196,8 @@ class StaleReadConcurrencyTest < ActiveSupport::TestCase
       "another amount, through v1" => [ :itself, { "amount" => -70_000 }, { api_rules: true } ]
     }
     others.each do |name, (side, attributes, options)|
-      3.times do
+      # Both orders, three times each: the split may start first or last.
+      [ false, true ].product([ 1, 2, 3 ]).each do |edited_first, _|
         row = TransactionWriter.new(@plan).then do |w|
           w.persist_new!(w.build({ "account_id" => @checking.public_id, "date" => @today.iso8601, "amount" => -50_000, "transfer_account_id" => house.public_id }))
         end
@@ -208,7 +209,7 @@ class StaleReadConcurrencyTest < ActiveSupport::TestCase
           found = Transaction.find(row.id).public_send(side)
           -> { Transaction.transaction { TransactionWriter.new(@plan).update!(found, attributes, rebuild_subs: false, **options) } }
         end
-        results = race(relined, edited)
+        results = race(*(edited_first ? [ edited, relined ] : [ relined, edited ]))
 
         assert_empty results - [ :ok, TransactionWriter::Invalid ], name
         assert_empty Transaction.uncached { @plan.transactions.unbalanced_splits.to_a }, name

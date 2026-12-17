@@ -9,8 +9,9 @@ ruby script/ynab_parity/replay.rb
 ```
 
 It prints how many histories differ and the simplest examples, and exits 1 if any do.
-The full run takes about four minutes with four workers. Use `MAX_EVENTS=2` for a
-quick check, and `WORKERS` and `EXAMPLES` to change the defaults of 4 and 5. Every
+The full run takes several minutes with four workers. Use `MAX_EVENTS=2` for a
+quick check, `SAMPLE_EVERY=2` to compare every second history, and `WORKERS` and
+`EXAMPLES` to change the defaults of 4 and 5. Every
 history is rolled back, in a temporary copy of the test database.
 
 | File | What it does |
@@ -20,7 +21,8 @@ history is rolled back, in a temporary copy of the test database.
 | `replay.rb` | Loads each history into Budgetify and compares the results |
 | `test/parity/ynab_parity_model_test.rb` | Checks the model against committed YNAB fixtures; runs in CI |
 
-The replay is not part of CI, because it is slow. At `ee8f9cd`, 1,517 histories
+CI replays a fixed sample (`MAX_EVENTS=2 SAMPLE_EVERY=2`: 207 histories, about 11 seconds
+on six cores) in the `test` job; the full run is too slow for CI. At `ee8f9cd`, 1,517 histories
 differed; #395, #396 and #399 together bring that to 0.
 
 ## Limits
