@@ -57,7 +57,7 @@ class QuickAssign
   def self.options(budget, category, month)
     now = overview(budget, category, month)
     last = CategorySerializer.as_json(category, month: month.prev_month)
-    averages = AutoAssignHistory.averages([ category ], month: month).transform_values { |amount| amount.round(-1, half: :even) }
+    averages = AutoAssignHistory.averages([ category ], month: month, to: 10)
     list = []
     list << underfunded(category, month, now)
     list << set("assigned_last_month", "Assigned Last Month", last[:budgeted].to_i, now)

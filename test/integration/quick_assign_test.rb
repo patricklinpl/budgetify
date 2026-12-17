@@ -294,6 +294,15 @@ class QuickAssignTest < ActionDispatch::IntegrationTest
     assert_equal 33_330, row(fresh).budgeted
   end
 
+  test "the exact average is rounded once, not to a milliunit first" do
+    { "Entertainment" => [ 1_600, 150 ], "Vacation" => [ 160, 10 ], "Utilities" => [ 1_650, 150 ] }.each do |name, (total, average)|
+      fresh = @budget.categories.find_by!(name: name)
+      assign(fresh, @january << 11, total)
+      # 1.60 / 11 = 0.14545..., 0.16 / 11 = 0.014545..., 1.65 / 11 = 0.15
+      assert_equal average, option(fresh, "average_assigned").amount, name
+    end
+  end
+
   test "next month's Underfunded for an overspent Refill category says that the target is left out [engineering]" do
     february = @january.next_month
     MonthlyTarget.set!(@dining.reload, 200_000, month: @january, refill: true)
