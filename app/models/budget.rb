@@ -58,6 +58,26 @@ class Budget < ApplicationRecord
   # Month summaries carry amounts formatted in the plan's currency (#426).
   after_update :stamp_month_summaries!, if: :saved_change_to_currency_format?
   validates :name, presence: true
+  validates :expected_income, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+
+  # Expected Income (#413): the plan's one note of what it expects to earn,
+  # shown in every current month. [reference] the recorded write has the plan and
+  # the amount, no month. A note only: no money, month, category, account or
+  # transaction changes. [engineering] The plan's knowledge and the v1 API do not
+  # change: the OpenAPI spec has no field for it, so the column is written
+  # without callbacks (assign_knowledge would bump the delta counter).
+  # The value is read again inside the write transaction. Saving the value it
+  # already has writes nothing and records no Undo step. Returns true when written.
+  def save_expected_income!(amount, history: nil)
+    Budget.transaction do
+      before = Budget.uncached { Budget.where(id: id).pick(:expected_income) }
+      next false if before == amount
+
+      update_columns(expected_income: amount)
+      history&.record!(kind: :expected_income, before: UndoSnapshot.expected_income_image(before), after: UndoSnapshot.expected_income_image(amount))
+      true
+    end
+  end
 
   # The next knowledge value for this plan's resources. YNAB delta requests
   # under /v1/plans/{plan_id}/... are evaluated against this counter;

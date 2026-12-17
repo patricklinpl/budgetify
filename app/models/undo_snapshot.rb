@@ -110,6 +110,12 @@ module UndoSnapshot
     { "cat" => { category.id.to_s => category.attributes.slice(*TARGET_FIELDS).as_json.merge("deleted" => category.deleted) } }
   end
 
+  # The plan's Expected Income (#413). A step holds no rows, so the empty
+  # "tx" and "sub" keep it the shape of the others.
+  def expected_income_image(value)
+    { "tx" => {}, "sub" => {}, "expected_income" => { "value" => value } }
+  end
+
   # Rows that did not exist when `before` was taken. A transaction is never
   # hard-deleted, so its before image is its after image marked deleted: the
   # redo stale check then compares every field, not just "still deleted". A
