@@ -32,12 +32,19 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
       find("#expected-income-trigger").click
       assert_field "Expected Income", with: "2500.00"
       fill_in "Expected Income", with: "1800"
-      find("#expected-income button", text: "Cancel").click
+      page.execute_script("window.expectedIncomeCancelPage = true")
+      assert_no_difference -> { UndoStep.where(budget: plan).count } do
+        find("#expected-income button", text: "Cancel").click
+        assert_no_selector "#expected-income-panel", visible: :visible
+        assert_equal 2_500_000, plan.reload.expected_income
+      end
       assert_no_selector "#expected-income-panel", visible: :visible
       assert_equal "expected-income-trigger", page.evaluate_script("document.activeElement.id")
       assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
 
       find("#expected-income-trigger").click
+      assert page.evaluate_script("window.expectedIncomeCancelPage"), "Cancel replaced the page"
+      assert_field "Expected Income", with: "2500.00"
       fill_in "Expected Income", with: "1800"
       page.send_keys(:escape)
       assert_no_selector "#expected-income-panel", visible: :visible
@@ -45,6 +52,7 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
       assert_equal 2_500_000, plan.reload.expected_income
 
       find("#expected-income-trigger").click
+      assert_field "Expected Income", with: "2500.00"
       fill_in "Expected Income", with: "1,800.00"
       page.send_keys(:enter)
       assert_selector ".shell-panel-row", text: /Expected Income\s*\$1,800\.00/
@@ -57,9 +65,57 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
       assert_field "Expected Income", with: "abc"
       assert_equal 1_800_000, plan.reload.expected_income
 
+      assert_no_difference -> { UndoStep.where(budget: plan).count } do
+        find("#expected-income button", text: "Cancel").click
+        assert_no_selector "#expected-income-panel", visible: :visible
+        assert_equal 1_800_000, plan.reload.expected_income
+      end
+      find("#expected-income-trigger").click
+      assert_field "Expected Income", with: "1800.00"
+      assert_no_selector "#expected-income-panel .field__error"
+      assert_no_selector "#expected_income_amount[aria-invalid]"
+      find("#expected-income button", text: "Cancel").click
       click_button "Undo"
       assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
       assert_equal 2_500_000, plan.reload.expected_income
+    end
+  end
+
+  test "an unchanged save keeps the existing Undo step usable" do
+    travel_to Date.new(2026, 12, 14) do
+      user = users(:one)
+      plan = PlanLifecycle.create_plan(user, name: "Income no-op")
+      visit users_sign_in_path
+      fill_in "Email", with: user.email_address
+      fill_in "Password", with: "password"
+      click_button "Log in"
+      assert_no_current_path users_sign_in_path
+      visit users_budget_path(plan.public_id)
+      assert_selector "#expected-income[data-popover-ready]"
+      find("#expected-income-trigger").click
+      fill_in "Expected Income", with: "2500"
+      mark_document_for_click_effect
+      within("#expected-income-panel") { settled_click_button "Save" }
+      assert click_took_effect?, "Initial save did not load the new document"
+      assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
+      assert_selector "button:not([disabled])", text: "Undo"
+      steps = UndoStep.where(budget: plan)
+      earlier_step = steps.sole.id
+
+      find("#expected-income-trigger").click
+      assert_field "Expected Income", with: "2500.00"
+      mark_document_for_click_effect
+      within("#expected-income-panel") { settled_click_button "Save" }
+      assert click_took_effect?, "Unchanged save did not load the new document"
+      assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
+      assert_equal 2_500_000, plan.reload.expected_income
+      assert_equal [ earlier_step ], steps.pluck(:id)
+      assert_selector "button:not([disabled])", text: "Undo"
+
+      settled_click_button "Undo", exact: true
+      assert_selector "#expected-income-trigger", text: "Enter your expected income"
+      assert_equal 0, plan.reload.expected_income
+      assert steps.find(earlier_step).undone?
     end
   end
 
@@ -105,7 +161,9 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
       assert_selector "#expected-income[data-popover-ready]"
       find("#expected-income-trigger").click
       fill_in "Expected Income", with: "2500"
-      within("#expected-income-panel") { click_button "Save" }
+      mark_document_for_click_effect
+      within("#expected-income-panel") { settled_click_button "Save" }
+      assert click_took_effect?, "Expected Income save did not load the new document"
       assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
 
       visit settings_users_budget_path(plan.public_id)
@@ -121,7 +179,9 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
 
       find("#expected-income-trigger").click
       fill_in "Expected Income", with: "1800"
-      within("#expected-income-panel") { click_button "Save" }
+      mark_document_for_click_effect
+      within("#expected-income-panel") { settled_click_button "Save" }
+      assert click_took_effect?, "Expected Income save did not load the new document"
       assert_selector ".shell-panel-row", text: /Expected Income\s*\$1,800\.00/
       visit users_budget_path(plan.public_id)
       assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
