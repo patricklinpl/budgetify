@@ -11,29 +11,51 @@ class RegisterAmountSearch
 
   # Returns nil when the query is not an amount, or is too large to be stored.
   def self.parse(text, format)
-    query = text.to_s.strip
-    query = query.delete(format.currency_symbol.to_s) if format.currency_symbol.present?
-    sign = nil
-    # A decimal separator of "-" would read as a sign, so it keeps its meaning.
-    if format.decimal_separator != "-" && (match = query.strip.match(/\A([+-])\s*(.*)\z/m))
-      sign = match[1]
-      query = match[2]
+    query = text.to_s.tr("\u00a0\u202f", "  ").strip
+    # A decimal separator of "-" would read as a sign: a sign is tried first and,
+    # when what follows is not a number, the query is read without one.
+    attempts = format.decimal_separator == "-" ? [ true, false ] : [ true ]
+    attempts.each do |with_sign|
+      sign, body = strip_affixes(query, format.currency_symbol.to_s, with_sign)
+      whole, fraction = split_number(body, format)
+      next unless whole
+
+      scale = 10**(MAX_FRACTION_DIGITS - fraction.length)
+      low = whole.to_i * 1000 + fraction.to_i * scale
+      high = low + scale - 1
+      return if high > Account::AMOUNT_RANGE.max
+
+      return new(low..high, sign)
     end
-    whole, fraction = split_number(query.strip, format)
-    return unless whole
-
-    scale = 10**(MAX_FRACTION_DIGITS - fraction.length)
-    low = whole.to_i * 1000 + fraction.to_i * scale
-    high = low + scale - 1
-    return if high > Account::AMOUNT_RANGE.max
-
-    new(low..high, sign)
+    nil
   end
+
+  # The currency symbol is removed as a whole, only at the start or the end,
+  # and a sign may stand on either side of a leading symbol. Returns [sign, rest].
+  def self.strip_affixes(query, symbol, with_sign)
+    sign = nil
+    take_sign = lambda do
+      if with_sign && sign.nil? && (match = query.match(/\A([+-])\s*(.*)\z/m))
+        sign = match[1]
+        query = match[2].strip
+      end
+    end
+    take_sign.call
+    if symbol.present?
+      before = query
+      query = query.delete_prefix(symbol).strip
+      prefixed = query != before
+    end
+    take_sign.call
+    query = query.delete_suffix(symbol).strip if symbol.present? && !prefixed
+    [ sign, query ]
+  end
+  private_class_method :strip_affixes
 
   def self.split_number(query, format)
     decimal = Regexp.escape(format.decimal_separator.to_s)
     group = Regexp.escape(format.group_separator.to_s)
-    grouped = if format.group_separator.blank?
+    grouped = if format.group_separator.to_s.empty?
       "\\d+"
     elsif format.group_style == "indian"
       "(?:\\d+|\\d{1,2}(?:#{group}\\d{2})*#{group}\\d{3})"

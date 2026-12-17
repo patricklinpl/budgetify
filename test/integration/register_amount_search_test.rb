@@ -92,6 +92,48 @@ class RegisterAmountSearchTest < ActionDispatch::IntegrationTest
     assert_equal %w[Charlie], search("12.34")
   end
 
+  test "[engineering] a plan with kr. and a space as group separator finds the text the register shows" do
+    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge("iso_code" => "SEK", "decimal_separator" => ",", "group_separator" => " ", "currency_symbol" => "kr.", "symbol_first" => false))
+    assert_equal %w[Bravo], search("1 234,50")
+    assert_equal %w[Bravo], search("1\u00a0234,50")
+    assert_equal %w[Bravo], search("-1 234,50kr.")
+    assert_equal %w[Bravo], search("1 234,50 kr.")
+    assert_equal %w[Charlie], search("12,34")
+    assert_equal %w[Charlie Delta], search("12,3")
+    assert_equal %w[Alpha Salary], search("40kr.")
+    assert_equal %w[Alpha], search("-40").grep_v(/Golf/)
+    assert_empty search("1kr.2")
+  end
+
+  test "[engineering] the register's own text for a row finds that row" do
+    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge("decimal_separator" => ",", "group_separator" => " ", "currency_symbol" => "kr.", "symbol_first" => false))
+    fmt = @plan.reload.currency_format
+    get users_budget_account_transactions_path(@plan.public_id, @checking.public_id)
+    shown = fmt.format_milliunits(1_234_500) # the Outflow column shows the amount without its sign
+    assert css_select("td.data-table__money").any? { |cell| cell.text.include?(shown) }, "the register does not print #{shown}"
+    assert_equal %w[Bravo], search(shown)
+  end
+
+  test "[engineering] a dash decimal sign still takes a sign" do
+    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge("decimal_separator" => "-", "group_separator" => ","))
+    assert_equal %w[Charlie], search("12-34")
+    assert_equal %w[Charlie], search("-12-34")
+    assert_empty search("+12-34")
+  end
+
+  test "[engineering] a NUL character in the query raises nothing" do
+    assert_equal %w[Alpha Salary Golf], search("4\u00000")
+    assert_equal %w[Alpha], search("Alp\u0000ha")
+  end
+
+  test "[engineering] the search field fits its text and describes what is searched" do
+    get users_budget_account_transactions_path(@plan.public_id, @checking.public_id)
+    field = css_select("input[name=q]").first
+    assert_equal "Payee, memo, category, amount", field["placeholder"]
+    hint = css_select("##{field['aria-describedby']}").first
+    assert_match(/payee, flag, memo, category and amount/i, hint.text)
+  end
+
   test "[engineering] searching changes no data and no balance" do
     balances = [ @checking, @savings ].map { |a| a.reload.attributes.slice("balance", "cleared_balance", "uncleared_balance") }
     rows = Transaction.order(:id).pluck(:id, :amount, :updated_at)

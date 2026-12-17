@@ -42,7 +42,8 @@
   <div class="register-page__controls">
   <%= form_with url: users_budget_account_transactions_path(@budget.public_id, @account.public_id), method: :get, class: "register-page__search", html: { role: "search" } do |form| %>
     <%= form.label :q, "Search transactions" %>
-    <%= form.search_field :q, value: @search, maxlength: 200, autocomplete: "off", placeholder: "Payee, flag, memo, category, or amount" %>
+    <%= form.search_field :q, value: @search, maxlength: 200, autocomplete: "off", placeholder: "Payee, memo, category, amount", "aria-describedby": "register-search-hint" %>
+    <span id="register-search-hint" hidden>Searches payee, flag, memo, category and amount.</span>
     <%= form.hidden_field :period, value: @period unless @period == "all" %>
     <%= form.hidden_field :reconciled, value: "1" if @show_reconciled %>
     <%= form.hidden_field :running_balance, value: "1" if @show_running_balance %>

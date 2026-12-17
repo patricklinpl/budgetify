@@ -147,9 +147,24 @@ module Users
         return bulk_refuse("Choose another open cash, checking or savings account in this plan.") unless destination
       end
 
-      unchanged = category ? rows.count { |row| row.category_id == category.id } : 0
+      unchanged = 0
       begin
-        Transaction.transaction { rows.each { |row| bulk_apply(row, operation, memo, destination: destination, category: category) } }
+        Transaction.transaction do
+          # [engineering] The selected rows are read again first, past the query
+          # cache, so a change another request made since the lookup is not
+          # written back; the checks run on these rows.
+          rows = bulk_reread(ids)
+          problem = bulk_problem(rows, operation)
+          raise TransactionWriter::Invalid, problem if problem
+
+          if operation == "categorize"
+            category, problem = bulk_category(rows)
+            raise TransactionWriter::Invalid, problem if problem
+
+            unchanged = rows.count { |row| row.category_id == category.id }
+          end
+          rows.each { |row| bulk_apply(row, operation, memo, destination: destination, category: category) }
+        end
       rescue TransactionWriter::Invalid => e
         return bulk_refuse("#{e.message} Nothing was changed.")
       end
@@ -170,7 +185,7 @@ module Users
     # the text match. The filter changes what's listed but not balances, data, or
     # reconciled visibility.
     def apply_register_filters(scope)
-      @search = params[:q].to_s.strip.first(200)
+      @search = params[:q].to_s.delete("\u0000").strip.first(200)
       @period = PERIODS.key?(params[:period]) ? params[:period] : "all"
       before = scope.count
       range = period_range(@period)
@@ -191,7 +206,7 @@ module Users
         matching = matching.or(table[:transfer_account_id].in(loans.map(&:id))) if loans.any?
         matching = matching.or(table[:memo].lower.matches(pattern, "\\")).or(table[:category_id].in(categories.arel))
         if (amount = RegisterAmountSearch.parse(@search, @budget.currency_format))
-          lines = SubTransaction.not_deleted.where(amount.condition(SubTransaction.arel_table[:amount])).select(:transaction_id)
+          lines = SubTransaction.not_deleted.where(transaction_id: @account.transactions.select(:id)).where(amount.condition(SubTransaction.arel_table[:amount])).select(:transaction_id)
           matching = matching.or(amount.condition(table[:amount])).or(table[:id].in(lines.arel))
         end
         scope = scope.where(matching)
@@ -362,6 +377,15 @@ module Users
         nil
       end
 
+      def bulk_reread(ids)
+        rows = Transaction.uncached do
+          @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, sub_transactions: [ :payee, :category ]).to_a
+        end
+        raise TransactionWriter::Gone, TransactionWriter::GONE if rows.size != ids.size
+
+        rows
+      end
+
       # #416 [engineering] Categorize uses the options the transaction form offers
       # for this account, without hidden categories. A split keeps its categories on
       # its lines; reconciled rows are allowed since no amount changes. Returns
@@ -375,6 +399,9 @@ module Users
 
         splits = rows.select { |r| r.sub_transactions.any? { |sub| !sub.deleted? } }
         return [ nil, "#{splits.size} selected #{"transaction".pluralize(splits.size)} #{splits.size == 1 ? "is a split" : "are splits"}. A split keeps its categories on its lines." ] if splits.any?
+
+        fixed = rows.select { |r| r.opening_balance? && r.category_id != category.id }
+        return [ nil, "#{fixed.size} selected #{"transaction".pluralize(fixed.size)} #{fixed.size == 1 ? "is a starting balance" : "are starting balances"}. A starting balance keeps its Inflow category." ] if fixed.any?
 
         [ category, nil ]
       end
@@ -686,7 +713,7 @@ module Users
 
       def category_options
         @category_options ||= begin
-          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).includes(:category_group).order(:name).to_a
           inflow = inflow_category_option
           inflow ? ([ inflow ] + options) : options
         end

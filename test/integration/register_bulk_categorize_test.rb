@@ -233,4 +233,109 @@ class RegisterBulkCategorizeTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_nil theirs.reload.category_id
   end
+
+  def starting_balance
+    @checking.transactions.not_deleted.detect(&:opening_balance?) || flunk("no starting balance row")
+  end
+
+  test "[engineering] a starting balance row that does not have the category refuses the whole action, alone and mixed" do
+    start = starting_balance
+    assert_equal @inflow.id, start.category_id
+    assert_refused([ start ], @target.public_id, /1 selected transaction is a starting balance/)
+    ok = put(-10_000, "Alpha", @groceries)
+    assert_refused([ ok, start ], @target.public_id, /1 selected transaction is a starting balance/)
+    assert_equal @groceries.id, ok.reload.category_id
+    assert_equal @inflow.id, start.reload.category_id
+  end
+
+  test "[engineering] a starting balance row that already has the category is counted, not written" do
+    start = starting_balance
+    steps = UndoStep.count
+    categorize([ start ], @inflow.public_id)
+    assert_equal "1 transaction categorized as #{@inflow.name}. 1 already had it.", flash[:notice]
+    assert_equal steps, UndoStep.count
+  end
+
+  test "[engineering] the register runs the same number of queries with few and many groups" do
+    count = lambda do
+      queries = 0
+      counter = ->(*, payload) { queries += 1 unless payload[:cached] || %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:sql].match?(/\A\s*(BEGIN|COMMIT|SAVEPOINT|RELEASE)/i) }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        get users_budget_account_transactions_path(@plan.public_id, @checking.public_id)
+      end
+      assert_response :success
+      queries
+    end
+    count.call # warm up
+    few = count.call
+    13.times do |i|
+      group = @plan.category_groups.create!(name: "Extra group #{i}")
+      5.times { |j| group.categories.create!(budget: @plan, name: "Extra #{i}-#{j}") }
+    end
+    assert_equal few, count.call
+  end
+
+  test "[engineering] a row changed by another request between the lookup and the write is not written back" do
+    row = put(-10_000, "Alpha", @groceries, memo: "first")
+    other = put(-20_000, "Bravo", @fun)
+    stale = Transaction.find(row.id)
+    fresh_memo = "changed meanwhile"
+    # The other request lands after the controller's first lookup, before the write.
+    hook = Module.new do
+      define_method(:bulk_problem) do |rows, operation|
+        if !@changed_once && rows.any? { |r| r.id == stale.id }
+          @changed_once = true
+          Transaction.where(id: stale.id).update_all(memo: fresh_memo)
+        end
+        super(rows, operation)
+      end
+    end
+    Users::TransactionsController.prepend(hook)
+    begin
+      post bulk_users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: { operation: "flag:red", transaction_ids: [ row.public_id, other.public_id ] }
+    ensure
+      hook.send(:remove_method, :bulk_problem)
+    end
+    assert_equal fresh_memo, row.reload.memo
+    assert_equal "red", row.flag_color
+  end
+
+  test "[engineering] a row deleted between the lookup and the write refuses the whole action with the message of #472" do
+    row = put(-10_000, "Alpha", @groceries)
+    other = put(-20_000, "Bravo", @fun)
+    hook = Module.new do
+      define_method(:bulk_reread) do |ids|
+        Transaction.where(public_id: ids.first).update_all(deleted: true)
+        super(ids)
+      end
+    end
+    Users::TransactionsController.prepend(hook)
+    begin
+      steps = UndoStep.count
+      post bulk_users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: { operation: "categorize", category_id: @target.public_id, transaction_ids: [ row.public_id, other.public_id ] }
+      assert_equal "#{TransactionWriter::GONE} Nothing was changed.", flash[:alert]
+      assert_equal @fun.id, other.reload.category_id
+      assert_equal steps, UndoStep.count
+    ensure
+      hook.send(:remove_method, :bulk_reread)
+    end
+  end
+
+  test "[engineering] a row that became a loan payment between the lookup and the write refuses all of Categorize" do
+    row = put(-10_000, "Alpha", @groceries)
+    hook = Module.new do
+      define_method(:bulk_reread) do |ids|
+        Transaction.where(public_id: ids).update_all(transfer_account_id: nil, loan_kind: "payment")
+        super(ids)
+      end
+    end
+    Users::TransactionsController.prepend(hook)
+    begin
+      post bulk_users_budget_account_transactions_path(@plan.public_id, @checking.public_id), params: { operation: "categorize", category_id: @target.public_id, transaction_ids: [ row.public_id ] }
+      assert_match(/transfer, payment or loan row/, flash[:alert])
+      assert_equal @groceries.id, row.reload.category_id
+    ensure
+      hook.send(:remove_method, :bulk_reread)
+    end
+  end
 end
