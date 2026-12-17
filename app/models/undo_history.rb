@@ -9,6 +9,7 @@ class UndoHistory
   MAX_STEP_BYTES = 64 * 1024
   STALE = "Nothing was changed: the transaction was edited or reconciled after that step, so it cannot be applied safely.".freeze
   TARGET_STALE = "Nothing was changed: the target was edited or the category was deleted after that step, so it cannot be applied safely.".freeze
+  ASSIGN_STALE = "Nothing was changed: the assigned amount was changed or the category was deleted after that step, so it cannot be applied safely.".freeze
   CLEARED = "Undo history was cleared because that change cannot be undone.".freeze
 
   class Refused < StandardError; end
@@ -70,7 +71,7 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
@@ -88,6 +89,7 @@ class UndoHistory
         check_lines!(from, to, live_sched)
         check_references!(to)
         check_reset!(from)
+        check_assign!(from)
         check_target!(from)
         check_snooze!(from)
         check_accounts!(to)
@@ -99,6 +101,7 @@ class UndoHistory
         restore_scheduled!(to, live_sched)
         restore_lines!(to)
         restore_reset!(to)
+        restore_assign!(from, to)
         restore_reconciled!(to, live_accts)
         restore_target!(to)
         restore_snooze!(to)
@@ -256,6 +259,53 @@ class UndoHistory
         category = @budget.categories.find(id.to_i)
         MonthAssignment.set!(budget: @budget, category: category, month: month, amount: figures["assigned"], user: @user)
         raise Refused, STALE unless UndoSnapshot.reset_image(category, month)["cat"][id] == figures
+      end
+    end
+
+    # An assign, move or cover step (#408) guards only Assigned of its
+    # categories: each must still hold the amount the step left, and the plan
+    # month must still be the current month. Activity and Available are not
+    # guarded, so a later transaction does not block Undo. A hidden category
+    # is still written back; a missing or deleted one refuses the step.
+    def check_assign!(from)
+      section = from["assign"]
+      return if section.nil?
+
+      raise Refused, ASSIGN_STALE unless Date.iso8601(section["month"]) == Date.current.beginning_of_month
+
+      ids = section["cat"].keys.map(&:to_i)
+      live = @budget.categories.where(id: ids).lock.index_by(&:id)
+      MonthCategory.uncached do
+        section["cat"].each do |id, figures|
+          category = live[id.to_i]
+          raise Refused, ASSIGN_STALE if category.nil? || category.deleted
+          raise Refused, ASSIGN_STALE unless MonthCategory.find_by(category_id: category.id, month: Date.iso8601(section["month"]))&.budgeted.to_i == figures["assigned"]
+        end
+      end
+    end
+
+    # Adds ledger rows and deletes none. Two categories whose changes cancel
+    # out are written back as ONE movement (the one that gains to the one that
+    # gives); otherwise each category is set on its own.
+    def restore_assign!(from, to)
+      section = to["assign"]
+      return if section.nil?
+
+      month = Date.iso8601(section["month"])
+      MoneyMove.write_transaction do
+        changes = section["cat"].filter_map do |id, figures|
+          category = @budget.categories.find(id.to_i)
+          [ category, figures["assigned"] - from["assign"]["cat"][id]["assigned"] ] unless figures["assigned"] == from["assign"]["cat"][id]["assigned"]
+        end
+        if changes.size == 2 && changes.sum { |_, delta| delta }.zero?
+          (giver, gives), (taker, _) = changes.sort_by { |_, delta| delta }
+          MoneyMove.write!(budget: @budget, source: giver, destination: taker, month: month, amount: -gives, user: @user)
+        else
+          changes.each do |category, _|
+            saved = MonthAssignment.set!(budget: @budget, category: category, month: month, amount: to["assign"]["cat"][category.id.to_s]["assigned"], user: @user)
+            raise Refused, ASSIGN_STALE if saved.errors.any?
+          end
+        end
       end
     end
 
