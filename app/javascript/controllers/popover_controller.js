@@ -22,9 +22,25 @@ export default class extends Controller {
     this.element.dataset.popoverReady = "true"
     this.outside = (e) => { if (!e.composedPath().includes(this.element)) this.close(false) }
     document.addEventListener("click", this.outside)
+    // The panel's content can change size while it is open (the reconcile
+    // prompt swaps its question for the balance field). Refit on those
+    // changes; the panel's own placement writes are not observed, so this
+    // cannot loop.
+    this.refitObserver = new MutationObserver(() => {
+      if (this.panelTarget.hidden) return
+      this.place()
+      // Focusing freshly shown content can scroll the window to reveal it
+      // before the refit lands; once the page has no horizontal overflow,
+      // that leftover scroll position is only an artifact, so clear it.
+      if (window.scrollX > 0 && document.documentElement.scrollWidth <= document.documentElement.clientWidth) window.scrollTo(0, window.scrollY)
+    })
+    this.refitObserver.observe(this.panelTarget, { attributes: true, attributeFilter: [ "hidden" ], childList: true, subtree: true })
   }
 
-  disconnect() { document.removeEventListener("click", this.outside) }
+  disconnect() {
+    document.removeEventListener("click", this.outside)
+    this.refitObserver?.disconnect()
+  }
 
   toggle(event) {
     event.preventDefault()
@@ -56,6 +72,7 @@ export default class extends Controller {
     const panel = this.panelTarget
     panel.classList.remove("popover__panel--above", "popover__panel--end")
     panel.style.maxHeight = ""
+    panel.style.left = ""
     const trigger = this.triggerTarget.getBoundingClientRect()
     const height = panel.scrollHeight
     const below = window.innerHeight - trigger.bottom - GAP
@@ -68,7 +85,16 @@ export default class extends Controller {
     const margin = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
     const room = (flip ? above : below) - margin
     if (height > room) panel.style.maxHeight = `${Math.max(room, 0)}px`
-    if (panel.getBoundingClientRect().right > document.documentElement.clientWidth - GAP) panel.classList.add("popover__panel--end")
+    // Horizontal fit: default under the trigger's left edge; line up with its
+    // right edge at the window edge; when that would run past the left edge
+    // (narrow screens), pin the panel to the window's edge instead. Either
+    // way the panel never adds horizontal scrolling to the page.
+    const width = document.documentElement.clientWidth
+    if (panel.getBoundingClientRect().right > width - GAP) panel.classList.add("popover__panel--end")
+    if (panel.getBoundingClientRect().left < GAP) {
+      panel.classList.remove("popover__panel--end")
+      panel.style.left = `${GAP - this.element.getBoundingClientRect().left}px`
+    }
     this.placeArrow()
   }
 
