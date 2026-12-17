@@ -142,6 +142,9 @@ module Users
     # images, so a stale check compares every guarded field before reverting.
     def destroy
       ScheduledTransaction.transaction do
+        # #472 reloads the row inside the write transaction, as update does: the
+        # Undo step's before image must show a date a posting has already advanced.
+        @scheduled.lock!
         before = sched_image(@scheduled)
         @scheduled.update!(deleted: true)
         record_step(:delete_scheduled, before, sched_image(@scheduled.reload))

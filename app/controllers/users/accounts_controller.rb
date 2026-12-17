@@ -120,8 +120,12 @@ module Users
           updates[:escrow] = nil
         end
       end
-      @account.update!(updates)
-      @account.sync_escrow_hold!(updates[:escrow]) if @account.loan?
+      # The loan settings and their ledger hold must commit together. The
+      # hold helper joins this transaction and re-reads under the same lock.
+      Account.transaction do
+        @account.update!(updates)
+        @account.sync_escrow_hold!(updates[:escrow]) if @account.loan?
+      end
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Account saved."
     end
 
