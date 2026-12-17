@@ -51,6 +51,7 @@ class PlanFigures
     categories = grid.flat_map { |group| group[:rows].map { |row| row[:category] } }
     ids = categories.map(&:id)
     shown = grid.reject { |group| group[:group].hidden }.flat_map { |group| group[:rows].map { |row| row[:category] } }.reject(&:hidden)
+    funding = CreditCardFunding.new(budget)
     averages = AutoAssignHistory.averages(shown, month: month)
     {
       ready_to_assign: MonthSerializer.new(budget, month).as_json.fetch(:to_be_budgeted),
@@ -59,7 +60,7 @@ class PlanFigures
       activity: activity,
       available: available,
       assigned_last_month: MonthCategory.where(category_id: shown.map(&:id), month: month.prev_month).sum(:budgeted),
-      spent_last_month: -shown.sum { |category| CategorySerializer.as_json(category, month: month.prev_month).fetch(:activity) },
+      spent_last_month: -shown.sum { |category| CategorySerializer.as_json(category, month: month.prev_month, funding: funding).fetch(:activity) },
       average_assigned: averages[:assigned],
       average_spent: averages[:spent],
       underfunded: AutoAssign.underfunded_total(budget, month: month, grid: scoped),

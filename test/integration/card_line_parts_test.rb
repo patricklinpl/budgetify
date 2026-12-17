@@ -167,13 +167,13 @@ class CardLinePartsTest < ActiveSupport::TestCase
     # row is in December and nothing is assigned to a payment category, so its
     # available is its December activity.
     def plan_state(cards)
-      month = MonthSerializer.new(@plan, DEC)
-      funding = month.send(:funding)
+      funding = CreditCardFunding.new(@plan)
+      ledger = CreditCardLedger.new(@plan)
       activity = MonthCategory.where(month: DEC, category_id: @categories.values.map(&:id)).pluck(:category_id, :activity).to_h
-      [ month.send(:to_be_budgeted),
+      [ MonthSerializer.new(@plan, DEC).as_json.fetch(:to_be_budgeted),
         ASSIGNED.map { |key, assigned| assigned + activity[@categories[key].id].to_i },
         cards.map { |card| funding.payment_activity(card.id, DEC) },
-        ASSIGNED.keys.map { |key| month.send(:ledger).category_credit_activity(@categories[key].id, DEC) } ]
+        ASSIGNED.keys.map { |key| ledger.category_credit_activity(@categories[key].id, DEC) } ]
     end
 
     def check(wrong, cards, label)

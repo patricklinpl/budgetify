@@ -4,11 +4,12 @@ class PlanGrid
   def self.build(budget, show_hidden: false, month: Date.current.beginning_of_month)
     groups = budget.category_groups.not_deleted.where(internal: false).order(:position, :id)
     groups = groups.where(hidden: false) unless show_hidden
+    funding = CreditCardFunding.new(budget)
     rows = groups.map do |group|
       categories = group.categories.not_deleted.where(internal: false).order(:position, :id)
       categories = categories.where(hidden: false) unless show_hidden
       lines = categories.map do |category|
-        data = CategorySerializer.as_json(category, month: month)
+        data = CategorySerializer.as_json(category, month: month, funding: funding)
         { category: category, assigned: data[:budgeted], activity: data[:activity], available: data[:balance] }
       end
       { group: group, rows: lines,

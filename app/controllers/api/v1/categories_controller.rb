@@ -12,8 +12,9 @@ module Api
       # delta requests, returning tombstones for deleted groups/categories.
       def index
         groups = category_groups_scope.includes(:categories).order(:knowledge)
+        funding = CreditCardFunding.new(plan)
         render_data(
-          { category_groups: groups.map { |group| serialize_group(group) } },
+          { category_groups: groups.map { |group| serialize_group(group, funding) } },
           server_knowledge: plan.server_knowledge
         )
       end
@@ -181,9 +182,9 @@ module Api
             ids: plan.categories.where(knowledge: changed..).select(:category_group_id))
         end
 
-        def serialize_group(group)
+        def serialize_group(group, funding)
           categories = delta_scope(group.categories).order(:knowledge)
-          CategoryGroupSerializer.as_json(group, categories: categories)
+          CategoryGroupSerializer.as_json(group, categories: categories, funding: funding)
         end
 
         def render_bad_request(detail)

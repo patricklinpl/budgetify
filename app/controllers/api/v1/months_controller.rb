@@ -15,7 +15,7 @@ module Api
       # MonthSummariesResponse; see #delta_months).
       def index
         render_data({
-          months: delta_months.map { |month| MonthSerializer.summary_as_json(plan, month) },
+          months: MonthSerializer.summaries(plan, delta_months),
           server_knowledge: plan.server_knowledge
         })
       end
@@ -91,10 +91,11 @@ module Api
 
         # Month summaries are computed from transactions, split lines,
         # categories (an assigned amount stamps its category) and accounts,
-        # soft-deleted rows included. Month notes and the currency format
-        # have no knowledge of their own and stamp the plan's internal
-        # category (Budget#stamp_month_summaries!). Payees, payee locations
-        # and scheduled transactions do not affect a summary.
+        # soft-deleted rows included. Month notes (the `note` of a summary,
+        # #453) and the currency format have no knowledge of their own and
+        # stamp the plan's internal category (Budget#stamp_month_summaries!).
+        # Payees, payee locations and scheduled transactions do not affect a
+        # summary.
         def months_changed_since?(knowledge)
           changed = ((knowledge + 1)..)
           plan.transactions.where(knowledge: changed).exists? ||

@@ -46,14 +46,13 @@ class CreditCardFunding
   # Plan months (first-of-month dates) up to `upto` in which the card has
   # funding or payment activity.
   def active_months(account_id, upto:)
-    scope = Transaction.where(budget_id: @budget.id, account_id: account_id, deleted: false)
-      .where("date <= ?", upto.end_of_month)
-    months = scope.where("category_id IS NOT NULL OR transfer_account_id IS NOT NULL").pluck(:date)
-    months += scope.where(id: SubTransaction.where(deleted: false).where.not(category_id: nil).select(:transaction_id)).pluck(:date)
-    months.map { |date| date.beginning_of_month }.uniq
+    limit = upto.end_of_month
+    activity_dates.fetch(account_id, []).filter_map { |date, active| date.beginning_of_month if active && date <= limit }.uniq
   end
 
   private
+    # One instance is for one read: the rows below are loaded once and kept,
+    # so build a new one after any write. Nothing is stored beyond it.
     def funded_by_account(month)
       @funded_by_account ||= {}
       @funded_by_account[month] ||= compute_funded(month)
@@ -61,29 +60,43 @@ class CreditCardFunding
 
     def payments_by_account(month)
       @payments_by_account ||= {}
-      @payments_by_account[month] ||= Transaction
-        .where(budget_id: @budget.id, account_id: credit_account_ids, deleted: false, date: month..month.end_of_month)
-        .where(transfer_account_id: cash_account_ids)
-        .where("amount > 0")
-        .group(:account_id).sum(:amount)
+      @payments_by_account[month] ||= cash_payments.fetch(month, {})
         .merge(ledger.card_transfer_payments(month)) { |_account_id, cash, cards| cash + cards }
+    end
+
+    # Payments from cash accounts into a card, by month and card.
+    def cash_payments
+      @cash_payments ||= begin
+        result = {}
+        Transaction.where(budget_id: @budget.id, account_id: credit_account_ids, deleted: false, transfer_account_id: cash_account_ids)
+          .where("amount > 0").pluck(:account_id, :date, :amount).each do |account_id, date, amount|
+          by_account = (result[date.beginning_of_month] ||= Hash.new(0))
+          by_account[account_id] += amount
+        end
+        result
+      end
+    end
+
+    # [date, has funding or payment activity] for every live row of the
+    # plan, by account: a row with a category or a transfer, or a split with
+    # a categorized line, counts.
+    def activity_dates
+      @activity_dates ||= begin
+        split_ids = SubTransaction.where(deleted: false).where.not(category_id: nil)
+          .where(transaction_id: Transaction.where(budget_id: @budget.id, deleted: false).select(:id)).distinct.pluck(:transaction_id).to_set
+        Transaction.where(budget_id: @budget.id, deleted: false)
+          .pluck(:id, :account_id, :date, :category_id, :transfer_account_id)
+          .each_with_object({}) do |(id, account_id, date, category_id, transfer_account_id), result|
+          (result[account_id] ||= []) << [ date, !category_id.nil? || !transfer_account_id.nil? || split_ids.include?(id) ]
+        end
+      end
     end
 
     def compute_funded(month)
       result = Hash.new(0)
       return result if credit_account_ids.empty?
 
-      @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).includes(:month_categories).find_each do |category|
-        entries = category.month_categories.select { |entry| entry.month <= month }.sort_by(&:month)
-        start = 0
-        entries.each do |entry|
-          break if entry.month >= month
-          start += entry.budgeted.to_i + entry.activity.to_i
-          start = 0 if start.negative?
-        end
-        current = entries.find { |entry| entry.month == month }
-        next if current.nil?
-
+      categories_with_rows.fetch(month, []).each do |category, current, start|
         credit_activity = ledger.category_credit_activity(category.id, month)
         credit_total = -credit_activity
 
@@ -101,16 +114,7 @@ class CreditCardFunding
         # order (see the class comment); a categorized refund moves money
         # back into the pool (and out of that card's payment category)
         # where it lands.
-        entries = []
-        Transaction.not_deleted.where(budget_id: @budget.id, account_id: credit_account_ids, date: month..month.end_of_month).includes(:sub_transactions).each do |transaction|
-          if transaction.sub_transactions.not_deleted.any?
-            transaction.sub_transactions.not_deleted.each do |sub|
-              entries << [ [ transaction.date, transaction.public_id, sub.created_at, sub.id ], transaction.account_id, ledger.sub_credit_amount(sub) ] if sub.category_id == category.id
-            end
-          elsif transaction.category_id == category.id
-            entries << [ [ transaction.date, transaction.public_id ], transaction.account_id, ledger.credit_amount(transaction) ]
-          end
-        end
+        entries = card_rows.fetch([ month, category.id ], [])
         # Every amount here is the ledger's debt part, so a refund counts
         # only as far as it pays off debt (#433) [inferred]. Refunds reduce
         # net funded spending but also release funds for other purchases.
@@ -118,8 +122,7 @@ class CreditCardFunding
         # replay (including refund-only months).
         pool += entries.sum { |_order, _account_id, amount| [ amount, 0 ].max }
         pool = [ pool, 0 ].max
-        entries.sort_by!(&:first)
-        entries.each do |_order, account_id, amount|
+        entries.sort_by(&:first).each do |_order, account_id, amount|
           if amount.negative?
             covered = [ -amount, pool ].min
             result[account_id] += covered
@@ -130,6 +133,51 @@ class CreditCardFunding
         end
       end
       result
+    end
+
+    # Per month, the categories that have a row in it, with that row and the
+    # balance the category carries into the month (a negative balance resets
+    # to zero after each earlier month). A category with no row in a month
+    # funds nothing in it.
+    def categories_with_rows
+      @categories_with_rows ||= begin
+        categories = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:id).to_a
+        rows = MonthCategory.where(category_id: categories.map(&:id)).group_by(&:category_id)
+        result = {}
+        categories.each do |category|
+          start = 0
+          rows.fetch(category.id, []).sort_by(&:month).each do |row|
+            (result[row.month] ||= []) << [ category, row, start ]
+            start += row.budgeted.to_i + row.activity.to_i
+            start = 0 if start.negative?
+          end
+        end
+        result
+      end
+    end
+
+    # The card rows of each month and category, as [order, account, debt
+    # part]: a split counts through its live lines, never through its
+    # parent too. A line is ordered after the row's public id by (created_at,
+    # id).
+    def card_rows
+      @card_rows ||= begin
+        result = {}
+        Transaction.not_deleted.where(budget_id: @budget.id, account_id: credit_account_ids).includes(:sub_transactions).each do |transaction|
+          month = transaction.date.beginning_of_month
+          live = transaction.sub_transactions.reject(&:deleted?)
+          if live.any?
+            live.each do |sub|
+              next if sub.category_id.nil?
+
+              (result[[ month, sub.category_id ]] ||= []) << [ [ transaction.date, transaction.public_id, sub.created_at, sub.id ], transaction.account_id, ledger.sub_credit_amount(sub) ]
+            end
+          elsif transaction.category_id
+            (result[[ month, transaction.category_id ]] ||= []) << [ [ transaction.date, transaction.public_id ], transaction.account_id, ledger.credit_amount(transaction) ]
+          end
+        end
+        result
+      end
     end
 
     def ledger

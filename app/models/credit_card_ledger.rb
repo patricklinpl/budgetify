@@ -39,24 +39,21 @@ class CreditCardLedger
   end
 
   # Read-only bulk lookup for the plan header; the single-category lookup
-  # reads through it.
+  # reads through it. The month's totals are summed once for every category
+  # and kept for the instance, so a list of categories and months reads the
+  # rows once.
   def category_credit_activity_for_month(category_ids, month)
     ids = category_ids.to_set
     totals = Hash.new(0)
     return totals if ids.empty?
 
-    entries.each_value do |entry|
-      next unless entry[:month] == month
-
-      entry[:lines].each do |line, part|
-        totals[line.category_id] += part.debt if ids.include?(line.category_id)
-      end
-    end
+    month_totals = credit_activity_by_month.fetch(month, {})
+    ids.each { |id| totals[id] = month_totals[id] if month_totals.key?(id) }
     totals
   end
 
   def debt_inflow_through(month)
-    entries.values.select { |entry| entry[:month] <= month }.sum { |entry| entry[:debt_inflow] }
+    through(debt_inflow_by_month, month)
   end
 
   # Cash that transfers from other cards used to pay off each card's debt in
@@ -64,9 +61,7 @@ class CreditCardLedger
   # category, as a payment from checking does (#435).
   def card_transfer_payments(month)
     totals = Hash.new(0)
-    entries.each_value do |entry|
-      totals[entry[:account_id]] += entry[:card_payment] if entry[:month] == month && entry[:card_payment]
-    end
+    card_payments_by_month.fetch(month, {}).each { |account_id, cash| totals[account_id] += cash }
     totals
   end
 
@@ -78,16 +73,7 @@ class CreditCardLedger
   # part past zero, and the same rule for negative rows, are [inferred].
   # Derived on read, so an earlier-dated row added later reclassifies these.
   def internal_inflow_adjustment_through(month)
-    transactions.sum do |transaction|
-      entry = entries.fetch(transaction.id)
-      next 0 unless entry[:month] <= month && transaction.account.on_budget?
-
-      entry[:lines].sum do |line, part|
-        next 0 unless internal_category_ids.include?(line.category_id)
-
-        part.cash - line.amount.to_i
-      end
-    end
+    through(internal_adjustment_by_month, month)
   end
 
   private
@@ -139,6 +125,51 @@ class CreditCardLedger
         count_card_transfers(result)
         result
       end
+    end
+
+    # The sums below are taken per month once and added up through a month,
+    # so that a list of months does not walk every row again for each one.
+    def credit_activity_by_month
+      @credit_activity_by_month ||= begin
+        result = {}
+        entries.each_value do |entry|
+          month_totals = (result[entry[:month]] ||= Hash.new(0))
+          entry[:lines].each { |line, part| month_totals[line.category_id] += part.debt }
+        end
+        result
+      end
+    end
+
+    def debt_inflow_by_month
+      @debt_inflow_by_month ||= entries.values.each_with_object(Hash.new(0)) { |entry, result| result[entry[:month]] += entry[:debt_inflow] }
+    end
+
+    def card_payments_by_month
+      @card_payments_by_month ||= begin
+        result = {}
+        entries.each_value do |entry|
+          next unless entry[:card_payment]
+
+          month_totals = (result[entry[:month]] ||= Hash.new(0))
+          month_totals[entry[:account_id]] += entry[:card_payment]
+        end
+        result
+      end
+    end
+
+    def internal_adjustment_by_month
+      @internal_adjustment_by_month ||= transactions.each_with_object(Hash.new(0)) do |transaction, result|
+        entry = entries.fetch(transaction.id)
+        next unless transaction.account.on_budget?
+
+        entry[:lines].each do |line, part|
+          result[entry[:month]] += part.cash - line.amount.to_i if internal_category_ids.include?(line.category_id)
+        end
+      end
+    end
+
+    def through(by_month, month)
+      by_month.sum { |entry_month, amount| entry_month <= month ? amount : 0 }
     end
 
     def walk_order(transaction)

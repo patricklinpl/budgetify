@@ -28,7 +28,9 @@ class PlanMonthNotesTest < ActionDispatch::IntegrationTest
     assert_select "[data-month-note-text]", count: 0
     get users_budget_path(@budget.public_id, month: "2026-11")
     assert_equal "November line one\nNovember line two", css_select("[data-month-note-text]").first.text
-    assert_nil MonthSerializer.new(@budget, Date.new(2026, 11, 1)).as_json[:note]
+    # #453: the API reads the stored note; another month has none.
+    assert_equal "November line one\nNovember line two", MonthSerializer.new(@budget, Date.new(2026, 11, 1)).as_json[:note]
+    assert_nil MonthSerializer.new(@budget, Date.new(2026, 12, 1)).as_json[:note]
   end
 
   test "a current note save leaves a real Undo step untouched" do
