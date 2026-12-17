@@ -1,0 +1,28 @@
+<%# Ready to Assign breakdown (#410). [reference] fixtures/undocumented/month_rollover/preview/:
+    clicking Ready to Assign lists what makes up the number. Locals: lines (ReadyToAssign::Line),
+    total, month, fmt (the plan's currency format), trigger (the button's content),
+    trigger_class and trigger_attrs. The anchored popover (popover_controller) gives Escape,
+    outside click and focus return; the panel takes focus and closes when focus leaves it. Without JavaScript the button does nothing and the
+    figure is still shown beside it. Amounts are .money, so Hide Amounts masks them. %>
+<% signed = ->(amount) { money_span("#{'+' if amount.positive?}#{fmt.format_milliunits(amount)}") } %>
+<span class="popover ready-breakdown" data-controller="popover" data-action="keydown->popover#keydown focusout->popover#focusLeft">
+  <button type="button" class="<%= trigger_class %>" aria-haspopup="dialog" aria-expanded="false" aria-controls="ready-breakdown-panel" data-popover-target="trigger" data-action="popover#toggle keydown->popover#triggerKey" data-testid="ready-breakdown-trigger"><%= trigger %></button>
+  <div id="ready-breakdown-panel" class="popover__panel ready-breakdown__panel" role="dialog" aria-labelledby="ready-breakdown-title" data-popover-name="Ready to Assign" data-popover-target="panel" tabindex="-1" hidden>
+    <h2 class="ready-breakdown__title" id="ready-breakdown-title">Ready to Assign in <%= month.strftime("%B") %></h2>
+    <% if lines.empty? %>
+      <p class="ready-breakdown__empty">Nothing has been added to or taken from Ready to Assign yet.</p>
+    <% end %>
+    <dl class="ready-breakdown__lines">
+      <% lines.each do |line| %>
+        <div class="ready-breakdown__line">
+          <dt><%= line.label %></dt>
+          <dd><%= signed.call(line.amount) %></dd>
+        </div>
+      <% end %>
+      <div class="ready-breakdown__line ready-breakdown__line--total">
+        <dt>Ready to Assign</dt>
+        <dd><%= money_span(fmt.format_milliunits(total)) %></dd>
+      </div>
+    </dl>
+  </div>
+</span>

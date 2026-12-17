@@ -63,7 +63,7 @@ class AutoAssign
     raise Refused, "Choose Underfunded, Reset Available Amounts or Reset Assigned Amounts." unless KINDS.include?(kind)
 
     rows = rows_for(budget, month)
-    ready = MonthSerializer.new(budget, month).as_json.fetch(:to_be_budgeted).to_i
+    ready = ReadyToAssign.for(budget, month).total
     needed = 0
     skipped = 0
     lines = case kind

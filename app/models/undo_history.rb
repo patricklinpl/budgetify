@@ -290,7 +290,10 @@ class UndoHistory
       section = from["assign"]
       return if section.nil?
 
-      raise Refused, ASSIGN_STALE unless Date.iso8601(section["month"]) == Date.current.beginning_of_month
+      # [engineering] The current month or the next: a step on the next month
+      # stays valid when that month becomes the current one (#409).
+      current = Date.current.beginning_of_month
+      raise Refused, ASSIGN_STALE unless [ current, current.next_month ].include?(Date.iso8601(section["month"]))
 
       ids = section["cat"].keys.map(&:to_i)
       live = @budget.categories.where(id: ids).lock.index_by(&:id)

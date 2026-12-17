@@ -3,6 +3,8 @@ module Users
   # Plans are private to their owner: every lookup is scoped to the current
   # user, and nothing here shares a plan.
   class BudgetsController < ApplicationController
+    include PlanSnapshot
+
     layout "app_shell", only: %i[show settings update fresh_start moves]
 
     before_action :set_budget, only: %i[show settings update fresh_start moves]
@@ -19,10 +21,9 @@ module Users
       @first_plan_month = @budget.first_month
       @last_plan_navigation_month = @current_plan_month.next_month
       if params.key?(:month)
-        @snapshot_month = parse_snapshot_month
-        return head :not_found if @snapshot_month.nil? || params[:account].present?
-        @snapshot_preview = @snapshot_month > @current_plan_month
-        load_snapshot
+        month = parse_snapshot_month
+        return head :not_found if month.nil? || params[:account].present?
+        load_snapshot_for(month)
         return render :month_snapshot
       end
 
@@ -104,20 +105,18 @@ module Users
         month if month != @current_plan_month && month.between?(@first_plan_month, @last_plan_navigation_month)
       end
 
-      def load_snapshot
-        @snapshot_groups = PlanGrid.build(@budget, month: @snapshot_month).first
-        @stored_category_ids = MonthCategory.where(
-          category_id: @budget.categories.select(:id), month: @snapshot_month
-        ).pluck(:category_id).to_set
-        @snapshot_summary = %i[assigned activity available].index_with { |key| @snapshot_groups.sum { |group| group.fetch(key) } }
-        @snapshot_rta = MonthSerializer.new(@budget, @snapshot_month).as_json.fetch(:to_be_budgeted)
-      end
-
-      # This read-only URL does not rotate or prune the active edit history.
+      # A past month's read-only URL does not rotate or prune the active edit
+      # history. The next month has an editor, so a reload of it rotates as a
+      # reload of the plan page does. [reference] undo_tracking.rb
       def document_load?
-        return false if action_name == "show" && params.key?(:month)
+        return false if action_name == "show" && past_month_param?
 
         super
+      end
+
+      def past_month_param?
+        value = params[:month]
+        value.is_a?(String) && value.match?(/\A[0-9]{4}-(0[1-9]|1[0-2])\z/) && Date.iso8601("#{value}-01") < Date.current.beginning_of_month
       end
 
       def load_grid

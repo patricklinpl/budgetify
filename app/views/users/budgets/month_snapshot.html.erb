@@ -7,21 +7,32 @@
       <h1 class="app-shell-page-title shell-plan-title"><%= @budget.name %></h1>
       <%= render "layouts/app_shell/plan_month_navigation", month: @snapshot_month %>
     </div>
+    <% if @snapshot_preview %>
+      <div class="shell-toolbar" role="toolbar" aria-label="Plan actions"><%= render "layouts/app_shell/undo_controls" %></div>
+    <% end %>
   </div>
 <% end %>
 
 <section class="budget-grid" aria-labelledby="snapshot-title">
   <% if @snapshot_preview %>
     <h2 id="snapshot-title"><%= month_title %> preview</h2>
-    <p>This read-only preview shows next month’s recorded amounts and carryover. It does not predict new activity or perform a rollover. Return to Today for budget edits.</p>
+    <p>This preview shows next month’s recorded amounts and carryover. You can assign money to a category in it; the amounts stay a preview, they do not predict new activity, and no rollover happens. Return to Today for Move money, Cover, targets and Auto-Assign.</p>
+    <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
   <% else %>
     <h2 id="snapshot-title"><%= month_title %> snapshot</h2>
     <p>Budget amounts and actions are read-only here. Only this month’s note can be edited. Return to Today for budget edits. Amounts use this month's records and carryover, grouped by the plan's current visible categories. A dash means no stored activity or assignment for that category this month, not a recorded zero.</p>
     <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
     <%= render "users/budgets/month_note", month: @snapshot_month %>
   <% end %>
+  <% if alert %><p class="plan-settings__notice" role="alert"><%= alert %></p><% end %>
   <dl class="shell-panel-list">
-    <% [["Ready to Assign", @snapshot_rta], ["Assigned", @snapshot_summary[:assigned]], ["Activity", @snapshot_summary[:activity]], ["Available", @snapshot_summary[:available]]].each do |label, amount| %>
+    <%# #410 [reference]: clicking Ready to Assign opens the lines that make it up. %>
+    <div class="shell-panel-row">
+      <dt>Ready to Assign</dt>
+      <dd class="money"><%= render "users/budgets/ready_to_assign_breakdown", lines: @snapshot_ready.lines, total: @snapshot_ready.total, month: @snapshot_month, fmt: fmt,
+            trigger: safe_join([ tag.span("Ready to Assign ", class: "data-table__sr"), grid_money(fmt, @snapshot_ready.total) ]), trigger_class: "ready-breakdown__link" %></dd>
+    </div>
+    <% [["Assigned", @snapshot_summary[:assigned]], ["Activity", @snapshot_summary[:activity]], ["Available", @snapshot_summary[:available]]].each do |label, amount| %>
       <div class="shell-panel-row">
         <dt><%= label %></dt>
         <dd class="money"><%= grid_money(fmt, amount) %></dd>
@@ -56,7 +67,14 @@
                   </div>
                 <% end %>
               </th>
-              <td class="data-table__money" data-label="Assigned"><%= show_amounts ? grid_money(fmt, row[:assigned]) : "—" %></td>
+              <td class="data-table__money" data-label="Assigned">
+                <%# #409: next month's Assigned is editable like the current month's; payment categories are not assigned by hand. %>
+                <% if @snapshot_preview && category.payment_account_id.nil? %>
+                  <%= render "users/budgets/assigned_editor", category: category, assigned: row[:assigned], fmt: fmt, month_token: @snapshot_month.strftime("%Y-%m") %>
+                <% else %>
+                  <%= show_amounts ? grid_money(fmt, row[:assigned]) : "—" %>
+                <% end %>
+              </td>
               <td class="data-table__money" data-label="Activity"><%= show_amounts || row[:activity].nonzero? ? grid_money(fmt, row[:activity]) : "—" %></td>
               <td class="data-table__money" data-label="Available"><%= show_amounts || row[:available].nonzero? ? grid_money(fmt, row[:available]) : "—" %></td>
             </tr>
