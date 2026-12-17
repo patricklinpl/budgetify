@@ -156,7 +156,7 @@ module Users
           # [engineering] The selected rows are read again first, past the query
           # cache, so a change another request made since the lookup is not
           # written back; the checks run on these rows.
-          rows = bulk_reread(ids)
+          rows = operation == "duplicate" ? bulk_reread(ids, explain_deleted: true) : bulk_reread(ids)
           problem = bulk_problem(rows, operation)
           raise TransactionWriter::Invalid, problem if problem
 
@@ -461,13 +461,22 @@ module Users
         end
       end
 
-      def bulk_reread(ids)
-        rows = Transaction.uncached do
-          @account.transactions.not_deleted.where(budget: @budget, public_id: ids).includes(:payee, :category, :matched_transaction, sub_transactions: [ :payee, :category ]).to_a
+      def bulk_reread(ids, explain_deleted: false)
+        Transaction.uncached do
+          selected = @account.transactions.where(budget: @budget, public_id: ids)
+          rows = selected.not_deleted.includes(:payee, :category, :matched_transaction, sub_transactions: [ :payee, :category ]).to_a
+          if rows.size != ids.size
+            # #478: distinguish a known deletion from a row gone from this
+            # register for another reason (for example a Move).
+            message = if explain_deleted && selected.where(deleted: true).exists?
+              TransactionWriter::GONE
+            else
+              "Some selected transactions could not be found."
+            end
+            raise TransactionWriter::Gone, message
+          end
+          rows
         end
-        raise TransactionWriter::Gone, "Some selected transactions could not be found." if rows.size != ids.size
-
-        rows
       end
 
       # #416 [engineering] Categorize uses the options the transaction form offers
