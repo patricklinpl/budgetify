@@ -42,7 +42,7 @@ module Users
 
       # The editor reopens on the page it came from with the typed text and the message.
       def refuse(text, message)
-        flash[:expected_income_error] = { "text" => text.first(100), "message" => "#{message} Nothing was changed." }
+        flash[:expected_income_error] = { "text" => text.first(100), "message" => "#{message.sub(/(?<![.!?])\z/, '.')} Nothing was changed." }
         # The redirect back is not a reload: the history stays, nothing was written.
         keep_undo_history_for(return_path.split("?", 2).first)
         redirect_to return_path, status: :see_other

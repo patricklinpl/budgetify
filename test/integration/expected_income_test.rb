@@ -84,7 +84,7 @@ class ExpectedIncomeTest < ActionDispatch::IntegrationTest
   test "[engineering] negative, text, three decimals and a very large number are refused, keep the typed text and save nothing" do
     save_income("2500")
     knowledge = @plan.reload.knowledge
-    { "-5" => "Enter 0.00 or more.", "abc" => "Use numbers", "1.234" => "at most 2 decimal", "99999999999999" => "too large", "5-9" => "Enter 0.00 or more." }.each do |text, message|
+    { "-5" => "Enter 0.00 or more", "abc" => "Use numbers", "1.234" => "at most 2 decimal", "99999999999999" => "too large", "5-9" => "Enter 0.00 or more" }.each do |text, message|
       assert_no_difference -> { UndoStep.count } do
         save_income(text)
       end
@@ -93,7 +93,7 @@ class ExpectedIncomeTest < ActionDispatch::IntegrationTest
       follow_redirect!
       assert_select "#expected-income[open]"
       assert_select "#expected-income input[name='expected_income[amount]'][value=?][aria-invalid=true]", text
-      assert_select "#expected-income .field__error", text: /#{Regexp.escape(message)}.*Nothing was changed\./
+      assert_select "#expected-income .field__error", text: /#{Regexp.escape(message)}.*\. Nothing was changed\./
     end
     assert_equal knowledge, @plan.reload.knowledge
     get users_budget_path(@plan.public_id)
