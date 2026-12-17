@@ -27,8 +27,8 @@ class CoverOverspending
     balance.negative? ? -balance : 0
   end
 
-  def self.available(budget, category, month)
-    CategorySerializer.as_json(category, month: month)[:balance].to_i
+  def self.available(budget, category, month, funding: CreditCardFunding.new(budget))
+    CategorySerializer.as_json(category, month: month, funding: funding)[:balance].to_i
   end
 
   # Categories that can cover `target`: another normal category whose
@@ -51,6 +51,9 @@ class CoverOverspending
     MoneyMove.write_transaction do
       # Lock both month rows' categories so concurrent moves cannot both use the same Available.
       Category.where(id: [ target.id, source.id ]).order(:id).lock.to_a
+      # Either may have been deleted or hidden since the page was opened (#408).
+      raise Refused, "Choose a different category to cover from." unless eligible(budget).exists?(id: source.id)
+      raise Refused, "The category to cover was deleted." unless budget.categories.not_deleted.exists?(id: target.id)
       needed = deficit(budget, target, month)
       raise Refused, "#{target.name} is not overspent, so there is nothing to cover." if needed.zero?
       raise Refused, "The overspending changed. Review and try again." if needed != expected_deficit

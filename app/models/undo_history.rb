@@ -302,7 +302,8 @@ class UndoHistory
           MoneyMove.write!(budget: @budget, source: giver, destination: taker, month: month, amount: -gives, user: @user)
         else
           changes.each do |category, _|
-            MonthAssignment.set!(budget: @budget, category: category, month: month, amount: to["assign"]["cat"][category.id.to_s]["assigned"], user: @user)
+            saved = MonthAssignment.set!(budget: @budget, category: category, month: month, amount: to["assign"]["cat"][category.id.to_s]["assigned"], user: @user)
+            raise Refused, ASSIGN_STALE if saved.errors.any?
           end
         end
       end

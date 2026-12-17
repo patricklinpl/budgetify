@@ -107,7 +107,7 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
   .budget-grid .data-table td .field__error:not([hidden]) { max-width: none; align-self: stretch; }
   .budget-grid .data-table .field__input { width: 100%; max-width: 9rem; min-height: 44px; font-size: 1rem; }
   .budget-grid .data-table .btn, .budget-grid__assigned-amount { min-height: 44px; min-width: 44px; }
-  .budget-grid .data-table a.budget-grid__cover { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+  .budget-grid .data-table a:is(.budget-grid__cover, .budget-grid__move) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
   .budget-grid .data-table tr.data-table__group { background: var(--color-surface-sunken); }
 }
 

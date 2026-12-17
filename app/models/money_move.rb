@@ -18,6 +18,11 @@ class MoneyMove
   READY_TO_ASSIGN = :ready_to_assign
   MONTH_CHANGED = "The month changed. Review and try again.".freeze
 
+  SOURCE_REFUSED = "Choose a category to move from.".freeze
+
+  # Whether money can be moved from this category: the ones Cover can use.
+  def self.source?(budget, category) = CoverOverspending.eligible(budget).exists?(id: category.id)
+
   # The categories a move can go to, in plan order: live, visible,
   # non-internal, payment categories included. The source is left out.
   def self.destinations(budget, source = nil)
@@ -38,17 +43,20 @@ class MoneyMove
 
   def self.move!(budget:, source:, destination:, month:, amount:, user:, history: nil)
     raise Refused, MONTH_CHANGED unless month == Date.current.beginning_of_month
-    raise Refused, "Choose a category to move from." unless source && CoverOverspending.eligible(budget).exists?(id: source.id)
+    raise Refused, SOURCE_REFUSED if source.nil?
     raise Refused, "Choose where to move the money." if destination.nil?
     ready = destination == READY_TO_ASSIGN
     raise Refused, "Choose a different category to move to." if !ready && destination.id == source.id
-    raise Refused, "Choose where to move the money." unless ready || destinations(budget, source).exists?(id: destination.id)
     raise Refused, "Enter an amount greater than zero." unless amount.is_a?(Integer) && amount.positive?
 
     write_transaction do
       # Lock both categories so a concurrent move waits (a no-op on SQLite, whose
       # write transaction is already exclusive).
       Category.where(id: [ source.id, (destination.id unless ready) ].compact).order(:id).lock.to_a
+      # Checked here, not before: either category may have been deleted or
+      # hidden since the caller looked it up.
+      raise Refused, SOURCE_REFUSED unless source?(budget, source)
+      raise Refused, "Choose where to move the money." unless ready || destinations(budget, source).exists?(id: destination.id)
       available = CoverOverspending.available(budget, source, month)
       if available < amount
         raise Refused, [ "#{source.name} has only ", { "money" => budget.currency_format.format_milliunits(available) }, " available, less than the amount to move." ]
@@ -69,7 +77,9 @@ class MoneyMove
   # (write_transaction) and has checked the rules.
   def self.write!(budget:, source:, destination:, month:, amount:, user:)
     if destination.nil?
-      MonthAssignment.set!(budget: budget, category: source, month: month, amount: source.month_category_for(month).budgeted.to_i - amount, user: user)
+      saved = MonthAssignment.set!(budget: budget, category: source, month: month, amount: source.month_category_for(month).budgeted.to_i - amount, user: user)
+      raise Refused, "#{saved.errors.full_messages.to_sentence}." if saved.errors.any?
+
       return
     end
 
@@ -84,6 +94,8 @@ class MoneyMove
       money_movement_group: group, month: month, moved_at: Time.current, performed_by_user: user,
       from_category: source, to_category: destination, amount: amount
     )
+  rescue ActiveModel::RangeError
+    raise Refused, "That amount is too large."
   end
 
   # [engineering] The check and the writes are one transaction. Rails' SQLite

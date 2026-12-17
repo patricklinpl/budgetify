@@ -406,8 +406,12 @@ module Users
 
       def load_move
         @month = cover_month
-        @available = CoverOverspending.available(@budget, @category, @month)
-        @destinations = MoneyMove.destinations(@budget, @category).to_a
+        @can_move = MoneyMove.source?(@budget, @category)
+        funding = CreditCardFunding.new(@budget)
+        @available = CoverOverspending.available(@budget, @category, @month, funding: funding)
+        @destinations = MoneyMove.destinations(@budget, @category).preload(:month_categories).map do |destination|
+          [ destination, CoverOverspending.available(@budget, destination, @month, funding: funding) ]
+        end
         @ready_to_assign = MonthSerializer.new(@budget, @month).as_json.fetch(:to_be_budgeted)
         @amount_text ||= ""
         @destination_id ||= "ready_to_assign"

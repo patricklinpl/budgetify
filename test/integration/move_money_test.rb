@@ -130,9 +130,65 @@ class MoveMoneyTest < ActionDispatch::IntegrationTest
   test "the grid links a positive Available to the Move money page and keeps Cover for overspent rows" do
     @budget.transactions.create!(account: @account, date: @month, amount: -43_210, category: @dining).apply_amounts!(1)
     get users_budget_path(@budget.public_id)
-    assert_select "a[aria-label='Move money from Groceries'][href=?]", move_users_budget_category_path(@budget.public_id, @groceries.public_id)
-    assert_select "a[aria-label='Move money from Dining out']", count: 0
+    # The link's text keeps the state and the amount for screen readers.
+    assert_select "a.budget-grid__move[href=?]", move_users_budget_category_path(@budget.public_id, @groceries.public_id) do |links|
+      assert_match(/\AMove money from Groceries: .+\$100\.00\z/, links.first.text.squish)
+      assert_nil links.first["aria-label"]
+    end
+    assert_select "a.budget-grid__move[href=?]", move_users_budget_category_path(@budget.public_id, @dining.public_id), count: 0
     assert_select "a[aria-label='Cover overspending for Dining out']"
+  end
+
+  test "a category in a hidden group has no link, and its page says it cannot be moved from" do
+    @groceries.category_group.update!(hidden: true)
+    get users_budget_path(@budget.public_id, hidden: 1)
+    assert_select "a.budget-grid__move[href=?]", move_users_budget_category_path(@budget.public_id, @groceries.public_id), count: 0
+    get move_users_budget_category_path(@budget.public_id, @groceries.public_id)
+    assert_select "form.move-form", count: 0
+    assert_select "p", text: "Money cannot be moved from Groceries while it or its group is hidden."
+  end
+
+  test "[engineering] a category deleted or hidden after the lookup takes no money and gives none" do
+    { @dining => { deleted: true }, @groceries => { hidden: true } }.each do |category, change|
+      before = snapshot
+      stale_source, stale_destination = Category.find(@groceries.id), Category.find(@dining.id)
+      Category.where(id: category.id).update_all(change)
+      assert_raises(MoneyMove::Refused) do
+        MoneyMove.move!(budget: @budget, source: stale_source, destination: stale_destination, month: @month, amount: 30_000, user: @user)
+      end
+      assert_equal before, snapshot
+      Category.where(id: category.id).update_all(deleted: false, hidden: false)
+    end
+
+    overspent = Category.find(@dining.id)
+    MonthAssignment.set!(budget: @budget, category: @dining, month: @month, amount: -10_000, user: @user)
+    before = snapshot
+    [ [ @dining, { deleted: true } ], [ @groceries, { deleted: true } ], [ @groceries, { hidden: true } ] ].each do |category, change|
+      Category.where(id: category.id).update_all(change)
+      assert_raises(CoverOverspending::Refused) do
+        CoverOverspending.cover!(budget: @budget, target: overspent, source: @groceries, month: @month, user: @user, expected_deficit: 10_000)
+      end
+      assert_equal before, snapshot
+      Category.where(id: category.id).update_all(deleted: false, hidden: false)
+    end
+  end
+
+  test "[engineering] a destination whose Assigned is at the storage limit refuses the move" do
+    MonthCategory.find_or_create_by!(category: @dining, month: @month).update_columns(budgeted: (2**63) - 1)
+    before = @groceries.month_category_for(@month).budgeted
+    error = assert_raises(MoneyMove::Refused) do
+      MoneyMove.move!(budget: @budget, source: @groceries, destination: @dining, month: @month, amount: 30_000, user: @user)
+    end
+    assert_equal "That amount is too large.", error.message
+    assert_equal before, MonthCategory.find_by(category: @groceries, month: @month).budgeted
+  end
+
+  test "the page's query count does not grow with the destinations" do
+    path = move_users_budget_category_path(@budget.public_id, @groceries.public_id)
+    get path
+    few = count_queries { get path }
+    8.times { |i| @groceries.category_group.categories.create!(budget: @budget, name: "Extra #{i}") }
+    assert_equal few, count_queries { get path }
   end
 
   test "assign, move and cover leave Undo steps that survive the redirect and are cleared by a reload" do
@@ -163,6 +219,12 @@ class MoveMoneyTest < ActionDispatch::IntegrationTest
   end
 
   private
+    def count_queries(&block)
+      count = 0
+      ActiveSupport::Notifications.subscribed(->(*, payload) { count += 1 unless payload[:cached] || payload[:name] == "SCHEMA" }, "sql.active_record", &block)
+      count
+    end
+
     def move_params(amount, destination)
       { month: @month.iso8601, amount: amount, destination_id: destination.respond_to?(:public_id) ? destination.public_id : destination }
     end

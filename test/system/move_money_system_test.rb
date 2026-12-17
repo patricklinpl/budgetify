@@ -35,7 +35,7 @@ class MoveMoneySystemTest < ApplicationSystemTestCase
     assert_text "Groceries assigned $100.00"
     assert_button "Undo", disabled: false
 
-    find("a[aria-label='Move money from Groceries']").click
+    find("a.budget-grid__move[href='#{move_users_budget_category_path(@budget.public_id, @groceries.public_id)}']").click
     fill_in "Amount to move", with: "300"
     click_button "Move"
     assert_text "Amount to move"
