@@ -17,6 +17,17 @@ class Transaction < ApplicationRecord
 
   scope :not_deleted, -> { where(deleted: false) }
 
+  # #457 Read-only check, used by `bin/rails splits:check`: the live rows whose
+  # live lines do not add up to the row's amount. Each carries `lines_sum`. It
+  # changes nothing; rows stored that way stay as they are until a person
+  # repairs them in the split editor.
+  scope :unbalanced_splits, -> {
+    sums = SubTransaction.not_deleted.group(:transaction_id).select("transaction_id, SUM(amount) AS lines_sum")
+    not_deleted.joins("INNER JOIN (#{sums.to_sql}) line_sums ON line_sums.transaction_id = transactions.id")
+      .where("transactions.amount <> line_sums.lines_sum")
+      .select("transactions.*", "line_sums.lines_sum AS lines_sum")
+  }
+
   before_validation :assign_public_id, on: :create
   before_validation :set_opening_balance_category, if: :opening_balance?
   before_save :assign_knowledge

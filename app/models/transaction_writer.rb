@@ -25,6 +25,17 @@ class TransactionWriter
   SUB_TRANSFER_SELF = "A split row cannot transfer to the account the split is in. Nothing was changed.".freeze
   SPLIT_TRANSFER_LOCKED = "This row is the other side of a split transfer in %<account>s. Change or delete it from that split; nothing was changed.".freeze
 
+  # #457 The v1 API's split rules [reference: SaveTransactionWithOptionalFields
+  # in test/fixtures/files/ynab_open_api_spec_v1.88.0.yaml: "Splits are not
+  # allowed on tracking accounts or on transfers between on-budget accounts; a
+  # transfer to a tracking account can be a split", "Updating `subtransactions`
+  # on an existing split transaction is not supported and will return an
+  # error"]. The writer itself does not apply them (api_rules: false), so the
+  # web editors and rows stored earlier keep working.
+  SPLIT_LINES_LOCKED = "The subtransactions of an existing split transaction cannot be updated. Nothing was changed.".freeze
+  SPLIT_ON_TRACKING = "A split transaction cannot be in a tracking account. Nothing was changed.".freeze
+  SPLIT_ON_BUDGET_TRANSFER = "A split transaction cannot be a transfer between two on-budget accounts. Nothing was changed.".freeze
+
   # #402 A transfer from a cash or credit account into a loan is a loan
   # payment, however it was entered (register, Record Payment, a posted
   # schedule, the v1 API): the writer adds, re-derives and removes the loan's
@@ -53,7 +64,7 @@ class TransactionWriter
 
   # An unsaved transaction from permitted attributes, with unsaved split
   # children. Nothing is written.
-  def build(attributes)
+  def build(attributes, api_rules = false)
     raise Invalid, FUTURE_DATE if attributes["date"].blank?
     date = parse_date(attributes["date"])
     raise Invalid, FUTURE_DATE if date > Date.current
@@ -67,6 +78,7 @@ class TransactionWriter
     raise Invalid, SUB_TOTAL unless sub_amounts_valid?(attributes, transaction.amount)
 
     build_sub_transactions(transaction, attributes["subtransactions"])
+    refuse_api_split!(transaction.account, transaction.transfer_account) if api_rules && transaction.sub_transactions.any?
     transaction
   end
 
@@ -111,11 +123,24 @@ class TransactionWriter
   # parameter can supply, so the public update path cannot move rows.
   # A loan payment's estimated-interest and escrow rows are re-derived, moved
   # or removed in the same step (sync_loan_rows!).
-  def update!(transaction, attributes, rebuild_subs:, move_to_account: nil)
+  #
+  # [engineering] Nothing is ever saved with lines that do not add up to the
+  # row: a row with live lines that gets an amount other than its lines' sum
+  # and no new lines is refused (#457). A stored split whose lines already
+  # differ stays editable in its other fields.
+  #
+  # api_rules: true applies the v1 rules for an existing split (#457): a
+  # different date or amount and a category are ignored, and any subtransactions
+  # are refused; and no split may be created on, or turned into, a split on a
+  # tracking account or on a transfer between on-budget accounts.
+  def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, api_rules: false)
     ensure_live!(transaction)
+    attributes = api_split_attributes(transaction, attributes) if api_rules
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
+    refuse_unbalanced_total!(transaction, attributes, rebuild_subs: rebuild_subs)
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
+    refuse_api_split_change!(transaction, attributes, rebuild_subs: rebuild_subs) if api_rules
 
     track(:edit, transaction) do
       transaction.reload if note_loan_months!(transaction) # noting may have given the payment its request id
@@ -410,6 +435,85 @@ class TransactionWriter
   end
 
   private
+    # An account whose rows can carry categories: on the budget and not a loan.
+    # [engineering] The code's on_budget? alone calls a loan on-budget when the
+    # flag is set; the category rules (categoryless_transfer?) already treat a
+    # loan as outside the budget, and so do the split rules here.
+    def budget_side?(account)
+      account.on_budget? && !account.loan?
+    end
+
+    def live_lines?(transaction)
+      transaction.id.present? && transaction.sub_transactions.not_deleted.exists?
+    end
+
+    # #457 [engineering] The sum of a row's lines is its amount. An amount that
+    # differs from both the stored one and the lines' sum, sent without new
+    # lines, would leave the lines short or long. One that equals the stored
+    # amount (an edit of another field) is not refused, so a stored split that
+    # was already off stays editable.
+    def refuse_unbalanced_total!(transaction, attributes, rebuild_subs:)
+      return if rebuild_subs && !attributes["subtransactions"].nil?
+      return if !attributes.key?("amount") || attributes["amount"].nil?
+
+      amount = attributes["amount"].to_i
+      return if amount == transaction.amount.to_i
+      return unless live_lines?(transaction)
+
+      raise Invalid, SUB_TOTAL unless amount == transaction.sub_transactions.not_deleted.sum(:amount)
+    end
+
+    # The account a save would transfer to: the given account when it names
+    # one, nil when it unlinks, and the current one when it says nothing.
+    def requested_target(transaction, attributes)
+      if attributes["transfer_account_id"].present?
+        @plan.accounts.not_deleted.find_by(public_id: attributes["transfer_account_id"])
+      elsif attributes["payee_id"].present?
+        @plan.payees.not_deleted.find_by(public_id: attributes["payee_id"])&.transfer_account
+      elsif attributes["payee_name"].present? || attributes.key?("payee_id")
+        nil
+      else
+        transaction.transfer_account
+      end
+    end
+
+    # The v1 rule for the attributes of an existing split: date, amount and
+    # category are ignored, lines are refused [reference].
+    def api_split_attributes(transaction, attributes)
+      return attributes unless live_lines?(transaction)
+      raise Invalid, SPLIT_LINES_LOCKED unless attributes["subtransactions"].nil?
+
+      attributes.except("date", "amount", "category_id")
+    end
+
+    # #457 [reference] Refuses a split on a tracking account and on a transfer
+    # between on-budget accounts. A split that is already stored that way and
+    # keeps its transfer account is left alone.
+    def refuse_api_split_change!(transaction, attributes, rebuild_subs:)
+      was_split = live_lines?(transaction)
+      target = requested_target(transaction, attributes)
+      is_split = was_split || (rebuild_subs && attributes["subtransactions"].present?)
+      return unless is_split
+
+      refusal = api_split_refusal(transaction.account, target)
+      return if refusal.nil? || (was_split && api_split_refusal(transaction.account, transaction.transfer_account) == refusal && target == transaction.transfer_account)
+
+      raise Invalid, refusal
+    end
+
+    def refuse_api_split!(account, target)
+      refusal = api_split_refusal(account, target)
+      raise Invalid, refusal if refusal
+    end
+
+    def api_split_refusal(account, target)
+      if !budget_side?(account)
+        SPLIT_ON_TRACKING
+      elsif target && budget_side?(target)
+        SPLIT_ON_BUDGET_TRANSFER
+      end
+    end
+
     # #472 [engineering] The caller's lookup ran before its database
     # transaction began, so another request may have deleted the row since.
     # Read it again, past the query cache, inside the transaction (Rails opens

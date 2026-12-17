@@ -238,20 +238,41 @@ class CategorylessCardTransferTest < ActionDispatch::IntegrationTest
   MOVES.each do |move, (opening, amount)|
     %w[checking card].each do |side|
       %w[plain split].each do |shape|
-        test "v1 create: a #{move} entered on the #{side} side as a #{shape} row keeps no category" do
-          body = transfer_body(move, side, shape)
-          post transactions_path, headers: api_headers, as: :json, params: { transaction: body }
-          assert_response :created
-          assert_nil response.parsed_body.dig("data", "transaction", "category_id")
-          assert response.parsed_body.dig("data", "transaction", "subtransactions").all? { |sub| sub["category_id"].nil? }
-          assert_moved move
-        end
+        # #457 [reference] v1 refuses a split on a transfer between two
+        # on-budget accounts, so the split shape is a 400 here; the stored-row
+        # cases further down write such rows through the writer.
+        if shape == "split"
+          test "v1 create: a #{move} entered on the #{side} side as a split row is refused and nothing is written" do
+            body = transfer_body(move, side, shape)
+            before = money_that_exists
+            post transactions_path, headers: api_headers, as: :json, params: { transaction: body }
+            assert_response :bad_request
+            assert_equal TransactionWriter::SPLIT_ON_BUDGET_TRANSFER, response.parsed_body.dig("error", "detail")
+            assert_equal 0, @plan.transactions.not_deleted.where(amount: body[:amount]).count
+            assert_equal before, money_that_exists
+          end
 
-        test "v1 bulk create: a #{move} entered on the #{side} side as a #{shape} row keeps no category" do
-          body = transfer_body(move, side, shape)
-          post transactions_path, headers: api_headers, as: :json, params: { transactions: [ body ] }
-          assert_response :created
-          assert_moved move
+          test "v1 bulk create: a #{move} entered on the #{side} side as a split row is refused and nothing is written" do
+            body = transfer_body(move, side, shape)
+            post transactions_path, headers: api_headers, as: :json, params: { transactions: [ body ] }
+            assert_response :bad_request
+            assert_equal 0, @plan.transactions.not_deleted.where(amount: body[:amount]).count
+          end
+        else
+          test "v1 create: a #{move} entered on the #{side} side as a #{shape} row keeps no category" do
+            body = transfer_body(move, side, shape)
+            post transactions_path, headers: api_headers, as: :json, params: { transaction: body }
+            assert_response :created
+            assert_nil response.parsed_body.dig("data", "transaction", "category_id")
+            assert_moved move
+          end
+
+          test "v1 bulk create: a #{move} entered on the #{side} side as a #{shape} row keeps no category" do
+            body = transfer_body(move, side, shape)
+            post transactions_path, headers: api_headers, as: :json, params: { transactions: [ body ] }
+            assert_response :created
+            assert_moved move
+          end
         end
       end
 
@@ -370,8 +391,15 @@ class CategorylessCardTransferTest < ActionDispatch::IntegrationTest
       months = %w[plain split].map do |shape|
         value = nil
         ActiveRecord::Base.transaction(requires_new: true) do
-          post transactions_path, headers: api_headers, as: :json, params: { transaction: transfer_body(move, "checking", shape) }
-          assert_response :created
+          if shape == "split"
+            # Written through the writer: v1 no longer accepts this split (#457).
+            writer = TransactionWriter.new(@plan)
+            body = transfer_body(move, "checking", shape).deep_stringify_keys
+            Transaction.transaction { writer.persist_new!(writer.build(body)) }
+          else
+            post transactions_path, headers: api_headers, as: :json, params: { transaction: transfer_body(move, "checking", shape) }
+            assert_response :created
+          end
           value = rta(JAN)
           raise ActiveRecord::Rollback
         end
