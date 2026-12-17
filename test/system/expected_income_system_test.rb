@@ -91,5 +91,43 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
     end
   end
 
+  test "Fresh Start copies expected income once and later edits stay in the new plan" do
+    travel_to Date.new(2026, 12, 15) do
+      user = users(:one)
+      plan = PlanLifecycle.create_plan(user, name: "Income Fresh Start")
+      Account.open!(budget: plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 110_000 })
+      visit users_sign_in_path
+      fill_in "Email", with: user.email_address
+      fill_in "Password", with: "password"
+      click_button "Log in"
+      assert_no_current_path users_sign_in_path
+      visit users_budget_path(plan.public_id)
+      assert_selector "#expected-income[data-popover-ready]"
+      find("#expected-income-trigger").click
+      fill_in "Expected Income", with: "2500"
+      within("#expected-income-panel") { click_button "Save" }
+      assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
+
+      visit settings_users_budget_path(plan.public_id)
+      assert_selector "[data-controller~=dialog][data-dialog-ready]"
+      settled_click_button "Fresh Start…"
+      within("dialog[open]") { settled_click_button "Create fresh plan" }
+      assert_text "Fresh Start created a new plan"
+      fresh = user.budgets.where(name: "Income Fresh Start").sole
+      assert_not_equal plan.public_id, fresh.public_id
+      assert_current_path users_budget_path(fresh.public_id)
+      assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
+      assert_equal [ 0, 110_000 ], [ fresh.accounts.not_deleted.find_by!(name: "Checking").balance, plan.reload.accounts.not_deleted.find_by!(name: "Checking").balance ]
+
+      find("#expected-income-trigger").click
+      fill_in "Expected Income", with: "1800"
+      within("#expected-income-panel") { click_button "Save" }
+      assert_selector ".shell-panel-row", text: /Expected Income\s*\$1,800\.00/
+      visit users_budget_path(plan.public_id)
+      assert_selector ".shell-panel-row", text: /Expected Income\s*\$2,500\.00/
+      assert_equal 2_500_000, plan.reload.expected_income
+    end
+  end
+
   teardown { page.driver.browser.manage.window.resize_to(1400, 1400) }
 end
