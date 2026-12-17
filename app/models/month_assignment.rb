@@ -2,15 +2,27 @@
 # movement between Ready to Assign and the category (shared by the API and the
 # budget grid so both write the same rows).
 class MonthAssignment
+  # [engineering] The lookup, the save and the movement are one transaction.
+  # Rails' SQLite adapter opens it with BEGIN IMMEDIATE, which takes the write
+  # lock first, so the row read here cannot be outdated by a request on
+  # another connection: the second assignment waits, finds the first one's
+  # row, and moves the difference from the amount that one stored (last write
+  # wins). The read skips the request's query cache, which may hold the row
+  # from an earlier lookup. A failed validation writes nothing, so it returns
+  # the row with its errors without rolling back a caller's transaction.
   def self.set!(budget:, category:, month:, amount:, user:)
-    month_category = category.month_category_for(month)
-    previous = month_category.budgeted.to_i
-    month_category.budgeted = amount
-    return month_category unless month_category.save
+    MonthCategory.transaction do
+      MonthCategory.uncached do
+        month_category = category.month_category_for(month)
+        previous = month_category.budgeted.to_i
+        month_category.budgeted = amount
+        next month_category unless month_category.save
 
-    delta = month_category.budgeted.to_i - previous
-    record_movement(budget, category, month, delta, user)
-    month_category
+        delta = month_category.budgeted.to_i - previous
+        record_movement(budget, category, month, delta, user)
+        month_category
+      end
+    end
   end
 
   def self.record_movement(budget, category, month, delta, user)
