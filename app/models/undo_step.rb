@@ -2,7 +2,7 @@ class UndoStep < ApplicationRecord
   belongs_to :budget
   belongs_to :user
 
-  KINDS = %w[create edit delete create_scheduled edit_scheduled delete_scheduled split_scheduled enter reset import underfunded reset_available reset_assigned reconcile target target_snooze combine_payees assign move cover bulk_memo bulk_clear bulk_flag bulk_categorize bulk_duplicate bulk_delete].freeze
+  KINDS = %w[create edit delete create_scheduled edit_scheduled delete_scheduled split_scheduled enter reset import underfunded reset_available reset_assigned reconcile target target_snooze combine_payees assign move cover bulk_memo bulk_clear bulk_flag bulk_categorize bulk_duplicate bulk_delete bulk_approve bulk_reject match unmatch].freeze
   validates :kind, inclusion: { in: KINDS }
 
   STALE_AFTER = 1.day

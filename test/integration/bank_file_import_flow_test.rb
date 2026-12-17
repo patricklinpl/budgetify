@@ -116,11 +116,11 @@ class BankFileImportFlowTest < ActionDispatch::IntegrationTest
     assert_equal [ 1, [ 40_440, 40_440, 0 ] ], [ imported.count, balances ]
   end
 
-  test "a CSV import still adds uncleared rows" do
+  test "[reference] a CSV import adds cleared rows too (#415, csv_import.json)" do
     preview("Date,Payee,Outflow,Inflow\n2026-11-23,Shop,1.00,\n", "bank.csv", date_format: "iso")
-    assert_select ".import-confirm__note", text: /1 new \(uncleared, not approved/
+    assert_select ".import-confirm__note", text: /1 new \(cleared, not approved/
     confirm
-    assert_equal "uncleared", imported.sole.cleared
+    assert_equal "cleared", imported.sole.cleared
   end
 
   # Finding 2: the column choices were reset for bank files.

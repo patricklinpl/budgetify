@@ -49,7 +49,7 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
 
   # #397 [reference: fixtures/undocumented/register/file_import/csv_import.json, qfx_import.json]
   # New imported inflow defaults to Inflow: Ready to Assign; outflows stay uncategorized.
-  test "confirm adds new rows uncleared, unapproved and categorizes inflow to ready to assign, and links the match" do
+  test "confirm adds new rows cleared, unapproved and categorizes inflow to ready to assign, and links the match" do
     preview
     before_balance = @account.reload.balance
     rta = @budget.categories.not_deleted.find_by!(internal: true, name: Budget::INFLOW_CATEGORY_NAME)
@@ -60,7 +60,7 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
     end
     assert_redirected_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
     new_tx = live.find_by(import_id: "CSV:100000:2026-10-16:1")
-    assert_equal [ "uncleared", false, rta.id, 100_000 ], [ new_tx.cleared, new_tx.approved, new_tx.category_id, new_tx.amount ]
+    assert_equal [ "cleared", false, rta.id, 100_000 ], [ new_tx.cleared, new_tx.approved, new_tx.category_id, new_tx.amount ]
     assert_equal "Pay", new_tx.payee.name
     assert_equal "Salary", new_tx.memo
     assert_equal before_balance + 100_000, @account.reload.balance
@@ -93,7 +93,7 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
       confirm
     end
     tx = live.find_by(import_id: "CSV:-6000:2026-10-20:1")
-    assert_equal [ coffee.id, @category.id, "uncleared", false, "starbucks #3562" ], [ tx.payee_id, tx.category_id, tx.cleared, tx.approved, tx.import_payee_name_original ]
+    assert_equal [ coffee.id, @category.id, "cleared", false, "starbucks #3562" ], [ tx.payee_id, tx.category_id, tx.cleared, tx.approved, tx.import_payee_name_original ]
   end
 
   test "confirm is refused when the payee's usual category changed after the preview" do

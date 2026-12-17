@@ -8,9 +8,9 @@
 #   and is approved automatically. The amounts are equal by the matching rule.
 # - Categories and splits are not imported.
 # [engineering] My choices, not observed or documented:
-# - A new row from a CSV is uncleared and unapproved. [reference] A new row from a QIF,
-#   OFX or QFX file is cleared and unapproved (issue #62 IMPORT-QIF-01, IMPORT-OFX-01,
-#   IMPORT-QFX-01); the draft's bank_file setting says which. [reference] YNAB's File-Based Import help
+# - [reference] A new row from a CSV is cleared and unapproved (fixtures/undocumented/
+#   register/file_import/csv_import.json), like one from a QIF, OFX or QFX file (issue
+#   #62 IMPORT-QIF-01, IMPORT-OFX-01, IMPORT-QFX-01) (#415). [reference] YNAB's File-Based Import help
 #   says imports clean up payees and auto-categorize by the payee's usual category;
 #   the owner asked for that (CsvImport#enrich). A new row gets the cleaned payee and,
 #   when the payee has a usual category, that category. Otherwise an inflow on an
@@ -19,7 +19,9 @@
 # - A match keeps the bank row as a hidden counterpart: a deleted transaction
 #   that carries the import id and the link, so balances are unchanged and a
 #   second import of the file skips the row. The manual transaction links to it
-#   through matched_transaction_id and keeps its cleared state.
+#   through matched_transaction_id and BECOMES CLEARED and approved [reference,
+#   import_review/manual_then_import_match.json]; the shared TransactionMatch#store!
+#   writes it, through TransactionWriter so the stored balances follow (#415).
 # - Undo of the import also clears the import id on the rows it removes, so
 #   importing the same file again after an Undo brings them back.
 # - One Undo step has a larger size cap than an ordinary edit.
@@ -60,7 +62,6 @@ class CsvImportCommit
   def write
     raise Refused, "That account is closed, so nothing was imported." if @account.closed
     settings = @draft.settings
-    @new_cleared = settings[:bank_file] ? "cleared" : "uncleared"
     plan = CsvImport.plan(@draft.data, account: @account, **settings)
     raise Refused, "The preview no longer matches the account, so nothing was imported. Preview the file again." unless ActiveSupport::SecurityUtils.secure_compare(self.class.digest(plan), @digest)
     todo = plan.rows.select(&:writes?)
@@ -69,10 +70,14 @@ class CsvImportCommit
     writer = TransactionWriter.new(@budget)
     outcome = Outcome.new(created: 0, matched: 0, skipped: plan.rows.size - todo.size)
     begin
-      manual_ids = todo.filter_map { |row| row.matched_transaction&.id }.sort
-      before = UndoSnapshot.take(@budget, UndoSnapshot::Ids.new(manual_ids, []))
-      new_ids = todo.filter_map { |row| row.status == :matched ? link!(row, outcome) : add!(writer, row, outcome) }
-      ids = UndoSnapshot::Ids.new((manual_ids | new_ids).sort, [])
+      manual_rows = todo.filter_map(&:matched_transaction)
+      manual_ids = manual_rows.map(&:id).sort
+      # A matched row that is a transfer or split also changes its pair and lines.
+      before_ids = UndoSnapshot.reachable_all(manual_rows) | UndoSnapshot::Ids.new(manual_ids, [])
+      before = UndoSnapshot.take(@budget, before_ids)
+      match = TransactionMatch.new(@budget, writer)
+      new_ids = todo.filter_map { |row| row.status == :matched ? link!(match, row, outcome) : add!(writer, row, outcome) }
+      ids = before_ids | UndoSnapshot::Ids.new(new_ids.sort, [])
       after = UndoSnapshot.take(@budget, ids)
       before = UndoSnapshot.blank_new_rows(before, after)
       new_ids.each { |id| before["tx"][id.to_s] = before["tx"][id.to_s].merge("import_id" => nil, "matched_transaction_id" => nil) }
@@ -83,7 +88,7 @@ class CsvImportCommit
 
     def add!(writer, row, outcome)
       attributes = { "account_id" => @account.public_id, "date" => row.date.iso8601, "amount" => row.amount, "memo" => row.memo,
-        "cleared" => @new_cleared, "approved" => false, "import_id" => row.import_id,
+        "cleared" => "cleared", "approved" => false, "import_id" => row.import_id,
         "import_payee_name" => row.payee, "import_payee_name_original" => row.payee_original || row.payee, "payee_name" => row.payee,
         "category_id" => row.category&.public_id }.compact
       transaction = writer.persist_new!(writer.build(attributes))
@@ -93,15 +98,14 @@ class CsvImportCommit
       raise Refused, "Line #{row.line}: #{e.message} Nothing was imported."
     end
 
-    def link!(row, outcome)
+    def link!(match, row, outcome)
       manual = @budget.transactions.lock.find(row.matched_transaction.id)
       unless manual.deleted == false && manual.import_id.blank? && manual.matched_transaction_id.nil? && manual.cleared != "reconciled"
         raise Refused, "Line #{row.line}: the matching transaction changed, so nothing was imported. Preview the file again."
       end
       bank = @budget.transactions.create!(account: @account, date: row.date, amount: row.amount, memo: row.memo, cleared: "uncleared",
-        approved: true, deleted: true, import_id: row.import_id, import_payee_name: row.payee, import_payee_name_original: row.payee,
-        matched_transaction: manual)
-      manual.update!(matched_transaction: bank, approved: true)
+        approved: true, deleted: true, import_id: row.import_id, import_payee_name: row.payee, import_payee_name_original: row.payee)
+      match.store!(manual, bank, memo: row.memo)
       outcome.matched += 1
       bank.id
     end
