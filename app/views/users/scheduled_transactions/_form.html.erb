@@ -33,8 +33,8 @@
     </select>
   </div>
   <% labels = split ? {} : transfer_labels %>
-  <% current_transfer = labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
-  <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= labels.to_json %>">
+  <% current_transfer = transfer_category_for(labels, @form[:payee], kept_ordinary_payee) %>
+  <div data-controller="transfer-payee" data-transfer-payee-labels-value="<%= labels.to_json %>"<%= tag.attributes(data: { transfer_payee_kept_value: kept_ordinary_payee }).then { |kept| " #{kept}".html_safe if kept.present? } %>>
     <div class="field">
       <label class="field__label" for="scheduled_transaction_payee">Payee</label>
       <input class="field__input" id="scheduled_transaction_payee" name="scheduled_transaction[payee]" value="<%= @form[:payee] %>" maxlength="200" autocomplete="off" list="scheduled_transaction_payee_options" aria-describedby="scheduled_transaction_payee_hint" data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">

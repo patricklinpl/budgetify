@@ -9,6 +9,7 @@ import { Controller } from "@hotwired/stimulus"
 const GAP = 8
 export default class extends Controller {
   static targets = [ "trigger", "list" ]
+  static values = { preferAbove: Boolean }
 
   connect() {
     this.outside = (e) => { if (!e.composedPath().includes(this.element)) this.close(false) }
@@ -17,7 +18,10 @@ export default class extends Controller {
 
   disconnect() { document.removeEventListener("click", this.outside) }
 
-  get items() { return [ ...this.listTarget.querySelectorAll("[role^=menuitem]:not(:disabled)") ] }
+  get items() {
+    return [ ...this.listTarget.querySelectorAll("[role^=menuitem]:not(:disabled)") ]
+      .filter((item) => item.getClientRects().length > 0)
+  }
 
   toggle() { this.listTarget.hidden ? this.open() : this.close(true) }
 
@@ -36,7 +40,9 @@ export default class extends Controller {
     const height = list.scrollHeight
     const below = window.innerHeight - trigger.bottom - GAP
     const above = trigger.top - GAP
-    const flip = height > below && above > below
+    const flip = this.preferAboveValue
+      ? height <= above || above > below
+      : height > below && above > below
     if (flip) list.classList.add("menu__list--above")
     const room = flip ? above : below
     if (height > room) list.style.maxHeight = `${Math.max(room, 0)}px`

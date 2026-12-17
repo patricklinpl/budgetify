@@ -6,14 +6,8 @@ module Users
   module TransferPayeeText
     extend ActiveSupport::Concern
 
-    TRANSFER_PREFIX = "To/From ".freeze
-    # #402 [reference] a transfer to a loan is shown and offered as
-    # "Payment: <loan name>". The stored transfer payee keeps its name, and
-    # "To/From <loan name>" keeps working when typed or sent.
-    PAYMENT_PREFIX = "Payment: ".freeze
-
     included do
-      helper_method :transfer_accounts, :transfer_label, :transfer_labels
+      helper_method :transfer_accounts, :transfer_label, :transfer_labels, :kept_ordinary_payee
     end
 
     private
@@ -41,7 +35,7 @@ module Users
       end
 
       def transfer_label(target)
-        "#{payment_target?(target) ? PAYMENT_PREFIX : TRANSFER_PREFIX}#{target.name}"
+        "#{payment_target?(target) ? PayeeText::PAYMENT_PREFIX : PayeeText::TRANSFER_PREFIX}#{target.name}"
       end
 
       def transfer_accounts
@@ -49,18 +43,23 @@ module Users
         @transfer_accounts ||= @budget.accounts.not_deleted.where(closed: false).where.not(id: @account.id).order(:name).to_a
       end
 
+      # An ordinary row's own payee text: saving it unchanged keeps the row
+      # ordinary whatever it reads, so the Category field stays on for it.
+      def kept_ordinary_payee
+        shown_payee(payee_record).strip if payee_record && payee_record.transfer_account.nil?
+      end
+
       # The labels that turn typed text into a transfer, with what the Category
-      # field then shows. An ordinary row's own payee text is left out: saving
-      # it unchanged keeps the row ordinary, so its category stays editable.
-      # A transfer row's own account is always in, even when closed, deleted
+      # field then shows. A transfer row's own account is always in, even when closed, deleted
       # or sharing its name: saving its text unchanged keeps the transfer. This
       # is that row's form only; a shared name stays out for every other row.
       def transfer_labels
         current = payee_record&.transfer_account
-        own = payee_record && current.nil? ? payee_record.payee&.name.to_s.strip : nil
-        labels = transfer_accounts.group_by { |account| account.name.downcase }.values.select(&:one?).flatten
+        # Grouped by the whole label: "Payment:" names a loan only, so another
+        # account with the loan's name does not make it ambiguous.
+        labels = transfer_accounts.group_by { |account| [ payment_target?(account), account.name.downcase ] }.values.select(&:one?).flatten
+          .reject { |account| !payment_target?(account) && transfer_accounts.count { |other| other.name.downcase == account.name.downcase } > 1 }
           .to_h { |account| [ transfer_label(account), transfer_category_label(account) ] }
-          .reject { |label, _| own&.casecmp?(label.strip) }
         return labels unless current
 
         # Stripped, as the page script compares it.
@@ -68,37 +67,17 @@ module Users
         labels.reject { |label, _| label.strip.casecmp?(kept) }.merge(kept => transfer_category_label(current))
       end
 
-      # The one reading of payee text: its prefix, in any letter case and with
-      # or without a space after it, and the name that follows. nil without a prefix.
-      def split_payee(text)
-        prefix = [ TRANSFER_PREFIX, PAYMENT_PREFIX ].find { |candidate| text.downcase.start_with?(candidate.strip.downcase) }
-        [ prefix, trim_name(text[prefix.strip.length..]) ] if prefix
-      end
-
-      def trim_name(name)
-        name.gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
-      end
-
-      def payee_prefix(text)
-        split_payee(text)&.first
-      end
-
-      def names_account?(account, text)
-        name = split_payee(text)&.last
-        name.present? && trim_name(account.name).downcase == name.downcase
-      end
-
       def transfer_matches(text)
-        prefix = payee_prefix(text)
+        prefix = PayeeText.prefix(text)
         return [] unless prefix
 
-        matches = transfer_accounts.select { |account| names_account?(account, text) }
+        matches = transfer_accounts.select { |account| PayeeText.names_account?(account, text) }
         # "Payment:" names a loan only.
-        matches = matches.select(&:loan?) if prefix == PAYMENT_PREFIX
+        matches = matches.select(&:loan?) if prefix == PayeeText::PAYMENT_PREFIX
         # Editing keeps an existing transfer's current target valid even after
         # that account was closed; only choosing a newly closed account is refused.
         current = payee_record&.transfer_account
-        matches = [ current ] if matches.empty? && current && names_account?(current, text) && (prefix == TRANSFER_PREFIX || current.loan?)
+        matches = [ current ] if matches.empty? && current && PayeeText.names_account?(current, text) && (prefix == PayeeText::TRANSFER_PREFIX || current.loan?)
         matches
       end
 
@@ -107,7 +86,7 @@ module Users
         matches = transfer_matches(text)
         return unless matches.one?
 
-        matches.first if payee_prefix(text) == TRANSFER_PREFIX || payment_target?(matches.first)
+        matches.first if PayeeText.prefix(text) == PayeeText::TRANSFER_PREFIX || payment_target?(matches.first)
       end
 
       # Why new or changed payee text cannot be saved. "To/From" must name one
@@ -117,13 +96,13 @@ module Users
       # way (a typo, or a loan renamed since the form was opened): its
       # "Payment:" text must lead to a loan payment.
       def transfer_errors(text)
-        prefix = payee_prefix(text)
+        prefix = PayeeText.prefix(text)
         return [] unless prefix
 
         linked = payee_record&.transfer_account.present?
-        if prefix == PAYMENT_PREFIX && !linked
+        if prefix == PayeeText::PAYMENT_PREFIX && !linked
           return [] unless pays_loans?
-          return [] if @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).none? { |loan| names_account?(loan, text) }
+          return [] if @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).none? { |loan| PayeeText.names_account?(loan, text) }
         end
 
         matches = transfer_matches(text)

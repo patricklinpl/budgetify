@@ -473,7 +473,7 @@ module Users
       # the suggestions for all payees, not for validating a single selection.
       def current_suggestion?
         name = @form[:payee].downcase
-        return false if name.start_with?(TRANSFER_PREFIX.downcase)
+        return false if PayeeText.transfer?(name)
 
         category = category_options.find { |option| option.public_id == @form[:category_id] && !option.hidden? }
         return false unless category

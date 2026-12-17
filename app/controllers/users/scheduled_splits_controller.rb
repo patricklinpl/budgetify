@@ -22,6 +22,7 @@ module Users
           @scheduled.lock!
           raise TransactionWriter::Invalid, ScheduledEntry::ALREADY_GONE if @scheduled.deleted
           raise TransactionWriter::Invalid, TRANSFER_REFUSED if @scheduled.transfer_account_id
+          raise TransactionWriter::Invalid, stale_message if stale?(@scheduled.lines.to_a)
 
           before = images
           replace_lines(entries)
@@ -58,6 +59,14 @@ module Users
           "sched" => { id.to_s => @scheduled.attributes.slice(*UndoSnapshot::SCHED_FIELDS).as_json },
           UndoSnapshot::LINES_KEY => UndoSnapshot.lines_image([ id ])
         }
+      end
+
+      def split_record = @scheduled
+
+      def edit_path = edit_users_budget_account_scheduled_transaction_split_path(@budget.public_id, @account.public_id, @scheduled.public_id)
+
+      def stale_message
+        helpers.safe_join([ "This scheduled transaction changed since the page was loaded. ", helpers.link_to("Open it again", edit_path), " to see the current version." ])
       end
 
       def stored_lines
