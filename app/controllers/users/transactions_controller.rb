@@ -727,7 +727,7 @@ module Users
 
       def category_options
         @category_options ||= begin
-          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).includes(:category_group).order(:name).to_a
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).includes(:category_group).in_plan_order.to_a
           inflow = inflow_category_option
           inflow ? ([ inflow ] + options) : options
         end
@@ -738,8 +738,9 @@ module Users
       def categorize_option_groups
         options = category_options.reject { |category| categorize_hidden?(category) }
         inflow, others = options.partition(&:internal?)
-        groups = others.group_by(&:category_group).sort_by { |group, _| [ group.position || 0, group.id ] }
-        groups = groups.map { |group, categories| [ group.name, categories.sort_by { |c| [ c.position || 0, c.id ] }.map { |c| [ c.name, c.public_id ] } ] }
+        # category_options is already in plan order; group_by keeps it.
+        groups = others.group_by(&:category_group)
+        groups = groups.map { |group, categories| [ group.name, categories.map { |c| [ c.name, c.public_id ] } ] }
         groups.unshift([ "Inflow", inflow.map { |c| [ c.name, c.public_id ] } ]) if inflow.any?
         groups
       end

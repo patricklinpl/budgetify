@@ -126,10 +126,10 @@ class AutoAssign
   # Visible card payment categories that are short, in plan order, as the same
   # [row, amount] pairs as the other needs.
   def self.payment_needs(budget, month)
-    groups = budget.category_groups.not_deleted.where(internal: false, hidden: false).order(:id)
+    groups = budget.category_groups.not_deleted.where(internal: false, hidden: false).in_plan_order
     funding = CreditCardFunding.new(budget)
     groups.flat_map do |group|
-      group.categories.not_deleted.where(internal: false, hidden: false).where.not(payment_account_id: nil).order(:id).filter_map do |category|
+      group.categories.not_deleted.where(internal: false, hidden: false).where.not(payment_account_id: nil).in_plan_order.filter_map do |category|
         data = CategorySerializer.as_json(category, month: month, funding: funding)
         need = card_shortfall(category, data[:balance].to_i)
         next unless need.positive?
@@ -169,9 +169,9 @@ class AutoAssign
   end
 
   def self.rows_for(budget, month)
-    groups = budget.category_groups.not_deleted.where(internal: false, hidden: false).order(:id)
+    groups = budget.category_groups.not_deleted.where(internal: false, hidden: false).in_plan_order
     groups.flat_map do |group|
-      group.categories.not_deleted.where(internal: false, hidden: false, payment_account_id: nil).order(:id).map do |category|
+      group.categories.not_deleted.where(internal: false, hidden: false, payment_account_id: nil).in_plan_order.map do |category|
         data = CategorySerializer.as_json(category, month: month)
         { category: category, group_name: group.name, assigned: data[:budgeted].to_i, available: data[:balance].to_i }
       end

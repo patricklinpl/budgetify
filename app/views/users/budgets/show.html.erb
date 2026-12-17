@@ -58,8 +58,8 @@
             <input class="field__input" id="saved_view_name" name="saved_view[name]" required maxlength="<%= SavedView::MAX_NAME_LENGTH %>">
             <% if @active_view %><input type="hidden" name="return_view" value="<%= @active_view.public_id %>"><% end %>
           </div>
-          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
-            <% categories = group.categories.not_deleted.where(internal: false).order(:id) %>
+          <% @budget.category_groups.not_deleted.where(internal: false).in_plan_order.each do |group| %>
+            <% categories = group.categories.not_deleted.where(internal: false).in_plan_order %>
             <% next if categories.empty? %>
             <fieldset class="budget-views__group">
               <legend><%= group.name %></legend>
@@ -103,8 +103,8 @@
                     <label class="field__label" for="saved_view_name_<%= saved_view.public_id %>">View Name</label>
                     <input class="field__input" id="saved_view_name_<%= saved_view.public_id %>" name="saved_view[name]" required maxlength="<%= SavedView::MAX_NAME_LENGTH %>" value="<%= saved_view.name %>">
                   </div>
-                  <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
-                    <% categories = group.categories.not_deleted.where(internal: false).order(:id) %>
+                  <% @budget.category_groups.not_deleted.where(internal: false).in_plan_order.each do |group| %>
+                    <% categories = group.categories.not_deleted.where(internal: false).in_plan_order %>
                     <% next if categories.empty? %>
                     <fieldset class="budget-views__group">
                       <legend><%= group.name %></legend>
@@ -162,7 +162,13 @@
   <% elsif @grid.empty? %>
     <p>This plan has no categories yet.</p>
   <% else %>
-  <div class="data-table-wrap" data-controller="data-table">
+  <%# #411: Move buttons only when no filter or saved view hides rows, so a place is clear. %>
+  <% movable = @filter == "all" && @active_view.nil? %>
+  <div class="data-table-wrap" data-controller="data-table<%= ' plan-order' if movable %>"<% if movable %> data-plan-order-focus-value="<%= flash[:move_focus] %>"<% end %>>
+    <% if movable %>
+      <p class="data-table__sr" role="status" aria-live="polite" data-plan-order-target="status"></p>
+      <div class="plan-order__line" data-plan-order-target="line" hidden></div>
+    <% end %>
     <%# DISPLAY-BARS-01: document-level and remembered in this browser; amounts are untouched. [engineering] %>
     <label class="budget-grid__bars-toggle"><input type="checkbox" checked data-action="data-table#toggleBars"> Progress bars</label>
     <table class="data-table" aria-label="Budget grid">
@@ -182,7 +188,8 @@
               <% if @editable_group_ids&.include?(group.id) %>
                 <%= link_to "Edit", edit_users_budget_category_group_path(@budget.public_id, group.public_id), class: "budget-back-link", "aria-label": "Edit group #{group.name}" %>
               <% end %>
-              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %></td>
+              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %>
+              <% if movable %><%= render "users/budgets/move_button", kind: "group", name: group.name, public_id: group.public_id, url: users_budget_place_category_group_path(@budget.public_id, group.public_id) %><% end %></td>
             <td class="data-table__money" data-label="Assigned"><%= grid_money(fmt, entry[:assigned]) %></td>
             <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, entry[:activity]) %></td>
             <td class="data-table__money" data-label="Available"><%= grid_money(fmt, entry[:available]) %></td>
@@ -209,14 +216,15 @@
                       <% if need[:more] %><span class="budget-grid__more"><%= need[:more] %></span><% end %>
                     </span>
                   <% end %>
-                  <% if category.payment_account_id.nil? %>
-                    <%# Card payment categories have none of these pages (404), so no links. %>
-                    <span class="budget-grid__actions">
+                  <span class="budget-grid__actions">
+                    <% if movable %><%= render "users/budgets/move_button", kind: "category", name: category.name, public_id: category.public_id, url: users_budget_place_category_path(@budget.public_id, category.public_id) %><% end %>
+                    <%# Card payment categories have no such pages (404), so no links; they can still be moved inside their group. %>
+                    <% if category.payment_account_id.nil? %>
                       <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
                       <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
                       <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
-                    </span>
-                  <% end %>
+                    <% end %>
+                  </span>
                 </div>
               </td>
               <td class="data-table__money" data-label="Assigned">

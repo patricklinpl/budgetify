@@ -37,6 +37,18 @@ class CoverOverspendingTest < ActionDispatch::IntegrationTest
     assert_equal [ @source.id, @groceries.id, 43_210 ], [ movement.from_category_id, movement.to_category_id, movement.amount ]
   end
 
+  test "the sources follow the plan order, not the order the categories were made (#411)" do
+    second = @budget.category_groups.create!(name: "Later")
+    far = second.categories.create!(budget: @budget, name: "Far away")
+    MonthAssignment.set!(budget: @budget, category: far, month: @month, amount: 100_000, user: @user)
+    first = @groceries.category_group.categories.create!(budget: @budget, name: "Added last")
+    MonthAssignment.set!(budget: @budget, category: first, month: @month, amount: 100_000, user: @user)
+    PlanOrder.move_group!(second, before: @groceries.category_group)
+    PlanOrder.move_category!(first, group: @groceries.category_group, before: @source)
+    names = CoverOverspending.sources(@budget, @groceries, @month).map(&:name)
+    assert_equal [ "Far away", "Added last", "Rainy day" ], names
+  end
+
   test "a source with less available than the whole deficit is refused and nothing changes" do
     MonthAssignment.set!(budget: @budget, category: @source, month: @month, amount: 10_000, user: @user)
     before = [ figures(@groceries), figures(@source), @budget.money_movements.count ]

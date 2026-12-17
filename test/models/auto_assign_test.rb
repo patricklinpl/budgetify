@@ -55,6 +55,14 @@ class AutoAssignTest < ActiveSupport::TestCase
     assert_equal [ 0, -15_000 ], figures(@rent)
   end
 
+  test "[inferred] money goes in the order shown on the plan, not in creation order, so a moved category is funded first when money is short (#411)" do
+    PlanOrder.move_category!(@transport, group: @groceries.category_group, before: @dining)
+    lines = plan("underfunded").lines
+    assert_equal [ [ "Rent", 50_000, false ], [ "Dining", 5_000, false ], [ "Transport", 35_000, true ] ],
+      lines.map { |l| [ l.category.name, l.delta, l.partial ] }
+    assert_not_includes lines.map { |l| l.category.name }, "Groceries", "no money is left for it"
+  end
+
   test "[reference] Underfunded with 90 ready: overspent first, same money covers the target, last one partly funded" do
     lines = plan("underfunded").lines
     assert_equal [ [ "Rent", 50_000, false ], [ "Dining", 5_000, false ], [ "Groceries", 10_000, false ], [ "Transport", 25_000, true ] ],

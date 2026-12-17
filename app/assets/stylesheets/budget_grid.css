@@ -50,7 +50,7 @@
 .budget-grid__bars-toggle { display: inline-flex; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; font-size: var(--font-size-sm); color: var(--color-text-muted); }
 html[data-table-bars="off"] .budget-grid__need { display: none; }
 html[data-table-bars="off"] .budget-grid__label--overspent::after { content: none; }
-.budget-grid__actions { display: inline-flex; flex: 0 0 auto; gap: 0.5rem; margin-left: auto; font-size: var(--font-size-sm); }
+.budget-grid__actions { align-items: center; display: inline-flex; flex: 0 0 auto; gap: 0.5rem; margin-left: auto; font-size: var(--font-size-sm); }
 .budget-grid__actions .budget-back-link { color: var(--color-text-subtle); font-weight: var(--font-weight-regular, 400); }
 .budget-grid .data-table__row:hover .budget-grid__actions .budget-back-link,
 .budget-grid .data-table__row:focus-within .budget-grid__actions .budget-back-link { color: var(--color-accent-hover); }
@@ -124,6 +124,19 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
 .budget-views__panel { margin: 0.25rem 0; }
 .budget-views__panel summary { cursor: pointer; width: fit-content; }
 .budget-views__inline { display: inline; }
+
+/* #411: Move buttons, the drop line and the lifted row. */
+.plan-order__handle { cursor: grab; touch-action: none; min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+.plan-order__handle[aria-pressed="true"] { outline: 2px solid var(--color-accent, currentColor); background: var(--color-surface-raised, transparent); }
+.plan-order__line { position: absolute; height: 0; border-top: 3px solid var(--color-accent, #2563eb); pointer-events: none; z-index: 5; }
+.plan-order__line[hidden] { display: none; }
+.plan-order__lifted { opacity: 0.55; }
+body.plan-order--dragging { user-select: none; cursor: grabbing; }
+@media (max-width: 640px) {
+  .plan-order__handle { min-width: 44px; min-height: 44px; }
+  /* [engineering] Move + Edit + Target + Quick assign wrap instead of running past the table at 390 px. */
+  .budget-grid__actions { flex-wrap: wrap; flex: 0 1 auto; }
+}
 
 /* #409 quick assign page: the month's figures, then one button per option. [engineering] */
 .quick-assign__figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.5rem 1rem; margin: 0 0 1rem; }

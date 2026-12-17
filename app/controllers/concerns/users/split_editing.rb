@@ -325,7 +325,7 @@ module Users
 
       def category_options
         @category_options ||= begin
-          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name).to_a
+          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).in_plan_order.to_a
           inflow = inflow_category_option
           inflow ? ([ inflow ] + options) : options
         end

@@ -73,11 +73,12 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "move_category" => "moving the category" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
       return apply_combine!(step, undone) if step.kind == "combine_payees"
+      return apply_move_category!(step, from, to, undone) if step.kind == "move_category"
       return apply_expected_income!(step, from: from, to: to, undone: undone) if step.kind == "expected_income"
 
       writer = TransactionWriter.new(@budget)
@@ -141,6 +142,20 @@ class UndoHistory
         LoanStep.months_of(@budget, from, to, live_rows)
       end
       months.map { |month| [ month, month.gap, month.held ] }
+    end
+
+    # Moving a category to another group (#411) holds the group, place and
+    # following row of the category on each side. Reordering records nothing,
+    # so exact positions are not compared: PlanOrder.restore! needs the
+    # category live and still where the step left it, and the other group
+    # live, and refuses otherwise. Money is not touched.
+    def apply_move_category!(step, from, to, undone)
+      Category.transaction do
+        PlanOrder.restore!(@budget, image: to.fetch("order"), from_group_id: from.fetch("order").fetch("group"))
+        step.update!(undone: undone)
+      end
+    rescue PlanOrder::Refused => e
+      raise Refused, e.message
     end
 
     # Combining payees (#65 PAYEE-03) moves rows between payees and changes no
