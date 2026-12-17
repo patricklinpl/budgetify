@@ -1,0 +1,29 @@
+<%# [reference, #64] Keep the existing window arrows, presets and month-range submission.
+    [engineering, #71] Use the shared anchored panel for fit and focus; the native
+    summary, links and form still work if JavaScript never connects. %>
+<% range_params = ->(start, finish) { keep.merge("start" => start.strftime("%Y-%m"), "end" => finish.strftime("%Y-%m")) } %>
+<% range_label = @start_month == @end_month ? @start_month.strftime("%b %Y") : "#{@start_month.strftime('%b %Y')} – #{@end_month.strftime('%b %Y')}" %>
+<nav class="reflect-range" aria-label="Date range">
+  <%= link_to "‹", path_for.call(range_params.call(@start_month << @span, @start_month << 1)), rel: "prev", "aria-label": "Previous range", class: "reflect-range__arrow" %>
+  <details class="reflect-range__menu popover" data-controller="popover" data-action="keydown->popover#keydown focusout->popover#focusLeft">
+    <summary id="<%= id_prefix %>-range-trigger" class="btn btn--secondary" aria-controls="<%= id_prefix %>-range-panel" aria-haspopup="dialog" data-popover-target="trigger" data-action="click->popover#toggle keydown->popover#triggerKey"><%= range_label %></summary>
+    <div id="<%= id_prefix %>-range-panel" class="popover__panel reflect-range__panel" role="dialog" aria-labelledby="<%= id_prefix %>-range-trigger" data-popover-target="panel">
+      <div class="reflect-range__body">
+        <ul class="reflect-presets">
+          <% @presets.each_with_index do |(key, label), index| %>
+            <li><%= link_to label, path_for.call(keep.merge("range" => key)), autofocus: index.zero? %></li>
+          <% end %>
+        </ul>
+        <%= form_with url: path_for.call({}), method: :get, local: true, class: "reflect-range__custom", data: { turbo_action: "advance" } do %>
+          <% keep.each { |key, values| Array(values).each { |value| %><input type="hidden" name="<%= key %><%= "[]" if values.is_a?(Array) %>" value="<%= value %>"><% } } %>
+          <label for="<%= id_prefix %>_start">Custom: start month</label>
+          <input type="month" class="field__input" id="<%= id_prefix %>_start" name="start" value="<%= @start_month.strftime('%Y-%m') %>">
+          <label for="<%= id_prefix %>_end">End month</label>
+          <input type="month" class="field__input" id="<%= id_prefix %>_end" name="end" value="<%= @end_month.strftime('%Y-%m') %>">
+          <button class="btn btn--primary" type="submit">Apply</button>
+        <% end %>
+      </div>
+    </div>
+  </details>
+  <%= link_to "›", path_for.call(range_params.call(@end_month >> 1, @end_month >> @span)), rel: "next", "aria-label": "Next range", class: "reflect-range__arrow" %>
+</nav>
