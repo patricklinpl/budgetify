@@ -305,18 +305,23 @@ module Api
         end
 
         def filtered_sub_scope(scope)
-          live = delta_scope(scope.not_deleted.where(transactions: { deleted: false }))
+          # A deletion delta must use the same selection as the live list it
+          # updates. Hybrid children take date and approval from their parent,
+          # and categorization from the child's own category.
+          scope = filter_dates(scope.not_deleted, Transaction.arel_table[:date])
+          case params[:type]
+          when "uncategorized" then scope = scope.where(category_id: nil)
+          when "unapproved" then scope = scope.where(transactions: { approved: false })
+          end
+
+          live = delta_scope(scope.where(transactions: { deleted: false }))
           knowledge = params[:last_knowledge_of_server]
           return live if knowledge.blank?
 
           # [engineering] Deleting a split does not rewrite its children, so
           # its newly deleted parent also changes their visible state. Lines
           # already deleted separately are outside this read-side slice.
-          gone = filter_dates(scope.not_deleted.where(transactions: { deleted: true, knowledge: (knowledge.to_i + 1).. }), Transaction.arel_table[:date])
-          case params[:type]
-          when "uncategorized" then gone = gone.where(category_id: nil)
-          when "unapproved" then gone = gone.where(transactions: { approved: false })
-          end
+          gone = scope.where(transactions: { deleted: true, knowledge: (knowledge.to_i + 1).. })
           live.or(gone)
         end
 
