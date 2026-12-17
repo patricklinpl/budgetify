@@ -24,6 +24,11 @@ class TransactionWriter
   SUB_TRANSFER_SCOPE = "A split row can only transfer between two checking, savings or cash accounts on the plan for now. Nothing was changed.".freeze
   SUB_TRANSFER_SELF = "A split row cannot transfer to the account the split is in. Nothing was changed.".freeze
   SPLIT_TRANSFER_LOCKED = "This row is the other side of a split transfer in %<account>s. Change or delete it from that split; nothing was changed.".freeze
+  # #456 [engineering] The row opposite a split row keeps the split's money:
+  # its amount and transfer account are changed from the split. Deleting,
+  # unlinking, and a new date, memo, cleared state, approval or flag work from
+  # either side. Same wording style as SPLIT_TRANSFER_LOCKED.
+  SPLIT_PAIR_LOCKED = "This row is the other side of a split in %<account>s. Change its amount or transfer account from that split; nothing was changed.".freeze
 
   # #457 The v1 API's split rules [reference: SaveTransactionWithOptionalFields
   # in test/fixtures/files/ynab_open_api_spec_v1.88.0.yaml: "Splits are not
@@ -135,12 +140,14 @@ class TransactionWriter
   # tracking account or on a transfer between on-budget accounts.
   def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, api_rules: false)
     ensure_live!(transaction)
-    attributes = api_split_attributes(transaction, attributes) if api_rules
+    own_lines, pair_lines = stored_lines_around(transaction, attributes, own: api_rules)
+    attributes = api_split_attributes(attributes, own_lines) if api_rules
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
-    refuse_unbalanced_total!(transaction, attributes, rebuild_subs: rebuild_subs)
+    refuse_unbalanced_total!(transaction, attributes, own_lines, rebuild_subs: rebuild_subs)
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
-    refuse_api_split_change!(transaction, attributes, rebuild_subs: rebuild_subs) if api_rules
+    refuse_split_pair_change!(transaction, attributes, pair_lines, move_to_account: move_to_account)
+    refuse_api_split_change!(transaction, attributes, was_split: own_lines.any?, rebuild_subs: rebuild_subs) if api_rules
 
     track(:edit, transaction) do
       transaction.reload if note_loan_months!(transaction) # noting may have given the payment its request id
@@ -163,6 +170,7 @@ class TransactionWriter
       clear_line_categories!(transaction) if categoryless_transfer?(transaction)
       sync_transfer!(transaction)
       sync_sub_transfers!(transaction)
+      sync_pair_sub_transfers!(transaction) if pair_lines.any?(&:transfer_account_id)
       apply_all_amounts!(transaction, +1)
       sync_loan_rows!(transaction, old_payment, old_rows)
       new_interest_month = interest_month(transaction)
@@ -187,7 +195,7 @@ class TransactionWriter
       months = [ interest_month(transaction), (LoanMonth.of(payment.loan.id, payment.loan_side.date) if payment) ].compact
       apply_all_amounts!(transaction, -1)
       remove_loan_rows!(rows)
-      transaction.transfer_transaction&.update!(deleted: true)
+      retire_pair!(transaction.transfer_transaction)
       sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
       transaction.update!(deleted: true)
       (months + months_of_rows(rows)).uniq(&:key).sort_by(&:month).each { |month| settle!(month) }
@@ -345,19 +353,19 @@ class TransactionWriter
       # were already reversed by the caller) rather than left live with a
       # stale amount.
       if pair
-        pair.update!(transfer_transaction: nil, deleted: true)
+        retire_pair!(pair, unlink: true)
         transaction.update_columns(transfer_transaction_id: nil)
       end
       return
     end
 
     pair ||= @plan.transactions.new(account: transfer_account)
-    if categoryless_transfer?(transaction)
-      # Before the pair's date changes: its lines' activity is in its old month.
-      pair.sub_transactions.not_deleted.where.not(category_id: nil).each do |sub|
-        apply_sub_amounts(sub, -1)
-        sub.update!(category: nil)
-      end
+    # #456 A transfer keeps its category only on its on-budget side: a pair
+    # that moves into a tracking account (or a loan) loses its category too.
+    # The caller has already taken the pair's own and its lines' activity back
+    # (apply_all_amounts!), so clearing here returns nothing a second time.
+    if categoryless_transfer?(transaction) || (pair.persisted? && pair.account_id != transfer_account.id && !budget_side?(transfer_account))
+      pair.sub_transactions.not_deleted.where.not(category_id: nil).each { |sub| sub.update!(category: nil) }
       pair.category = nil
     end
     pair.assign_attributes(
@@ -424,17 +432,41 @@ class TransactionWriter
   end
 
   # Applies (or reverses, with sign -1) this transaction's account and
-  # category effects, its subtransactions', its transfer pair's and its
-  # split-transfer children's counterparts'.
+  # category effects, its subtransactions', its transfer pair's (and the pair's
+  # own subtransactions') and the counterparts of split-transfer children of
+  # either (#456: the pair may be the split).
   def apply_all_amounts!(transaction, sign)
     transaction.reload
     transaction.apply_amounts!(sign)
-    transaction.sub_transactions.not_deleted.each { |sub| apply_sub_amounts(sub, sign) }
-    transaction.transfer_transaction&.apply_amounts!(sign)
-    sub_transfer_pairs(transaction).each { |pair| pair.apply_amounts!(sign) }
+    counterpart_ids = apply_line_amounts(transaction, sign)
+    pair = transaction.transfer_transaction
+    if pair
+      pair.apply_amounts!(sign)
+      counterpart_ids += apply_line_amounts(pair, sign)
+    end
+    @plan.transactions.where(id: counterpart_ids, deleted: false).each { |row| row.apply_amounts!(sign) } if counterpart_ids.any?
   end
 
   private
+    # Applies the live lines of one row, and returns the ids of the counterpart
+    # rows of those that transfer.
+    def apply_line_amounts(parent, sign)
+      lines = parent.sub_transactions.not_deleted.includes(:category).to_a
+      lines.each do |sub|
+        sub.association(:parent_transaction).target = parent
+        apply_sub_amounts(sub, sign)
+      end
+      lines.filter_map(&:transfer_transaction_id)
+    end
+
+    # A pair is retired with the counterparts of its own split transfers.
+    def retire_pair!(pair, unlink: false)
+      return if pair.nil?
+
+      sub_transfer_pairs(pair).each { |row| row.update!(deleted: true) }
+      pair.update!(unlink ? { transfer_transaction: nil, deleted: true } : { deleted: true })
+    end
+
     # An account whose rows can carry categories: on the budget and not a loan.
     # [engineering] The code's on_budget? alone calls a loan on-budget when the
     # flag is set; the category rules (categoryless_transfer?) already treat a
@@ -443,24 +475,46 @@ class TransactionWriter
       account.on_budget? && !account.loan?
     end
 
-    def live_lines?(transaction)
-      transaction.id.present? && transaction.sub_transactions.not_deleted.exists?
-    end
-
     # #457 [engineering] The sum of a row's lines is its amount. An amount that
     # differs from both the stored one and the lines' sum, sent without new
     # lines, would leave the lines short or long. One that equals the stored
     # amount (an edit of another field) is not refused, so a stored split that
     # was already off stays editable.
-    def refuse_unbalanced_total!(transaction, attributes, rebuild_subs:)
-      return if rebuild_subs && !attributes["subtransactions"].nil?
-      return if !attributes.key?("amount") || attributes["amount"].nil?
+    def refuse_unbalanced_total!(transaction, attributes, own_lines, rebuild_subs:)
+      return if own_lines.empty? || (rebuild_subs && !attributes["subtransactions"].nil?)
+      return if attributes["amount"].nil? || attributes["amount"].to_i == transaction.amount.to_i
 
-      amount = attributes["amount"].to_i
-      return if amount == transaction.amount.to_i
-      return unless live_lines?(transaction)
+      raise Invalid, SUB_TOTAL unless attributes["amount"].to_i == own_lines.sum(&:amount)
+    end
 
-      raise Invalid, SUB_TOTAL unless amount == transaction.sub_transactions.not_deleted.sum(:amount)
+    # The stored lines the update checks, read in one query: the row's own, when
+    # the update gives it another amount, and those of the row opposite it, when
+    # that is a split. A write that needs neither reads nothing.
+    def stored_lines_around(transaction, attributes, own: false)
+      amount_changes = !attributes["amount"].nil? && attributes["amount"].to_i != transaction.amount.to_i
+      ids = [ (transaction.id if own || amount_changes), transaction.transfer_transaction_id ].compact
+      return [ [], [] ] if ids.empty?
+
+      lines = SubTransaction.not_deleted.joins(:parent_transaction).where(transactions: { id: ids, deleted: false }).to_a
+      lines.partition { |line| line.transaction_id == transaction.id }
+    end
+
+    # #456 The row opposite a split: its amount or its transfer account would
+    # leave the split's lines short, so they change from the split.
+    def refuse_split_pair_change!(transaction, attributes, pair_lines, move_to_account:)
+      return if pair_lines.empty?
+
+      changed = move_to_account ||
+        (attributes.key?("amount") && !attributes["amount"].nil? && attributes["amount"].to_i != transaction.amount.to_i) ||
+        (requested_target(transaction, attributes) || transaction.transfer_account) != transaction.transfer_account
+      raise Invalid, format(SPLIT_PAIR_LOCKED, account: pair_lines.first.parent_transaction.account.name) if changed
+    end
+
+    # The counterparts of the split row opposite this one follow its date,
+    # cleared state, approval and memo, as sync_transfer! keeps the row itself.
+    def sync_pair_sub_transfers!(transaction)
+      pair = transaction.reload.transfer_transaction
+      sync_sub_transfers!(pair) if pair && !pair.deleted
     end
 
     # The account a save would transfer to: the given account when it names
@@ -479,8 +533,8 @@ class TransactionWriter
 
     # The v1 rule for the attributes of an existing split: date, amount and
     # category are ignored, lines are refused [reference].
-    def api_split_attributes(transaction, attributes)
-      return attributes unless live_lines?(transaction)
+    def api_split_attributes(attributes, own_lines)
+      return attributes if own_lines.empty?
       raise Invalid, SPLIT_LINES_LOCKED unless attributes["subtransactions"].nil?
 
       attributes.except("date", "amount", "category_id")
@@ -489,8 +543,7 @@ class TransactionWriter
     # #457 [reference] Refuses a split on a tracking account and on a transfer
     # between on-budget accounts. A split that is already stored that way and
     # keeps its transfer account is left alone.
-    def refuse_api_split_change!(transaction, attributes, rebuild_subs:)
-      was_split = live_lines?(transaction)
+    def refuse_api_split_change!(transaction, attributes, was_split:, rebuild_subs:)
       target = requested_target(transaction, attributes)
       is_split = was_split || (rebuild_subs && attributes["subtransactions"].present?)
       return unless is_split
