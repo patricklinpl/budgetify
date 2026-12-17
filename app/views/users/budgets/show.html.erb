@@ -209,11 +209,14 @@
                       <% if need[:more] %><span class="budget-grid__more"><%= need[:more] %></span><% end %>
                     </span>
                   <% end %>
-                  <span class="budget-grid__actions">
-                    <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
-                    <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
-                    <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
-                  </span>
+                  <% if category.payment_account_id.nil? %>
+                    <%# Card payment categories have none of these pages (404), so no links. %>
+                    <span class="budget-grid__actions">
+                      <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
+                      <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
+                      <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
+                    </span>
+                  <% end %>
                 </div>
               </td>
               <td class="data-table__money" data-label="Assigned">

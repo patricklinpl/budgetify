@@ -96,7 +96,7 @@ module Users
       announce_undo_notice
       keep_undo_history_for(path)
       redirect_with_money_notice path,
-        "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(applied.option.amount) }, "."
+        "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(applied.option.assigned) }, "."
     rescue QuickAssign::Refused => e
       load_quick_assign(month)
       @quick_assign_error = helpers.money_message([ e.message ])

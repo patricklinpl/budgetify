@@ -274,6 +274,28 @@ class QuickAssignTest < ActionDispatch::IntegrationTest
     assert_includes keys(@dining), "underfunded"
   end
 
+  test "the notice names the resulting Assigned, also when Underfunded adds to it" do
+    MonthlyTarget.set!(@dining.reload, 50_000, month: @january)
+    assign(@dining, @january, 20_000)
+    assert_equal 30_000, option(@dining, "underfunded").amount
+    quick(@dining, "underfunded")
+    assert_equal 50_000, row(@dining).budgeted
+    follow_redirect!
+    assert_select "body", text: /Dining out assigned \$50\.00/
+  end
+
+  test "a card payment row has no Edit, Target or Quick assign link: those pages do not exist for it" do
+    card = Account.open!(budget: @budget, attributes: { "name" => "Card", "type" => "creditCard", "balance" => 0 })
+    payment = @budget.categories.find_by!(payment_account_id: card.id)
+    get users_budget_path(@budget.public_id)
+    assert_select "a[href*='#{@dining.public_id}']", minimum: 3
+    assert_select "a[href*='#{payment.public_id}']", count: 0
+    [ edit_users_budget_category_path(@budget.public_id, payment.public_id), target_users_budget_category_path(@budget.public_id, payment.public_id) ].each do |path|
+      get path
+      assert_response :not_found
+    end
+  end
+
   test "the same categories as the Assigned editor: hidden is allowed; payment, internal, deleted and other users' are 404" do
     @dining.update!(hidden: true)
     get quick_assign_users_budget_category_path(@budget.public_id, @dining.public_id, month: @token)
