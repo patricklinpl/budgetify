@@ -135,3 +135,12 @@ body.plan-order--dragging { user-select: none; cursor: grabbing; }
 @media (max-width: 640px) {
   .plan-order__handle { min-width: 44px; min-height: 44px; }
 }
+
+/* #409 quick assign page: the month's figures, then one button per option. [engineering] */
+.quick-assign__figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.5rem 1rem; margin: 0 0 1rem; }
+.quick-assign__figure dt { font-weight: var(--font-weight-semibold); }
+.quick-assign__figure dd { margin: 0; }
+.quick-assign__options { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; max-width: 28rem; }
+.quick-assign__form { display: block; }
+.quick-assign__button { display: flex; width: 100%; justify-content: space-between; gap: 1rem; min-height: 44px; text-align: left; }
+.quick-assign__note { margin: 0.25rem 0 0; font-size: 0.9em; }

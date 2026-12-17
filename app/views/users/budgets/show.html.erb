@@ -218,8 +218,12 @@
                   <% end %>
                   <span class="budget-grid__actions">
                     <% if movable %><%= render "users/budgets/move_button", kind: "category", name: category.name, public_id: category.public_id, url: users_budget_place_category_path(@budget.public_id, category.public_id) %><% end %>
-                    <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
-                    <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
+                    <%# Card payment categories have no such pages (404), so no links; they can still be moved inside their group. %>
+                    <% if category.payment_account_id.nil? %>
+                      <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
+                      <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
+                      <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
+                    <% end %>
                   </span>
                 </div>
               </td>
