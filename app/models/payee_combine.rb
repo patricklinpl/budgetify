@@ -66,6 +66,7 @@ class PayeeCombine
     touched = [ @kept, *sources ]
     @before = { "payees" => images(touched), "kept" => @kept.id, "moved" => moved_ids(sources.map(&:id)), "twins" => twin_ids(touched) }
     sources.each { |payee| payee.update!(deleted: true) }
+    @kept.restored_with = @before["twins"]
     @kept.update!(name: @name) unless @kept.name == @name
     move!(@before["moved"], to: ->(_source) { @kept.id })
     @combined = sources

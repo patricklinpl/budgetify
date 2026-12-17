@@ -328,7 +328,7 @@ module Users
             scheduled.category = nil
           else
             scheduled.transfer_account = nil
-            scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.named(@form[:payee]).first || @budget.payees.create!(name: @form[:payee]) : nil
+            scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_named!(@form[:payee]) : nil
             scheduled.category = category
           end
           scheduled.date_next = @date unless keep_dates

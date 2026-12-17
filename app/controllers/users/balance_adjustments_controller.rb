@@ -59,7 +59,7 @@ module Users
       end
 
       def set_adjustment
-        @adjustment = @budget.transactions.not_deleted.joins(:payee).where(account_id: @account.id).where("LOWER(payees.name) = ?", Account::ADJUSTMENT_PAYEE_NAME.downcase).find_by!(public_id: params[:public_id])
+        @adjustment = @budget.transactions.not_deleted.joins(:payee).where(account_id: @account.id).where("name_key(payees.name) = ?", NameCheck.key(Account::ADJUSTMENT_PAYEE_NAME)).find_by!(public_id: params[:public_id])
       end
 
       def writer

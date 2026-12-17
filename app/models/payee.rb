@@ -17,8 +17,14 @@ class Payee < ApplicationRecord
     next none if key.empty?
 
     where("name_key(payees.name) = ?", key)
-      .order(Arel.sql(sanitize_sql_array([ "CASE WHEN payees.name = ? THEN 0 ELSE 1 END", text.to_s ])), :id)
+      .order(Arel.sql("CASE WHEN payees.name = ? THEN 0 ELSE 1 END", text.to_s), :id)
   }
+
+  # The payee called +text+ in this relation (see `named`), else a new one.
+  # Callers keep their own handling of RecordInvalid.
+  def self.find_or_create_named!(text)
+    named(text).first || create!(name: text)
+  end
 
   # Payees an Undo restores together with this one. They had their names
   # side by side before, so they do not count as a clash.
