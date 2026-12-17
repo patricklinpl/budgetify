@@ -13,7 +13,7 @@ module Users
     before_action :set_budget
 
     def category
-      category = @budget.categories.not_deleted.where(internal: false).find_by!(public_id: params[:public_id])
+      category = @budget.categories.where(internal: false).find_by!(public_id: params[:public_id].to_s)
       group = params[:group].present? ? find_group(params[:group]) : category.category_group
       before = params.key?(:after) ? before_for(category, group) : find_row(params[:before])
       result = PlanOrder.move_category!(category, group: group, before: before, history: undo_history)
@@ -29,9 +29,9 @@ module Users
     end
 
     def group
-      group = @budget.category_groups.not_deleted.where(internal: false).find_by!(public_id: params[:public_id])
+      group = @budget.category_groups.where(internal: false).find_by!(public_id: params[:public_id].to_s)
       before = if params.key?(:after) then group_before_for(group)
-      elsif params[:before].present? then @budget.category_groups.find_by!(public_id: params[:before])
+      elsif params[:before].present? then @budget.category_groups.find_by!(public_id: params[:before].to_s)
       end
       result = PlanOrder.move_group!(group, before: before)
       keep_undo_history_for(users_budget_path(@budget.public_id))
@@ -51,7 +51,7 @@ module Users
       end
 
       def find_row(public_id)
-        @budget.categories.find_by!(public_id: public_id) if public_id.present?
+        @budget.categories.find_by!(public_id: public_id.to_s) if public_id.present?
       end
 
       # The edit page's "Place after": the row that now follows it.
@@ -79,8 +79,13 @@ module Users
 
       # A refusal from the edit pages goes back to them; from the plan page it
       # goes back to the plan, which shows the stored order.
+      def gone?(error)
+        error.message == PlanOrder::GONE
+      end
+
       def refused(error, edit_path, focus)
-        target = params[:from] == "edit" ? edit_path : users_budget_path(@budget.public_id)
+        # The edit page of a deleted row is a 404, so that refusal goes to the plan.
+        target = params[:from] == "edit" && !gone?(error) ? edit_path : users_budget_path(@budget.public_id)
         redirect_to target, alert: error.message, flash: { move_focus: focus }
       end
   end

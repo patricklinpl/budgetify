@@ -20,12 +20,18 @@ export default class extends Controller {
     document.addEventListener("keydown", this.onKey)
     if (this.focusValue) {
       const button = this.element.querySelector(`[data-move-key="${CSS.escape(this.focusValue)}"]`)
-      if (button) button.focus()
+      if (button) {
+        button.focus({ preventScroll: true })
+        // Turbo scrolls to the top after the render; bring the moved row into
+        // view afterwards, without moving a page that already shows it [engineering].
+        requestAnimationFrame(() => requestAnimationFrame(() => button.scrollIntoView({ block: "nearest", inline: "nearest" })))
+      }
     }
   }
 
   disconnect() {
     document.removeEventListener("keydown", this.onKey)
+    this.stopAutoScroll()
   }
 
   // ---- model read from the table -------------------------------------
@@ -67,6 +73,25 @@ export default class extends Controller {
     else if (key === "Tab") this.putBack()
   }
 
+  // The held button lost focus any other way than our own moves (a click on
+  // the page, a window switch): put the row back so nothing unsaved stays on
+  // screen and the keys keep working [engineering].
+  blur(event) {
+    if (!this.held || this.moving || this.held.button !== event.currentTarget) return
+    const name = this.held.info.name
+    this.putBack({ focus: false })
+    this.announce(`${name} put back, because focus left the Move button.`)
+  }
+
+  // Runs a DOM move that may blur the held button, then focuses it again.
+  keepFocus(button, work) {
+    this.moving = true
+    try { work() } finally {
+      button.focus()
+      this.moving = false
+    }
+  }
+
   // Space activates a button on keyup; the pick-up already ran on keydown.
   keyup(event) { if (event.key === " ") event.preventDefault() }
 
@@ -82,7 +107,8 @@ export default class extends Controller {
   }
 
   snapshot() {
-    return Array.from(this.tbody.querySelectorAll(":scope > tr")).map((tr) => ({ tr, hidden: tr.hidden, group: tr.dataset.group }))
+    const open = Array.from(this.tbody.querySelectorAll("[aria-expanded]")).map((chevron) => ({ chevron, value: chevron.getAttribute("aria-expanded") }))
+    return Object.assign(Array.from(this.tbody.querySelectorAll(":scope > tr")).map((tr) => ({ tr, hidden: tr.hidden, group: tr.dataset.group })), { open })
   }
 
   // Where the held row stands: its group id and index among that group's rows
@@ -127,8 +153,7 @@ export default class extends Controller {
     const next = slots[current + direction]
     if (!next) return
     const row = this.groups().flatMap((g) => g.rows).find((r) => r.id === info.id)
-    this.placeCategory(row.tr, next.group, next.others[next.index] || null)
-    button.focus()
+    this.keepFocus(button, () => this.placeCategory(row.tr, next.group, next.others[next.index] || null))
     this.announce(`${info.name}, ${this.sentence(info, this.groups())}`)
   }
 
@@ -139,8 +164,17 @@ export default class extends Controller {
     const anchor = beforeRow ? beforeRow.tr : this.endOf(group)
     this.tbody.insertBefore(tr, anchor)
     tr.dataset.group = group.id
+    // A held row stays visible: a collapsed group opens (and stays open after
+    // the drop) [engineering].
+    this.openGroup(group)
+    tr.hidden = false
+  }
+
+  openGroup(group) {
     const chevron = group.tr.querySelector("[aria-expanded]")
-    tr.hidden = chevron ? chevron.getAttribute("aria-expanded") === "false" : false
+    if (!chevron || chevron.getAttribute("aria-expanded") !== "false") return
+    chevron.setAttribute("aria-expanded", "true")
+    group.rows.forEach((row) => { row.tr.hidden = false })
   }
 
   // The row after a group's last row (null at the end of the table).
@@ -157,8 +191,7 @@ export default class extends Controller {
     const mine = groups[index]
     const block = [ mine.tr, ...mine.rows.map((r) => r.tr) ]
     const anchor = direction < 0 ? next.tr : this.endOf(next)
-    block.forEach((tr) => this.tbody.insertBefore(tr, anchor))
-    button.focus()
+    this.keepFocus(button, () => block.forEach((tr) => this.tbody.insertBefore(tr, anchor)))
     this.announce(`${info.name}, ${this.sentence(info, this.groups())}`)
   }
 
@@ -171,16 +204,19 @@ export default class extends Controller {
     this.submit(info, request)
   }
 
-  putBack() {
+  putBack({ focus = true } = {}) {
     const { snapshot, info } = this.held
+    this.moving = true
     snapshot.forEach(({ tr, hidden, group }) => {
       this.tbody.appendChild(tr)
       tr.hidden = hidden
       if (group !== undefined) tr.dataset.group = group
     })
+    snapshot.open.forEach(({ chevron, value }) => chevron.setAttribute("aria-expanded", value))
     this.finishHold()
     const button = this.element.querySelector(`[data-move-kind='${info.kind}'][data-move-id="${CSS.escape(info.id)}"]`)
-    if (button) button.focus()
+    if (button && focus) button.focus()
+    this.moving = false
     this.announce(`${info.name} put back.`)
   }
 
@@ -222,17 +258,46 @@ export default class extends Controller {
     event.preventDefault()
     const info = this.describe(button)
     button.setPointerCapture?.(event.pointerId)
-    this.drag = { button, info, pointerId: event.pointerId, slot: null }
+    this.drag = { button, info, pointerId: event.pointerId, slot: null, clientX: event.clientX, clientY: event.clientY }
     document.body.classList.add("plan-order--dragging")
     const row = button.closest("tr")
     row.classList.add("plan-order__lifted")
     this.drag.row = row
     this.updateLine(event)
+    this.startAutoScroll()
   }
 
   move(event) {
     if (!this.drag || event.pointerId !== this.drag.pointerId) return
+    this.drag.clientY = event.clientY
+    this.drag.clientX = event.clientX
     this.updateLine(event)
+  }
+
+  // [engineering] While the pointer is within 48 px of the top or bottom edge
+  // the page scrolls slowly (6 px a frame), for mouse and touch. It stops on
+  // drop, Escape and at the ends of the page.
+  startAutoScroll() {
+    const edge = 48
+    const step = () => {
+      if (!this.drag) return
+      const y = this.drag.clientY
+      let delta = 0
+      if (y < edge) delta = -6
+      else if (y > window.innerHeight - edge) delta = 6
+      if (delta !== 0) {
+        const before = window.scrollY
+        window.scrollBy(0, delta)
+        if (window.scrollY !== before) this.updateLine({ clientX: this.drag.clientX, clientY: y })
+      }
+      this.scrollFrame = requestAnimationFrame(step)
+    }
+    this.scrollFrame = requestAnimationFrame(step)
+  }
+
+  stopAutoScroll() {
+    if (this.scrollFrame) cancelAnimationFrame(this.scrollFrame)
+    this.scrollFrame = null
   }
 
   up(event) {
@@ -249,6 +314,7 @@ export default class extends Controller {
   }
 
   endDrag() {
+    this.stopAutoScroll()
     this.drag.button.releasePointerCapture?.(this.drag.pointerId)
     this.drag.row.classList.remove("plan-order__lifted")
     document.body.classList.remove("plan-order--dragging")
@@ -266,6 +332,12 @@ export default class extends Controller {
   // group or at the end of the plan.
   updateLine(event) {
     const { info } = this.drag
+    // A drop outside the table does nothing, so no line is shown there.
+    if (event.clientX !== undefined && !this.inside(event)) {
+      this.drag.slot = null
+      this.drawLine(null)
+      return
+    }
     const groups = this.groups()
     const candidates = []
     if (info.kind === "group") {

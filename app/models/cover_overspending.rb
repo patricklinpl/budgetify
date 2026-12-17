@@ -37,7 +37,7 @@ class CoverOverspending
     needed = deficit(budget, target, month)
     return [] if needed.zero?
 
-    eligible(budget).where.not(id: target.id).select { |category| available(budget, category, month) >= needed }
+    eligible(budget).where.not(id: target.id).in_plan_order.select { |category| available(budget, category, month) >= needed }
   end
 
   def self.eligible(budget)

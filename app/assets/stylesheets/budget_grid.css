@@ -134,6 +134,8 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
 body.plan-order--dragging { user-select: none; cursor: grabbing; }
 @media (max-width: 640px) {
   .plan-order__handle { min-width: 44px; min-height: 44px; }
+  /* [engineering] Move + Edit + Target + Quick assign wrap instead of running past the table at 390 px. */
+  .budget-grid__actions { flex-wrap: wrap; flex: 0 1 auto; }
 }
 
 /* #409 quick assign page: the month's figures, then one button per option. [engineering] */

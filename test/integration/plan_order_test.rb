@@ -77,6 +77,31 @@ class PlanOrderRequestsTest < ActionDispatch::IntegrationTest
     assert_match(/cannot be moved into/, flash[:alert])
   end
 
+  test "a row deleted in another tab is refused with the reason, also from the edit pages, never a 404 (#411)" do
+    dining = cat("Dining")
+    dining.update!(deleted: true)
+    place dining, group: @needs.public_id
+    assert_redirected_to users_budget_path(@plan.public_id)
+    assert_equal PlanOrder::GONE, flash[:alert]
+    patch users_budget_place_category_path(@plan.public_id, dining.public_id), params: { group: @needs.public_id, after: "top:#{@needs.public_id}", from: "edit" }
+    assert_redirected_to users_budget_path(@plan.public_id)
+    assert_equal PlanOrder::GONE, flash[:alert]
+
+    @needs.update!(deleted: true)
+    patch users_budget_place_category_group_path(@plan.public_id, @needs.public_id), params: { before: "", from: "edit" }
+    assert_redirected_to users_budget_path(@plan.public_id)
+    assert_equal PlanOrder::GONE, flash[:alert]
+    place cat("Vacation"), before: cat("Groceries").public_id
+    assert_predicate flash[:alert], :present?
+  end
+
+  test "a crafted before parameter is not found, not a 500" do
+    patch users_budget_place_category_path(@plan.public_id, cat("Dining").public_id), params: { before: { a: "1" } }
+    assert_response :not_found
+    patch users_budget_place_category_group_path(@plan.public_id, @wants.public_id), params: { before: { a: "1" } }
+    assert_response :not_found
+  end
+
   test "another user's ids are not found and nothing changes" do
     other = users(:two).budgets.create!(name: "Other web")
     foreign_group = other.category_groups.create!(name: "Foreign")

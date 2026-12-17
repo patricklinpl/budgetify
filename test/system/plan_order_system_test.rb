@@ -132,6 +132,113 @@ class PlanOrderSystemTest < ApplicationSystemTestCase
     assert_equal [ "Dining", "Vacation" ], stored(@wants)
   end
 
+  def status = find("[data-plan-order-target=status]", visible: :all).text(:all)
+
+  test "keyboard: a held row moved into a collapsed group opens it and stays visible; the keys keep working and the group stays open after the drop" do
+    find("button[aria-label='Toggle group Wants']").click
+    assert_no_selector "button[aria-label='Move Dining']"
+    button("Health").send_keys(:enter)
+    button("Health").send_keys(:down)
+    assert_selector "[data-plan-order-target=status]", text: "Health, 1 of 3 in Wants"
+    assert_selector "button[aria-label='Move Health']", visible: :visible
+    assert_equal "Move Health", page.evaluate_script("document.activeElement.getAttribute('aria-label')")
+    assert_selector "button[aria-label='Toggle group Wants'][aria-expanded=true]"
+    button("Health").send_keys(:down)
+    assert_selector "[data-plan-order-target=status]", text: "Health, 2 of 3 in Wants"
+    button("Health").send_keys(:enter)
+    assert_text "Moved Health to Wants."
+    assert_equal [ "Dining", "Health", "Vacation" ], stored(@wants)
+    assert_selector "button[aria-label='Toggle group Wants'][aria-expanded=true]"
+    assert_selector "button[aria-label='Move Dining']"
+  end
+
+  test "keyboard: Escape from a collapsed group puts the row and the collapsed state back" do
+    find("button[aria-label='Toggle group Wants']").click
+    button("Health").send_keys(:enter)
+    button("Health").send_keys(:down)
+    button("Health").send_keys(:escape)
+    assert_selector "[data-plan-order-target=status]", text: "Health put back."
+    assert_selector "button[aria-label='Toggle group Wants'][aria-expanded=false]"
+    assert_no_selector "button[aria-label='Move Dining']"
+    assert_equal [ "Groceries", "Transport", "Health" ], stored(@needs)
+  end
+
+  test "keyboard: losing focus without a drop puts the row back, says so, and the keys work again" do
+    button("Groceries").send_keys(:enter)
+    button("Groceries").send_keys(:down)
+    assert_selector "[data-plan-order-target=status]", text: "Groceries, 2 of 3 in Needs"
+    page.execute_script("document.activeElement.blur()") # focus leaves without Tab
+    assert_selector "[data-plan-order-target=status]", text: "Groceries put back, because focus left the Move button."
+    assert_equal [ "Needs", "Groceries", "Transport", "Health", "Wants", "Dining", "Vacation" ], shown
+    assert_equal [ "Groceries", "Transport", "Health" ], stored(@needs)
+    button("Transport").send_keys(:enter)
+    assert_selector "[data-plan-order-target=status]", text: "Transport picked up, 2 of 3 in Needs"
+    button("Transport").send_keys(:up)
+    button("Transport").send_keys(:enter)
+    assert_text "Moved Transport."
+    assert_equal [ "Transport", "Groceries", "Health" ], stored(@needs)
+  end
+
+  test "keyboard: Escape after crossing two groups puts everything back" do
+    @plan.category_groups.create!(name: "Savings").categories.create!(budget: @plan, name: "Cushion")
+    visit users_budget_path(@plan.public_id)
+    button("Health").send_keys(:enter)
+    4.times { button("Health").send_keys(:down) }
+    assert_selector "[data-plan-order-target=status]", text: "Health, 1 of 2 in Savings"
+    button("Health").send_keys(:escape)
+    assert_selector "[data-plan-order-target=status]", text: "Health put back."
+    assert_equal [ "Needs", "Groceries", "Transport", "Health", "Wants", "Dining", "Vacation", "Savings", "Cushion" ], shown
+    assert_equal [ "Groceries", "Transport", "Health" ], stored(@needs)
+  end
+
+  test "pointer: the page scrolls slowly near the bottom edge during a drag and stops on Escape" do
+    long = @plan.category_groups.create!(name: "Long")
+    60.times { |i| long.categories.create!(budget: @plan, name: "Item #{i}") }
+    page.driver.browser.manage.window.resize_to(1000, 500)
+    visit users_budget_path(@plan.public_id)
+    page.execute_script("window.scrollTo(0, 0)")
+    browser = page.driver.browser
+    browser.action.move_to(button("Groceries").native).click_and_hold.perform
+    height = page.evaluate_script("window.innerHeight")
+    left = page.evaluate_script("document.querySelector(\"button[aria-label='Move Groceries']\").getBoundingClientRect().left + 16")
+    browser.action.move_to_location(left.to_i, height - 10).perform
+    assert_selector ".plan-order__line", visible: :visible
+    start = page.evaluate_script("window.scrollY")
+    sleep 1
+    scrolled = page.evaluate_script("window.scrollY")
+    assert_operator scrolled, :>, start + 100
+    assert_operator scrolled, :<, start + 1500 # slow: a few hundred px a second
+    browser.action.send_keys(:escape).perform
+    sleep 0.3
+    stopped = page.evaluate_script("window.scrollY")
+    sleep 0.5
+    assert_equal stopped, page.evaluate_script("window.scrollY")
+    browser.action.release.perform
+    assert_equal [ "Groceries", "Transport", "Health" ], stored(@needs)
+  ensure
+    page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
+  end
+
+  test "after a keyboard move on a long plan the moved row is in view" do
+    long = @plan.category_groups.create!(name: "Long")
+    60.times { |i| long.categories.create!(budget: @plan, name: "Item #{i}") }
+    page.driver.browser.manage.window.resize_to(1000, 500)
+    visit users_budget_path(@plan.public_id)
+    button("Item 59").native.location_once_scrolled_into_view
+    button("Item 59").send_keys(:enter)
+    button("Item 59").send_keys(:up)
+    button("Item 59").send_keys(:enter)
+    assert_text "Moved Item 59."
+    rect = "JSON.stringify(document.querySelector(\"button[aria-label='Move Item 59']\").getBoundingClientRect().toJSON())"
+    assert_selector "button[aria-label='Move Item 59']"
+    sleep 0.5
+    top, bottom = JSON.parse(page.evaluate_script(rect)).values_at("top", "bottom")
+    assert_operator top, :>=, 0
+    assert_operator bottom, :<=, page.evaluate_script("window.innerHeight") + 1
+  ensure
+    page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
+  end
+
   test "a phone-width page moves with the keyboard" do
     page.driver.browser.manage.window.resize_to(390, 900)
     visit users_budget_path(@plan.public_id)
