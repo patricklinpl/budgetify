@@ -115,6 +115,7 @@ class TransactionWriter
       old_payment = loan_payment_of(transaction)
       old_rows = loan_rows_for(transaction)
       @loan_step.watch(old_rows)
+      months_of_rows(old_rows).each { |month| @loan_step.note(month) }
       old_interest_month = interest_month(transaction)
       apply_all_amounts!(transaction, -1)
       if move_to_account
@@ -149,13 +150,14 @@ class TransactionWriter
       payment = loan_payment_of(transaction)
       rows = loan_rows_for(transaction)
       @loan_step.watch(rows)
+      months_of_rows(rows).each { |month| @loan_step.note(month) }
       months = [ interest_month(transaction), (LoanMonth.of(payment.loan.id, payment.loan_side.date) if payment) ].compact
       apply_all_amounts!(transaction, -1)
       remove_loan_rows!(rows)
       transaction.transfer_transaction&.update!(deleted: true)
       sub_transfer_pairs(transaction).each { |pair| pair.update!(deleted: true) }
       transaction.update!(deleted: true)
-      months.each { |month| settle!(month) }
+      (months + months_of_rows(rows)).uniq(&:key).sort_by(&:month).each { |month| settle!(month) }
       transaction
     end
   end
@@ -165,8 +167,10 @@ class TransactionWriter
   def loan_rows_for(transaction)
     sides = [ transaction, transaction.transfer_transaction ].compact
     loans = (sides.map(&:account) + [ transaction.transfer_account ]).compact.select(&:loan?).uniq
-    sides.product(loans).flat_map { |row, loan| loan.loan_payment_side_rows_for(row).where(date: row.date.all_month).to_a }.uniq
+    sides.product(loans).flat_map { |row, loan| loan.loan_payment_side_rows_for(row).to_a }.uniq
   end
+
+  def months_of_rows(rows) = rows.map { |row| LoanMonth.of(row.account_id, row.date) }.uniq(&:key)
 
   # This transaction's own account and category effects and its non-deleted
   # split children's, without the transfer pair. Undo and Redo use it per row.
@@ -475,10 +479,11 @@ class TransactionWriter
       new_month = LoanMonth.of(payment.loan.id, payment.loan_side.date) if payment
       kept = old_rows.select { |row| new_month && row.account_id == new_month.loan_id && new_month.month.all_month.cover?(row.date) }
       kept = [] unless old_month&.key == new_month&.key
-      remove_loan_rows!(old_rows - kept)
+      gone = old_rows - kept
+      remove_loan_rows!(gone)
 
       held_rows = payment && old_rows.any? { |row| row.account_id == payment.loan.id }
-      [ old_month, new_month ].compact.uniq(&:key).sort_by(&:month).each do |month|
+      [ old_month, new_month, *months_of_rows(gone) ].compact.uniq(&:key).sort_by(&:month).each do |month|
         if month.key == new_month&.key
           settle!(month, written: payment.loan_side.id, written_held_rows: held_rows)
         else

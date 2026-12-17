@@ -561,18 +561,18 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
 
   # ---- old rows without a link (copied from the shape edits made before #434 left) ----
 
-  def legacy_payment(date: DECEMBER, amount: 50_000)
+  def legacy_payment(date: DECEMBER, amount: 50_000, loan: @loan)
     source = @plan.transactions.create!(account: @checking, date: date, amount: -amount,
-      payee: @loan.transfer_payee, transfer_account: @loan, cleared: "cleared")
-    mirror = @plan.transactions.create!(account: @loan, date: date, amount: amount,
+      payee: loan.transfer_payee, transfer_account: loan, cleared: "cleared")
+    mirror = @plan.transactions.create!(account: loan, date: date, amount: amount,
       payee: @checking.transfer_payee, transfer_account: @checking, transfer_transaction: source, cleared: "cleared")
     source.update!(transfer_transaction: mirror)
     [ source, mirror ].each { |row| row.reload.apply_amounts!(+1) }
     source.reload
   end
 
-  def unlinked_row(date: DECEMBER, amount: 2_080, kind: "interest_estimated")
-    row = @plan.transactions.create!(account: @loan.reload, date: date, amount: -amount, cleared: "cleared", approved: true, loan_kind: kind)
+  def unlinked_row(date: DECEMBER, amount: 2_080, kind: "interest_estimated", loan: @loan)
+    row = @plan.transactions.create!(account: loan.reload, date: date, amount: -amount, cleared: "cleared", approved: true, loan_kind: kind)
     row.apply_amounts!(+1)
     row
   end
@@ -676,11 +676,105 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     assert_balance(-452_080)
   end
 
-  test "a payment's rows are the held-back rows of its own month" do
+  # A payment owns every live held-back row linked to it, in any month.
+  test "a payment's rows are all the live held-back rows linked to it, in any month" do
     payment = pay(50_000)
     other = unlinked_row(date: NOVEMBER)
     other.update!(loan_request_id: "#{payment.reload.loan_request_id}#interest_estimated#g2")
-    assert_not_includes writer.send(:loan_rows_for, payment).map(&:id), other.id
+    assert_includes writer.send(:loan_rows_for, payment).map(&:id), other.id
+  end
+
+  # The table of the fourth review: the held-back row sits in another month
+  # than its payment, made by a v1 PUT of the row's date, or by old data.
+  def payment_with_row_in_november(how, loan: @loan)
+    if how == :v1
+      payment = pay(50_000, loan: loan)
+      rows = loan.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS).to_a
+      rows.each do |row|
+        put "/v1/plans/#{@plan.public_id}/transactions/#{row.public_id}", headers: @api, as: :json,
+          params: { transaction: { date: NOVEMBER.iso8601 } }
+        assert_response :ok
+      end
+    else
+      payment = legacy_payment(loan: loan)
+      payment.update!(loan_request_id: SecureRandom.uuid)
+      kinds = loan == @mortgage ? { "interest_estimated" => 4_170, "escrow" => 20_000 } : { "interest_estimated" => 2_080 }
+      kinds.each do |kind, amount|
+        row = unlinked_row(date: NOVEMBER, amount: amount, kind: kind, loan: loan)
+        row.update!(loan_request_id: loan.side_row_request_id(payment.loan_request_id, kind))
+      end
+    end
+    assert_equal [ NOVEMBER ], loan.transactions.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS).pluck(:date).uniq
+    payment.reload
+  end
+
+  [ :v1, :old ].each do |how|
+    test "#{how}: deleting a payment whose row is in another month removes the row, with Undo and Redo" do
+      payment = payment_with_row_in_november(how)
+      before = @loan.reload.balance
+      assert_step(before, -500_000) { remove(payment) }
+      assert_empty held
+    end
+
+    test "#{how}: deleting a mortgage payment removes the interest and escrow rows in another month, with Undo and Redo" do
+      payment = payment_with_row_in_november(how, loan: @mortgage)
+      assert_step(@mortgage.reload.balance, -1_000_000, loan: @mortgage) { remove(payment) }
+      assert_empty held("escrow", @mortgage)
+    end
+
+    test "#{how}: an amount edit holds the interest once, with Undo and Redo" do
+      payment = payment_with_row_in_november(how)
+      before = @loan.reload.balance
+      assert_step(before, -442_080) { edit(payment, { "amount" => -60_000 }) }
+      assert_equal [ -2_080 ], held
+    end
+
+    test "#{how}: a cleared change is followed by the row in another month, with Undo and Redo" do
+      payment = payment_with_row_in_november(how)
+      balance = @loan.reload.balance
+      rows = -> { @loan.transactions.not_deleted.where(loan_kind: "interest_estimated").pluck(:cleared) }
+      assert_equal [ "cleared" ], rows.call
+      assert_step(balance, balance) { edit(payment, { "cleared" => "uncleared" }) }
+      assert_equal [ "uncleared" ], rows.call
+    end
+  end
+
+  test "deleting a payment whose row is in another month leaves the interest of the payment still there" do
+    payment_with_row_in_november(:old)
+    pay(50_000, date: DECEMBER + 3)
+    december = month_of.held
+    assert_operator december, :>, 0
+    remove(@plan.transactions.not_deleted.where(account: @checking, date: DECEMBER).where.not(transfer_account_id: nil).first)
+    assert_empty month_of(NOVEMBER).side_rows
+    assert month_of.settled?
+    assert_operator month_of.held, :>, 0
+    assert_balance(-500_000 + 50_000 - month_of.held)
+  end
+
+  # An old row whose link names no live payment counts as an old row without a
+  # link: a later write on its date links it to the one payment there.
+  test "a link left by a payment that two Undos removed is taken over by the next payment" do
+    unlinked_row
+    payment = pay(50_000)
+    edit(payment, { "memo" => "x" })
+    undo
+    undo
+    again = pay(50_000)
+    edit(again, { "memo" => "y" })
+    assert_balance(-452_080)
+    remove(again)
+    assert_balance(-500_000)
+    assert_empty held
+  end
+
+  test "a held-back row written to by v1 itself settles nothing" do
+    payment = pay(50_000)
+    row = @loan.transactions.not_deleted.find_by!(loan_kind: "interest_estimated")
+    put "/v1/plans/#{@plan.public_id}/transactions/#{row.public_id}", headers: @api, as: :json,
+      params: { transaction: { amount: -5_000 } }
+    assert_response :ok
+    assert_equal [ -5_000 ], held
+    assert payment.reload
   end
 
   test "Undo of an expense costs what it costs on main and a cash transfer one query more" do
@@ -760,12 +854,14 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
   end
 
   def run_history(random, token, seed)
-    states = [ snapshot ]
     payments = []
     interests = []
     loans = [ @loan, @mortgage ]
     dates = [ NOVEMBER, NOVEMBER + 3, DECEMBER, DECEMBER + 3 ]
     amounts = [ 1_000, 1_500, 3_000, 22_000, 50_000 ]
+    extras = start_data(seed, dates, payments)
+    deleted_links = []
+    states = [ snapshot ]
     off = false
     # Some writes come from a second session (its own token), so that Undo and
     # Redo of the first one meet payments it did not write: the gap rule runs
@@ -793,6 +889,7 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
       elsif roll < 9
         row = payments.delete(payments.sample(random: random)).reload
         touched << month_of(row.transfer_transaction.date, row.transfer_transaction.account)
+        deleted_links << row.loan_request_id if row.loan_request_id.present?
         remove(row, token: writes.call)
       elsif interests.any? && random.rand(2).zero?
         row = interests.delete(interests.sample(random: random)).reload
@@ -804,7 +901,13 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
         touched << month_of(date, loan)
       end
       touched.each do |month|
-        assert month.settled?, "seed #{seed}: #{month.key} holds #{month.held}, expected #{month.target}"
+        # extra rows nobody owns stay held, so a month without payments may hold them alone
+        alone = month.loan_sides.empty? && month.side_rows.all? { |held_row| extras.include?(held_row.id) }
+        assert month.settled? || alone, "seed #{seed}: #{month.key} holds #{month.held}, expected #{month.target}"
+      end
+      deleted_links.each do |rid|
+        left = Transaction.not_deleted.where(loan_kind: Account::LOAN_PAYMENT_SIDE_KINDS).where("loan_request_id LIKE ?", "#{Transaction.sanitize_sql_like(rid)}#%")
+        assert_empty left.ids, "seed #{seed}: a deleted payment still owns live held-back rows"
       end
       states << snapshot
       off = true if random.rand(4).zero? && move_targets(random, loans, token)
@@ -821,6 +924,29 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
       break unless step_by_gap_rule(seed, off, "Redo", token) { redo_step(token) }
 
       assert_equal state, snapshot, "seed #{seed}: Redo" unless off
+    end
+  end
+
+  # Some histories start with a held-back row of 5.00 that no write made: by
+  # seed, none; one linked to a live payment in another month; one linked to a
+  # payment that is gone; an old row without a link. Returns the ids of the
+  # rows a month without payments may hold.
+  def start_data(seed, dates, payments)
+    date = dates[seed / 4 % dates.size]
+    case seed % 4
+    when 1
+      payment = legacy_payment
+      payment.update!(loan_request_id: SecureRandom.uuid)
+      row = unlinked_row(date: NOVEMBER, amount: 500)
+      row.update!(loan_request_id: @loan.side_row_request_id(payment.loan_request_id, "interest_estimated"))
+      payments << payment
+      [ row.id ]
+    when 2
+      row = unlinked_row(date: date, amount: 500)
+      row.update!(loan_request_id: "gone-#{seed}#interest_estimated")
+      [ row.id ]
+    when 3 then [ unlinked_row(date: date, amount: 500).id ]
+    else []
     end
   end
 

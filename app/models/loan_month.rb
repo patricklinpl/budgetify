@@ -82,11 +82,21 @@ class LoanMonth
     }
   end
 
-  # Old rows without a loan_request_id belong to the payment on their date
-  # when there is exactly one [engineering]. Others stay as they are and count
-  # as held interest.
+  # Old rows without a loan_request_id, and rows whose link names no live
+  # payment, belong to the payment on their date when there is exactly one
+  # [engineering]. Others stay as they are and count as held interest.
   def link_old_rows!
-    unlinked = side_rows.where(loan_request_id: [ nil, "" ]).order(:id).to_a
+    rows = side_rows.order(:id).to_a
+    return if rows.empty?
+
+    unlinked, linked = rows.partition { |row| row.loan_request_id.blank? }
+    if linked.any?
+      account = loan
+      owned = account.transactions.not_deleted.where(loan_kind: nil).where.not(transfer_account_id: nil)
+        .includes(:transfer_transaction).flat_map { |side| [ side, side.transfer_transaction ] }
+        .select { |row| row && !row.deleted && row.loan_request_id.present? }.uniq
+      unlinked += linked.reject { |row| owned.any? { |source| account.loan_payment_side_rows_for(source).exists?(row.id) } }
+    end
     return if unlinked.empty?
 
     by_date = loan_sides.group_by(&:date)
