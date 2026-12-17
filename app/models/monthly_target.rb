@@ -126,7 +126,7 @@ class MonthlyTarget
   # [reference, validation/past_due_date] a one-time target whose date has
   # passed saved with To Go 0.00. A fraction of a cent is rounded up.
   def self.to_go(category, month)
-    return 0 if one_time?(category) && category.goal_target_date < Date.current
+    return 0 if one_time?(category) && category.goal_target_date.beginning_of_month < Date.current.beginning_of_month
 
     ceil_to_cent([ category.goal_target.to_i - funded(category, month), 0 ].max)
   end
@@ -351,8 +351,9 @@ class MonthlyTarget
     return 0 unless dated?(category)
 
     date = category.goal_target_date
-    # [reference, validation/past_due_date] a date that has passed needs nothing.
-    return 0 if date < Date.current
+    # [reference, validation/past_due_date] a date in an earlier month needs
+    # nothing (months below). [engineering] A date earlier in this month still
+    # needs the whole target, as before (auto_assign_test).
     months = (date.year * 12 + date.month) - (month.year * 12 + month.month) + 1
     return 0 if months < 1
 
