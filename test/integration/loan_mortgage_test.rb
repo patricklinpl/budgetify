@@ -175,6 +175,40 @@ class LoanMortgageTest < ActionDispatch::IntegrationTest
     assert_equal -70_000, rows.sole.amount
   end
 
+  test "an escrow hold write failure rolls back both the loan settings and hold ledger" do
+    @car.update!(type: "mortgage", escrow: 20_000)
+    @car.sync_escrow_hold!(20_000)
+    hold = @car.transactions.not_deleted.find_by!(loan_kind: Account::ESCROW_HOLD_KIND)
+    snapshot = -> { [ @car.reload.attributes, hold.reload.attributes, @plan.reload.attributes, ready_to_assign ] }
+    before = snapshot.call
+    injected_error = Class.new(StandardError)
+    account_id = @car.id
+    attempted = nil
+    fail_after_hold_update = -> {
+      if id == hold.id
+        account = Account.find(account_id)
+        attempted = [ account.name, account.escrow, account.balance, Transaction.find(id).amount ]
+        raise injected_error, "synthetic escrow hold failure"
+      end
+    }
+
+    Transaction.set_callback(:update, :after, fail_after_hold_update)
+    begin
+      assert_raises(injected_error) do
+        patch "#{@base}/accounts/#{@car.public_id}", params: { account: {
+          name: "Renamed mortgage", type: "mortgage", rate: "7", payment: "350", escrow: "30", pair_category: "" } }
+      end
+    ensure
+      Transaction.skip_callback(:update, :after, fail_after_hold_update)
+    end
+
+    # The fault happened after settings, reversal of the old hold, and the
+    # retargeted hold write, not before the controller did any work.
+    assert_equal [ "Renamed mortgage", 30_000, -9_750_000, -30_000 ], attempted
+    assert_equal [ "Car", 20_000, -9_770_000, -20_000 ], [ @car.reload.name, @car.escrow, @car.balance, hold.reload.amount ]
+    assert_equal before, snapshot.call, "the failed request must not commit settings or ledger changes"
+  end
+
   test "switching to Mortgage with an invalid escrow amount is refused and nothing is written" do
     assert_no_difference -> { Transaction.count } do
       patch "#{@base}/accounts/#{@car.public_id}", params: { account: {
