@@ -523,77 +523,32 @@ class Account < ApplicationRecord
         *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{rid}##{kind}%" })
   end
 
-  # [engineering] editing a payment replaces its side rows outright: the
-  # old rows go, fresh ones derive from the new amount and date (a date
-  # move re-derives against the new month), inside the edit's tracked step.
-  def revised_loan_payment_side_rows(source, new_amount, new_date)
-    old = loan_payment_side_rows_for(source).to_a
-    return [ old, [] ] if month_interest_recorded?(new_date)
+  LOAN_PAYMENT_SIDE_MEMOS = { "interest_estimated" => "Estimated interest", "escrow" => "Escrow held" }.freeze
 
-    # The editor hands over the cash-side row; what moves this account's
-    # month-start balance is the loan-side mirror.
-    moved = source.account_id == id ? source : source.transfer_transaction
-    interest = estimated_interest_portion(new_amount, new_date, excluding: old,
-      month_start_excluding: old + [ moved ].compact)
-    [ old, build_loan_payment_side_rows(interest, new_amount, new_date, source.loan_request_id) ]
+  # An unsaved estimated-interest or escrow row held back from a loan payment
+  # ([reference, audit 2026-12-01]: "Interest Charges This Month — Estimated"
+  # and "Escrow Held" lines; the balance moves by exactly payment minus both).
+  # `amount` is positive. LoanMonth decides how much each payment holds.
+  def build_loan_payment_side_row(kind, amount, date, request_id, cleared)
+    budget.transactions.new(account: self, date: date, amount: -amount, cleared: cleared, approved: true,
+      memo: LOAN_PAYMENT_SIDE_MEMOS.fetch(kind), loan_kind: kind, loan_request_id: side_row_request_id(request_id, kind))
   end
 
-
-  # The estimated-interest and escrow rows a payment holds back
-  # ([reference, audit 2026-12-01]: "Interest Charges This Month — Estimated"
-  # and "Escrow Held" lines; the balance moves by exactly payment minus
-  # both). Empty when the month's interest is already recorded. Called by
-  # TransactionWriter for every transfer into a loan.
-  def loan_payment_side_rows(amount, date, request_id)
-    return [] if month_interest_recorded?(date)
-
-    build_loan_payment_side_rows(estimated_interest_portion(amount, date), amount, date, request_id)
+  # The request id of a new side row of the payment with this request id.
+  # Deleted rows keep theirs (the unique index counts them), so it is the next
+  # free generation: "<rid>#<kind>", "<rid>#<kind>#g2", ...
+  def side_row_request_id(request_id, kind)
+    base = "#{request_id}##{kind}"
+    rid = base
+    n = 2
+    while transactions.where(loan_request_id: rid).exists?
+      rid = "#{base}#g#{n}"
+      n += 1
+    end
+    rid
   end
 
   private
-
-    def build_loan_payment_side_rows(interest, amount, date, request_id)
-      held = [ amount - interest, escrow.to_i ].min
-      rows = []
-      if interest.positive?
-        rows << budget.transactions.new(account: self, date: date, amount: -interest,
-          cleared: "cleared", approved: true, memo: "Estimated interest",
-          loan_kind: "interest_estimated", loan_request_id: request_id && unique_side_row_rid("#{request_id}#interest_estimated"))
-      end
-      if held.positive?
-        rows << budget.transactions.new(account: self, date: date, amount: -held,
-          cleared: "cleared", approved: true, memo: "Escrow held",
-          loan_kind: "escrow", loan_request_id: request_id && unique_side_row_rid("#{request_id}#escrow"))
-      end
-      rows
-    end
-
-    # Deleted rows keep their request id (the unique index counts them), so a
-    # re-derived side row takes the next free generation of its base id.
-    def unique_side_row_rid(base)
-      rid = base
-      n = 2
-      while transactions.where(loan_request_id: rid).exists?
-        rid = "#{base}#g#{n}"
-        n += 1
-      end
-      rid
-    end
-
-    def month_interest_recorded?(date)
-      transactions.not_deleted.exists?(loan_kind: "interest", date: date.all_month)
-    end
-
-    # Interest covered by earlier payments this month, then the new payment's
-    # portion: interest first, then escrow, then principal ([engineering] the
-    # payment-smaller-than-both case is uncaptured; YNAB's line order).
-    def estimated_interest_portion(amount, date, excluding: [], month_start_excluding: [])
-      total = estimated_month_interest(date, excluding: month_start_excluding)
-      return 0 unless total.positive?
-
-      covered = transactions.not_deleted.where(loan_kind: "interest_estimated", date: date.all_month).where.not(id: excluding.map(&:id)).sum(:amount).abs
-      [ amount, [ total - covered, 0 ].max ].min
-    end
 
     # [engineering] the month's estimated total is derived from the balance at
     # the start of the payment's month (current balance minus every row dated

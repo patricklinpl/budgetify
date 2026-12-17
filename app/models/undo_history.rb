@@ -92,6 +92,7 @@ class UndoHistory
         check_snooze!(from)
         check_accounts!(to)
         live_accts = check_reconciled!(from)
+        loan_months = check_loan_months!(from, to, live)
 
         live.values.reject(&:deleted).each { |transaction| writer.effects!(transaction, -1) }
         restore!(to, live, live_subs)
@@ -102,8 +103,38 @@ class UndoHistory
         restore_target!(to)
         restore_snooze!(to)
         @budget.transactions.where(id: tx_ids, deleted: false).find_each { |transaction| writer.effects!(transaction, +1) }
+        # A step that would leave a loan month without its interest, or with
+        # it twice, is refused; raising rolls the whole step back (#436).
+        raise Refused, STALE unless loan_months.all? { |month, gap, held| month.no_worse_than?(gap, held) }
         step.update!(undone: undone)
       end
+    end
+
+    # A step that touched a loan's payment holds that loan month's held-back
+    # rows, and refuses once they changed (#436). Returns [month, gap, held] for the
+    # months whose rule must still hold after the step: those with other
+    # payments or interest than the step left, and, for a step recorded before
+    # the images existed, every month its rows are in. A month that was off
+    # its target to begin with is still one of them: it is remembered with its
+    # gap (held - target) and its held interest, and the step is refused if it leaves the month
+    # unsettled with a larger gap, one of the other sign, or less interest held
+    # than before (the target can fall with the payments, so a smaller gap alone
+    # does not mean the interest was kept). A rate edit or a
+    # payment in an earlier month moves the target without deriving the month
+    # again.
+    def check_loan_months!(from, to, live_rows)
+      section = from[LoanStep::KEY]
+      months = if section
+        section.filter_map do |key, image|
+          month = LoanMonth.parse(key)
+          now = month.image
+          raise Refused, STALE unless now["rows"] == image["rows"]
+          month unless now["basis"] == image["basis"]
+        end
+      else
+        LoanStep.months_of(@budget, from, to, live_rows)
+      end
+      months.map { |month| [ month, month.gap, month.held ] }
     end
 
     # Combining payees (#65 PAYEE-03) moves rows between payees and changes no
