@@ -227,6 +227,7 @@ class PlanOrderSystemTest < ApplicationSystemTestCase
     button("Item 59").native.location_once_scrolled_into_view
     button("Item 59").send_keys(:enter)
     button("Item 59").send_keys(:up)
+    assert_selector "[data-plan-order-target=status]", text: "Item 59, 59 of 60 in Long"
     button("Item 59").send_keys(:enter)
     assert_text "Moved Item 59."
     rect = "JSON.stringify(document.querySelector(\"button[aria-label='Move Item 59']\").getBoundingClientRect().toJSON())"
