@@ -157,4 +157,4 @@ class PostedTransactionDeltaTest < ActionDispatch::IntegrationTest
     end
 
     def rows(data) = data.fetch("transactions").map { |row| row.values_at("id", "deleted") }
-    end
+end
