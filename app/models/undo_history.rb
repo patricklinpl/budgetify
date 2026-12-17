@@ -11,6 +11,7 @@ class UndoHistory
   TARGET_STALE = "Nothing was changed: the target was edited or the category was deleted after that step, so it cannot be applied safely.".freeze
   ASSIGN_STALE = "Nothing was changed: the assigned amount was changed or the category was deleted after that step, so it cannot be applied safely.".freeze
   CATEGORY_STALE = "Nothing was changed: the category was deleted after that step, so it cannot be applied safely.".freeze
+  EXPECTED_INCOME_STALE = "Nothing was changed: the expected income was changed after that step, so it cannot be applied safely.".freeze
   CLEARED = "Undo history was cleared because that change cannot be undone.".freeze
 
   class Refused < StandardError; end
@@ -72,12 +73,13 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "move_category" => "moving the category" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "move_category" => "moving the category" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
       return apply_combine!(step, undone) if step.kind == "combine_payees"
       return apply_move_category!(step, from, to, undone) if step.kind == "move_category"
+      return apply_expected_income!(step, from: from, to: to, undone: undone) if step.kind == "expected_income"
 
       writer = TransactionWriter.new(@budget)
       Transaction.transaction do
@@ -161,6 +163,19 @@ class UndoHistory
     def apply_combine!(step, undone)
       Transaction.transaction do
         PayeeCombine.replay!(@budget, step, undone ? :undo : :redo)
+        step.update!(undone: undone)
+      end
+    end
+
+    # Expected Income (#413) belongs to the plan, not to a month, so a step
+    # recorded in December still applies in January. It is refused when the
+    # value is no longer the one the step left behind.
+    def apply_expected_income!(step, from:, to:, undone:)
+      Budget.transaction do
+        current = Budget.uncached { Budget.where(id: @budget.id).pick(:expected_income) }
+        raise Refused, EXPECTED_INCOME_STALE unless current == from["expected_income"]["value"]
+
+        @budget.update_columns(expected_income: to["expected_income"]["value"])
         step.update!(undone: undone)
       end
     end

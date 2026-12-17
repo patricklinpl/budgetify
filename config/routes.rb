@@ -32,6 +32,7 @@ Rails.application.routes.draw do
     resources :budgets, only: %i[index show create update], param: :public_id do
       post "undo", to: "undo#undo", as: :undo
       post "redo", to: "undo#redo", as: :redo
+      patch "expected-income", to: "expected_incomes#update", as: :expected_income
       patch "month-note/:month", to: "plan_month_notes#update", as: :month_note
       member do
         get :settings

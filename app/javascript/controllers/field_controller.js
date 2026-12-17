@@ -101,6 +101,15 @@ export default class extends Controller {
   // Typing again clears a stale error.
   typing() { if (this.element.classList.contains("field--invalid")) this.clearError() }
 
+  // A client-side preview replaces the editable baseline only; don't say
+  // "Saving" or imply any server write. The form still owns final validation.
+  preview() {
+    this.committedValue = this.inputTarget.value
+    this.clearError()
+    this.say("")
+    this.element.dispatchEvent(new CustomEvent("field:restored", { bubbles: true }))
+  }
+
   say(text) { if (this.hasStatusTarget) this.statusTarget.textContent = text }
 
   // Calendar picker: picking a day fills the typed field in the same format.

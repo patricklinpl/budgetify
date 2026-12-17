@@ -125,7 +125,7 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
     get users_budget_path(@budget.public_id)
     assert_select ".app-shell-inspector .shell-panel-title", "Cost to Be Me"
     assert_select ".app-shell-inspector .shell-panel-row", text: /Targets\s*\$20\.00/
-    assert_select ".app-shell-inspector button[disabled]", text: "Enter your expected income"
+    assert_select ".app-shell-inspector summary", text: "Enter your expected income"
   end
 
   test "Cost to Be Me is zero when no category has a monthly target" do

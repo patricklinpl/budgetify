@@ -7,7 +7,8 @@ module Users
   # editor with the values kept (audit TX-SPLIT-01 to 04). A row's Payee can be
   # "To/From <account>": the row becomes a split transfer and the writer keeps
   # a counterpart row in that account (#60 split-transfer children).
-  # Auto-Distribute is not built. Writes go through TransactionWriter; effects
+  # Auto-Distribute previews the amounts in the browser. Writes go through
+  # TransactionWriter; effects
   # follow the writer: the account moves by the parent once, each child moves
   # its own category or, for a transfer row, the other account. The form and
   # the row rules are shared with a scheduled transaction's split editor

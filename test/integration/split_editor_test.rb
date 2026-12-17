@@ -29,14 +29,14 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
     { split_action: action, split: { outflow: total_outflow, inflow: total_inflow, rows: rows.each_with_index.to_h { |entry, index| [ index.to_s, entry ] } } }
   end
 
-  test "the editor opens on an ordinary transaction with spare rows and Auto-Distribute stated as unbuilt" do
+  test "the editor opens on an ordinary transaction with spare rows and a client-only Auto-Distribute button" do
     get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
     assert_response :success
     assert_select "input[name='split[outflow]'][value='30.00']"
     assert_select "select[name='split[rows][0][category_id]']"
     assert_select "select[name='split[rows][1][category_id]']"
     assert_select "button[name=split_action][value=save]"
-    assert_select "p", text: /Auto-Distribute is not built/
+    assert_select "button[type=button][hidden][data-action='split-distribute#distribute']", text: "Auto-Distribute"
     assert_select "input[name='split[rows][0][payee]'][list=split_payee_options]"
   end
 
