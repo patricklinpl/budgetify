@@ -272,9 +272,9 @@ module Api
         # Returns nil (after rendering a 400) when a date filter is not an
         # ISO date (spec: 400 on invalid query parameters).
         def filtered_scope(scope)
-          scope = scope.not_deleted.order(:date, :knowledge)
-          knowledge = params[:last_knowledge_of_server]
-          scope = scope.where(knowledge: (knowledge.to_i + 1)..) if knowledge.present?
+          # TransactionSummaryBase.deleted [spec]: include tombstones only
+          # for delta requests. All five lists keep applying their scopes.
+          scope = delta_scope(scope).order(:date, :knowledge)
           begin
             scope = scope.where("date >= ?", Date.iso8601(params[:since_date])) if params[:since_date].present?
             scope = scope.where("date <= ?", Date.iso8601(params[:until_date])) if params[:until_date].present?

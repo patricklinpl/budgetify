@@ -38,10 +38,13 @@
 .reflect-filterbar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; margin-bottom: 16px; }
 .reflect-range { display: flex; align-items: center; gap: 4px; }
 .reflect-range__arrow { padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 6px; text-decoration: none; font-size: 1.1rem; line-height: 1.2; }
-.reflect-range__menu { position: relative; }
 .reflect-range__menu > summary, .filter-picker > summary { cursor: pointer; list-style: none; }
 .reflect-range__menu > summary::-webkit-details-marker, .filter-picker > summary::-webkit-details-marker { display: none; }
-.reflect-range__panel { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 16rem; padding: 12px; background: var(--color-surface-raised); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15); display: grid; gap: 8px; }
+.reflect-range__panel { box-sizing: border-box; width: 16rem; min-width: 0; display: flex; flex-direction: column; }
+/* Scroll the controls, not the anchoring pointer, when the panel is capped. */
+.reflect-range__panel[style*="max-height"] { overflow: visible; }
+.reflect-range__body { display: grid; gap: 8px; min-height: 0; }
+.reflect-range__panel[style*="max-height"] .reflect-range__body { overflow-y: auto; }
 .reflect-presets { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .reflect-range__custom { display: grid; gap: 4px; border-top: 1px solid var(--color-border); padding-top: 8px; }
 .reflect-filterbar .reflect-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }

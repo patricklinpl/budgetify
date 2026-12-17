@@ -522,12 +522,20 @@ class Account < ApplicationRecord
   def loan_payment_side_rows_for(source)
     return transactions.none if source.loan_request_id.blank?
 
-    # The request id is data, not a pattern: escape LIKE metacharacters so a
-    # crafted id cannot swallow another payment's side rows (#260 review).
-    rid = self.class.sanitize_sql_like(source.loan_request_id)
-    transactions.not_deleted.where(loan_kind: LOAN_PAYMENT_SIDE_KINDS)
-      .where(LOAN_PAYMENT_SIDE_KINDS.map { "loan_request_id LIKE ? ESCAPE '\\'" }.join(" OR "),
-        *LOAN_PAYMENT_SIDE_KINDS.map { |kind| "#{rid}##{kind}%" })
+    # Compare literal, case-sensitive ids (#477). A generated id may extend
+    # the exact payment/kind prefix only with "#g" and at least one digit,
+    # matching LoanMonth's interpretation of side-row ids.
+    sides = transactions.not_deleted
+    LOAN_PAYMENT_SIDE_KINDS.map do |kind|
+      base = "#{source.loan_request_id}##{kind}"
+      sides.where(loan_kind: kind).where(<<~SQL.squish, base: base, generation: "#{base}#g")
+        loan_request_id COLLATE BINARY = :base OR (
+          substr(loan_request_id, 1, length(:generation)) COLLATE BINARY = :generation
+          AND substr(loan_request_id, length(:generation) + 1) GLOB '[0-9]*'
+          AND substr(loan_request_id, length(:generation) + 1) NOT GLOB '*[^0-9]*'
+        )
+      SQL
+    end.reduce(:or)
   end
 
   LOAN_PAYMENT_SIDE_MEMOS = { "interest_estimated" => "Estimated interest", "escrow" => "Escrow held" }.freeze

@@ -679,6 +679,14 @@ a.shell-button {
 /* #59 filter chips that are links look like the button chips */
 a.shell-chip { text-decoration: none; }
 
+/* Expected Income editor (#413): an anchored popover on a native <details>, so it
+   opens without JavaScript. The summary is the button. */
+.expected-income > summary { list-style: none; cursor: pointer; }
+.expected-income > summary::-webkit-details-marker { display: none; }
+.expected-income__panel .field__input { box-sizing: border-box; width: 100%; min-height: 44px; }
+.expected-income__actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+.expected-income__actions .btn { min-height: 44px; }
+
 /* Payees manager (#65): one rename form per row. */
 .payee-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3, 0.75rem); max-width: 40rem; }
 .payee-list__form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
@@ -856,15 +864,6 @@ a.shell-chip { text-decoration: none; }
 
 :root[data-theme="dark"] .shell-header--plan .shell-toolbar .shell-button:hover:not(:disabled) {
   color: var(--color-accent-active);
-}
-
-/* Inspector panel actions that are not built yet (Cost to Be Me): the same dashed
-   outline and lower opacity as the plan header's disabled buttons, so the state is
-   not carried by color alone. */
-.shell-panel > .shell-button:disabled {
-  border-style: dashed;
-  color: var(--color-text-secondary);
-  opacity: 0.6;
 }
 
 /* Payees manager: select, hide and combine (#65 PAYEE-02, PAYEE-03). */
