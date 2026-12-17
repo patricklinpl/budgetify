@@ -7,6 +7,12 @@
 class TransactionWriter
   class Invalid < StandardError; end
 
+  # #472 The row was deleted by another request after the caller looked it up.
+  # An Invalid, so a caller that shows Invalid as a message shows this one.
+  class Gone < Invalid; end
+
+  GONE = "This transaction was already deleted.".freeze
+
   FUTURE_DATE = "The transaction date cannot be in the future.".freeze
   BAD_DATE = "The transaction date is not valid; use ISO format (e.g. 2016-12-01).".freeze
   SUB_TOTAL = "The subtransactions must add up to the transaction amount.".freeze
@@ -106,6 +112,7 @@ class TransactionWriter
   # A loan payment's estimated-interest and escrow rows are re-derived, moved
   # or removed in the same step (sync_loan_rows!).
   def update!(transaction, attributes, rebuild_subs:, move_to_account: nil)
+    ensure_live!(transaction)
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
@@ -144,6 +151,7 @@ class TransactionWriter
   # Deleting either side of a loan payment deletes its estimated-interest and
   # escrow rows in the same step.
   def destroy!(transaction)
+    ensure_live!(transaction)
     refuse_counterpart!(transaction)
     track(:delete, transaction) do
       transaction.reload if note_loan_months!(transaction) # noting may have given the payment its request id
@@ -402,6 +410,16 @@ class TransactionWriter
   end
 
   private
+    # #472 [engineering] The caller's lookup ran before its database
+    # transaction began, so another request may have deleted the row since.
+    # Read it again, past the query cache, inside the transaction (Rails opens
+    # it with BEGIN IMMEDIATE, so nothing changes after this read) and refuse
+    # before anything is validated, snapshotted or reversed.
+    def ensure_live!(transaction)
+      live = Transaction.uncached { Transaction.where(id: transaction.id, deleted: false).exists? }
+      raise Gone, GONE unless live
+    end
+
     # A transfer between two on-budget accounts has no category, on either
     # side, however the row is saved (#437) [reference: "Category not needed",
     # fixtures/undocumented/transfers/add/checking_to_budget_account.json; that

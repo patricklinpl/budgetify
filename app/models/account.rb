@@ -278,9 +278,14 @@ class Account < ApplicationRecord
   # it goes to zero or the subtype leaves mortgage (removal restores the
   # balance by deleting the line, never by posting a reversal).
   def sync_escrow_hold!(new_amount)
-    row = transactions.not_deleted.find_by(loan_kind: ESCROW_HOLD_KIND)
     amount = new_amount.to_i
     transaction do
+      # #472 Read inside the write transaction: a line read before it can have
+      # been removed already, and this instance's balance can be out of date
+      # (the line's account is this instance), so saving it would drop a write
+      # made since.
+      reload
+      row = transactions.not_deleted.find_by(loan_kind: ESCROW_HOLD_KIND)
       if amount <= 0
         next unless row
         row.apply_amounts!(-1)
