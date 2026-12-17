@@ -42,7 +42,7 @@
   <div class="register-page__controls">
   <%= form_with url: users_budget_account_transactions_path(@budget.public_id, @account.public_id), method: :get, class: "register-page__search", html: { role: "search" } do |form| %>
     <%= form.label :q, "Search transactions" %>
-    <%= form.search_field :q, value: @search, maxlength: 200, autocomplete: "off", placeholder: "Payee, flag, memo, or category" %>
+    <%= form.search_field :q, value: @search, maxlength: 200, autocomplete: "off", placeholder: "Payee, flag, memo, category, or amount" %>
     <%= form.hidden_field :period, value: @period unless @period == "all" %>
     <%= form.hidden_field :reconciled, value: "1" if @show_reconciled %>
     <%= form.hidden_field :running_balance, value: "1" if @show_running_balance %>
@@ -174,6 +174,9 @@
             <li role="none"><button type="button" role="menuitem" class="menu__item register-flag-menu__edit" data-dialog-id="dlg-edit-flags" data-action="dialog#open menu#choose">Edit Flags</button></li>
           </ul>
         </div>
+        <% if @account.on_budget? && categorize_option_groups.any? %>
+          <button type="button" class="shell-button" data-dialog-id="dlg-categorize-selected" data-action="dialog#open">Categorize</button>
+        <% end %>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="duplicate" class="shell-button">Duplicate</button>
         <button type="submit" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="delete" class="shell-button">Delete</button>
         <% if @move_destinations.present? %>
@@ -198,6 +201,20 @@
           <div class="dialog__footer">
             <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
             <button type="submit" class="btn btn--primary" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="move">Move transaction</button>
+          </div>
+        </dialog>
+      <% end %>
+      <% if @account.on_budget? && categorize_option_groups.any? %>
+        <dialog id="dlg-categorize-selected" class="dialog" aria-labelledby="dlg-categorize-selected-t" data-dialog-name="Categorize" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+          <div class="dialog__header"><h2 class="dialog__title" id="dlg-categorize-selected-t">Categorize</h2></div>
+          <div class="dialog__body">
+            <p>Set one category on every selected transaction. Transfers, payments, loan rows and splits can't be categorized this way.</p>
+            <label for="register-categorize-category">Category</label>
+            <%= select_tag :category_id, grouped_options_for_select(categorize_option_groups), include_blank: "Choose a category", id: "register-categorize-category", form: "register-selection-form" %>
+          </div>
+          <div class="dialog__footer">
+            <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
+            <button type="submit" class="btn btn--primary" form="register-selection-form" formaction="<%= bulk_path %>" name="operation" value="categorize">Apply</button>
           </div>
         </dialog>
       <% end %>
