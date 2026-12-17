@@ -70,6 +70,39 @@ module Users
       render_assign_error(text, e.message, month)
     end
 
+    # Quick assign (#409): one button of the quick-assign page sets or adds to
+    # this category's Assigned in the month being viewed. The month rules are
+    # the Assigned editor's: a malformed month is a 404 and a month that is no
+    # longer allowed redirects with "The month changed".
+    def quick_assign
+      month = assign_month
+      return head :not_found if month.nil?
+      return redirect_to users_budget_path(@budget.public_id), alert: "The month changed. Nothing was saved." if month == :refused
+
+      load_quick_assign(month)
+    end
+
+    def quick_assign_create
+      month = assign_month
+      return head :not_found if month.nil?
+      return redirect_to users_budget_path(@budget.public_id), alert: "The month changed. Nothing was saved." if month == :refused
+
+      expected = params[:expected_assigned].to_s.match?(/\A-?\d{1,15}\z/) ? params[:expected_assigned].to_i : nil
+      applied = QuickAssign.apply!(budget: @budget, category: @category, month: month, key: params[:option].to_s, expected: expected,
+        user: Current.user, history: undo_history)
+      path = assign_page_path(month)
+      return redirect_to path, alert: "#{@category.name} already has that amount. Nothing was changed." unless applied.changed
+
+      announce_undo_notice
+      keep_undo_history_for(path)
+      redirect_with_money_notice path,
+        "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(applied.option.amount) }, "."
+    rescue QuickAssign::Refused => e
+      load_quick_assign(month)
+      @quick_assign_error = helpers.money_message([ e.message ])
+      render :quick_assign, status: :unprocessable_entity
+    end
+
     # Cover Overspending (#57 MONEY-04): full deficit coverage only. The page
     # lists sources that can cover the whole deficit; confirming moves it in
     # one transaction. A refusal changes nothing.
@@ -448,6 +481,13 @@ module Users
 
       def cover_month
         Date.current.beginning_of_month
+      end
+
+      def load_quick_assign(month)
+        @month = month
+        @overview = QuickAssign.overview(@budget, @category, month)
+        @options = QuickAssign.options(@budget, @category, month)
+        @return_path = assign_page_path(month)
       end
 
       def load_move

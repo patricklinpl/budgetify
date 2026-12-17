@@ -212,6 +212,7 @@
                   <span class="budget-grid__actions">
                     <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
                     <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
+                    <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
                   </span>
                 </div>
               </td>
