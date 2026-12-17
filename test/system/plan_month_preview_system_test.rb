@@ -1,7 +1,7 @@
 require "application_system_test_case"
 
 class PlanMonthPreviewSystemTest < ApplicationSystemTestCase
-  test "the arrow and picker open next month's read-only preview, with Today restoring edits" do
+  test "the arrow and picker open next month's preview, with Today restoring edits" do
     travel_to Date.new(2026, 12, 14) do
       user = users(:one)
       plan = PlanLifecycle.create_plan(user, name: "Next month preview")
@@ -30,8 +30,8 @@ class PlanMonthPreviewSystemTest < ApplicationSystemTestCase
       assert_preview(dining, vacation)
       refresh
       assert_preview(dining, vacation)
-      find("body").send_keys([ :control, "z" ])
-      assert_current_path users_budget_path(plan.public_id, month: "2027-01")
+      # #409: next month has Undo and Redo (and their keys) like the plan, so Ctrl+Z is not inert
+      # here; it is covered in next_month_assign_system_test.rb.
       find("a[aria-label='Previous month']").click
       assert_selector "section[aria-label='Budget for December 2026']"
       assert_no_selector "html[data-turbo-preview]", visible: :all
@@ -71,11 +71,14 @@ class PlanMonthPreviewSystemTest < ApplicationSystemTestCase
   private
     def assert_preview(dining, vacation)
       assert_selector "h2", text: "January 2027 preview"
-      assert_text "This read-only preview"
+      assert_text "This preview shows next month’s recorded amounts"
+      assert_text "no rollover happens"
       assert_selector "button[aria-label='Next month'][disabled]"
       assert_selector "[data-snapshot-category='#{dining.public_id}'] [data-label=Assigned]", text: "$40.00"
       assert_selector "[data-snapshot-category='#{vacation.public_id}'] [data-label=Available]", text: "$100.00"
       assert_selector ".shell-panel-row", text: /Ready to Assign\s*\$860\.00/
-      assert_no_selector "main form, [data-controller~='undo-shortcuts'], [data-month-note-form]", visible: :all
+      # #409: next month has Assigned editors and Undo and Redo, but no note form.
+      assert_no_selector "main form:not(.budget-grid__assigned), [data-month-note-form]", visible: :all
+      assert_selector "[data-controller~='undo-shortcuts']", count: 1, visible: :all
     end
 end
