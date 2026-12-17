@@ -105,8 +105,7 @@ module Users
     # id), a scheduled row, a transfer, a loan or adjustment row, and for Clear and
     # Delete a reconciled row. Writes then run in one database transaction, so the
     # affected count always equals the selected count, and the notice says it.
-    # Each row is its own Undo step (the history keeps 50), which is why the limit
-    # is small.
+    # The whole action is one Undo step (#416); the limit keeps one request small.
     BULK_LIMIT = 25
     # #65 FLAG-01: "flag:<color>" sets a flag on every selected row and "flag:none" is
     # the menu's Clear [reference]. A flag changes no amount, date or category, so it
@@ -163,7 +162,9 @@ module Users
 
             unchanged = rows.count { |row| row.category_id == category.id }
           end
-          rows.each { |row| bulk_apply(row, operation, memo, destination: destination, category: category) }
+          # #416 [engineering] one Undo step for the whole action; Move is one row and keeps its own.
+          apply = -> { rows.each { |row| bulk_apply(row, operation, memo, destination: destination, category: category) } }
+          operation == "move" ? apply.call : writer.group!(bulk_step_kind(operation), rows, &apply)
         end
       rescue TransactionWriter::Invalid => e
         return bulk_refuse("#{e.message} Nothing was changed.")
@@ -422,6 +423,10 @@ module Users
 
       def move_destinations
         @budget.accounts.not_deleted.where(closed: false, on_budget: true, type: MOVE_ACCOUNT_TYPES).where.not(id: @account.id).order(:name, :id)
+      end
+
+      def bulk_step_kind(operation)
+        operation.start_with?("flag:") ? "bulk_flag" : "bulk_#{operation}"
       end
 
       def bulk_apply(row, operation, memo, destination:, category: nil)
