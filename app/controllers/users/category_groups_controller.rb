@@ -71,6 +71,7 @@ module Users
       elsif result[:assigned_months].positive? then "Category group deleted. Assigned money returned to Ready to Assign."
       else "Category group deleted."
       end
+      notice += " #{CategoryRemoval.views_notice(result[:removed_views])}" if result[:removed_views].any?
       redirect_to users_budget_path(@budget.public_id), notice: notice
     rescue CategoryRemoval::Blocked => error
       @selected = params[:replacement_id].to_s

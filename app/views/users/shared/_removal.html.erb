@@ -5,11 +5,20 @@
     Locals: subject ("group" or "category"), name, url, impact, digest, state, replacements, budget, selected, errored. %>
 <% format = budget.currency_format %>
 <% dialog_id = "dlg-delete-#{subject}" %>
+<% count = impact[:categories] %>
+<% hidden_count = impact[:hidden_categories] %>
 <% title = subject == "group" ? "Delete Category Group" : "Delete Category" %>
 <section class="plan-settings__fresh" id="removal" data-controller="dialog"<%= %( data-dialog-open-on-load="#{dialog_id}").html_safe if errored && state != :now %>>
   <h2><%= title %></h2>
   <% if state == :now %>
-    <p>This <%= subject %> <%= subject == "group" ? "has no categories" : "has no transactions or assigned money" %>. It is deleted at once.</p>
+    <% if subject == "group" && count.zero? %>
+      <p>This group has no categories. It is deleted at once.</p>
+    <% else %>
+      <p>This <%= subject %> has no transactions or assigned money. It is deleted at once.</p>
+    <% end %>
+    <% if subject == "group" && count.positive? %>
+      <p>Deleting it deletes <%= pluralize(count, "category") %>, <%= hidden_count %> of them hidden.</p>
+    <% end %>
     <%= button_to "Delete #{subject}", url, method: :delete, params: { impact_digest: digest }, class: "btn btn--destructive" %>
   <% else %>
     <% if state == :replace %>
@@ -21,25 +30,33 @@
     <% else %>
       <p><%= money_with_exact(format, impact[:assigned]) %> is assigned and will return to Ready to Assign.</p>
     <% end %>
+    <% if subject == "group" %>
+      <p>Deleting it deletes <%= pluralize(count, "category") %>, <%= hidden_count %> of them hidden.</p>
+    <% end %>
     <button type="button" class="btn btn--destructive" data-dialog-id="<%= dialog_id %>" data-action="dialog#open"><%= title %></button>
     <dialog id="<%= dialog_id %>" class="dialog dialog--destructive" aria-labelledby="<%= dialog_id %>-title" data-dialog-name="<%= title %>" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
       <%= form_with url: url, method: :delete do %>
         <%= hidden_field_tag :impact_digest, digest %>
         <div class="dialog__header"><h2 class="dialog__title" id="<%= dialog_id %>-title"><%= title %></h2></div>
         <div class="dialog__body">
+          <% if errored %>
+            <% @errors.each do |message| %><p class="field__error" role="alert"><%= message %></p><% end %>
+          <% end %>
+          <% if subject == "group" %>
+            <p><%= pluralize(count, "category") %> will be deleted, <%= hidden_count %> of them hidden.</p>
+          <% end %>
           <% if state == :confirm %>
             <%= hidden_field_tag :return_assigned, "1" %>
             <p>There is money currently assigned to <%= name %>. When you delete this <%= subject == "group" ? "category group" : "category" %>, all assigned amounts will be moved to Ready to Assign.</p>
             <p>Total returned: <%= money_with_exact(format, impact[:assigned]) %></p>
           <% else %>
-            <% count = impact[:categories] %>
             <p>
               <%= subject == "group" ? "All #{count} #{'category'.pluralize(count)} in the group #{name}" : "The category #{name}" %>
               will be reassigned to the selected category:
               <%= pluralize(impact[:transactions] + impact[:split_lines], "transaction line") %>,
               <%= pluralize(impact[:scheduled_transactions], "scheduled item") %>,
               <%= money_with_exact(format, impact[:assigned]) %> assigned in all months and
-              <%= money_with_exact(format, impact[:available]) %> available.
+              <%= money_with_exact(format, impact[:available]) %> available in <%= impact[:available_month].strftime("%B %Y") %>.
               Targets of deleted categories are removed; the selected category keeps its own.
             </p>
             <div class="field">

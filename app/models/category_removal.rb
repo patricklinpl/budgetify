@@ -19,6 +19,9 @@
 # history [engineering]. Moves are not rewritten to the replacement: they keep
 # the deleted category, since rewriting would turn an earlier move between the
 # two into a move from a category to itself [reference: YNAB keeps them].
+# History moved to a replacement is recorded as one new movement per category
+# and month with an assigned amount, from the deleted category to the
+# replacement [reference: with_history.json, one movement of 10.00].
 class CategoryRemoval
   STALE = "This changed while you were looking at it. Review and try again.".freeze
 
@@ -31,12 +34,20 @@ class CategoryRemoval
     end
   end
 
-  # Counts what deleting these categories touches.
+  # Counts what deleting these categories touches. [engineering] "available"
+  # is this month's Available as the plan shows it (CategorySerializer's
+  # balance, which carries forward only while positive and restarts after an
+  # overspent month), summed over the categories; "available_month" names the
+  # month, read on fresh copies (the serializer may build unsaved month rows on
+  # a loaded category). The API's impact report carries the same value.
   def self.impact(categories)
     ids = categories.map(&:id)
+    month = Date.current.beginning_of_month
+    funding = CreditCardFunding.new(categories.first.budget) if categories.any?
     rows = MonthCategory.where(category_id: ids)
     {
       categories: categories.size,
+      hidden_categories: categories.count(&:hidden),
       transactions: Transaction.not_deleted.where(category_id: ids).count,
       split_lines: SubTransaction.not_deleted.where(category_id: ids).count,
       scheduled_transactions: ScheduledTransaction.not_deleted.where(category_id: ids).count +
@@ -47,7 +58,8 @@ class CategoryRemoval
       assigned_months: rows.where.not(budgeted: 0).count,
       activity: rows.sum(:activity),
       activity_months: rows.where("activity <> 0 OR credit_activity <> 0").count,
-      available: rows.sum(:budgeted) + rows.sum(:activity)
+      available: Category.where(id: ids).includes(:category_group).sum { |category| CategorySerializer.as_json(category, month: month, funding: funding)[:balance] },
+      available_month: month
     }
   end
 
@@ -92,6 +104,12 @@ class CategoryRemoval
     Digest::SHA256.hexdigest([ ids, counts, assigned.map { |id, month, amount| [ id, month.to_s, amount ] } ].to_json)
   end
 
+  # The notice for saved views removed because they became empty.
+  def self.views_notice(names)
+    quoted = names.map { |name| "\"#{name}\"" }.to_sentence
+    "#{'Saved view'.pluralize(names.size)} #{quoted} #{names.size == 1 ? 'was' : 'were'} removed because #{names.size == 1 ? 'it' : 'they'} became empty."
+  end
+
   # digest: nil skips the check (the API has no digest); a string must match.
   def self.delete_category!(category, replacement: nil, return_assigned: false, user: nil, digest: nil)
     new(nil, category, replacement, return_assigned, user).call(digest: digest)
@@ -111,6 +129,7 @@ class CategoryRemoval
 
   def call(digest: nil)
     result = nil
+    @removed_views = []
     Category.transaction do
       # [engineering] Read again inside the write transaction (Rails opens it
       # with BEGIN IMMEDIATE) and past the query cache, as MonthAssignment.set!
@@ -124,7 +143,7 @@ class CategoryRemoval
         return_money!(budget) if !@replacement && self.class.assigned?(impact)
         migrate!(budget) if @replacement
         remove!(budget)
-        result = impact.merge(migrated_to: @replacement&.public_id)
+        result = impact.merge(migrated_to: @replacement&.public_id, removed_views: @removed_views)
       end
     end
     result
@@ -177,8 +196,18 @@ class CategoryRemoval
       else
         links.delete_all
       end
-      SavedView.where(id: view_ids).includes(:saved_view_categories).each { |view| view.destroy! if view.saved_view_categories.empty? }
-      Account.where(paired_category_id: ids).update_all(paired_category_id: @replacement&.id)
+      @removed_views = []
+      SavedView.where(id: view_ids).includes(:saved_view_categories).each do |view|
+        next unless view.saved_view_categories.empty?
+
+        @removed_views << view.name
+        view.destroy!
+      end
+      # [engineering] A replacement already paired with another loan keeps
+      # that pairing: two loans must not share one category, so the deleted
+      # category's pairing ends instead of moving.
+      pairing = @replacement && !Account.where(paired_category_id: @replacement.id).exists? ? @replacement.id : nil
+      Account.where(paired_category_id: ids).update_all(paired_category_id: pairing)
     end
 
     def guard!(impact, digest)
@@ -209,7 +238,23 @@ class CategoryRemoval
         @categories.map(&:id).include?(@replacement.id)
     end
 
-    # Money movements are not touched (rule 4). Stored month rows add up per
+    # [reference] both with_history.json recordings hold one money movement
+    # from the deleted category to the replacement with the assigned amount
+    # (10.00). [inferred] for several months and negative amounts: one movement
+    # per category and month with an assigned amount other than zero; a
+    # negative amount goes the other way (from the replacement to the deleted
+    # category). Earlier movements stay as they are.
+    def record_move_to_replacement!(budget, row)
+      return if row.budgeted.zero?
+
+      group = budget.money_movement_groups.create!(group_created_at: Time.current, month: row.month, performed_by_user: @user)
+      budget.money_movements.create!(
+        money_movement_group: group, month: row.month, moved_at: Time.current, performed_by_user: @user, amount: row.budgeted.abs,
+        from_category: row.budgeted.positive? ? row.category : @replacement, to_category: row.budgeted.positive? ? @replacement : row.category
+      )
+    end
+
+    # Money movements already stored are not rewritten (rule 4). Stored month rows add up per
     # month, which keeps activity, credit activity, card funding and account
     # balances equal to a fresh calculation [engineering]. The replacement's
     # own target, snooze and settings stay as they are.
@@ -218,13 +263,17 @@ class CategoryRemoval
       Transaction.not_deleted.where(category_id: ids).find_each { |t| t.update!(category_id: @replacement.id) }
       SubTransaction.not_deleted.where(category_id: ids).find_each { |s| s.update!(category_id: @replacement.id) }
       ScheduledTransaction.not_deleted.where(category_id: ids).find_each { |s| s.update!(category_id: @replacement.id) }
-      ScheduledSubTransaction.where(category_id: ids).find_each { |s| s.update!(category_id: @replacement.id) }
+      lines = ScheduledSubTransaction.where(category_id: ids).includes(:scheduled_transaction).to_a
+      lines.each { |s| s.update!(category_id: @replacement.id) }
+      # A moved line stamps its schedule, so a delta request returns it.
+      lines.map(&:scheduled_transaction).uniq.each(&:save!)
       MonthCategory.where(category_id: ids).find_each do |row|
         target = MonthCategory.find_or_initialize_by(category_id: @replacement.id, month: row.month)
         target.budgeted = target.budgeted.to_i + row.budgeted
         target.activity = target.activity.to_i + row.activity
         target.credit_activity = target.credit_activity.to_i + row.credit_activity
         target.save!
+        record_move_to_replacement!(budget, row)
       end
     end
 end

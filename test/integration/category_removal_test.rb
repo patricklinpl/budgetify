@@ -105,6 +105,8 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     delete_group(@group, digest: digest_of_page)
     assert_response :unprocessable_entity
     assert_select ".plan-settings__errors", text: /Choose a replacement category/
+    assert_select "#dlg-delete-group[open], #dlg-delete-group", count: 1
+    assert_select "#dlg-delete-group .dialog__body .field__error[role=alert]", text: /Choose a replacement category/
     assert_equal before, snapshot(category)
 
     delete_group(@group, digest: digest_of_page, replacement_id: @dest.public_id)
@@ -117,6 +119,138 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     assert @group.reload.deleted?
     assert category.reload.deleted?
     assert_equal 0, MonthCategory.where(category_id: category.id).count
+    # [reference] with_history.json: one movement from the deleted category to the replacement, 10.00.
+    move = @plan.money_movements.order(:id).last
+    assert_equal [ category.id, @dest.id, 10_000, @month ], [ move.from_category_id, move.to_category_id, move.amount, move.month ]
+  end
+
+  test "[inferred] one movement per category and month with an assigned amount, a negative one the other way, none for zero" do
+    category = @group.categories.create!(budget: @plan, name: "Several")
+    MonthCategory.create!(category: category, month: @month.prev_month, budgeted: 4_000)
+    MonthCategory.create!(category: category, month: @month, budgeted: -1_500)
+    MonthCategory.create!(category: category, month: @month.next_month, budgeted: 0, activity: 0)
+    spend(category, -100)
+    assert_difference -> { @plan.money_movements.count }, 2 do
+      delete_category(category, digest: digest_for_category(category), replacement_id: @dest.public_id)
+    end
+    moves = @plan.money_movements.order(:id).last(2).map { |m| [ m.month, m.from_category_id, m.to_category_id, m.amount ] }
+    assert_equal [ [ @month.prev_month, category.id, @dest.id, 4_000 ], [ @month, @dest.id, category.id, 1_500 ] ], moves
+  end
+
+  test "[engineering] the dialog shows this month's available, names the month, and ignores later months" do
+    category = @group.categories.create!(budget: @plan, name: "AUD Future")
+    MonthAssignment.set!(budget: @plan, category: category, month: @month, amount: 3_000, user: @user)
+    MonthAssignment.set!(budget: @plan, category: category, month: @month.next_month, amount: 25_000, user: @user)
+    spend(category, -1_000)
+    get edit_users_budget_category_path(@plan.public_id, category.public_id)
+    assert_select "#dlg-delete-category", text: /\$2\.00\s+available in #{@month.strftime('%B %Y')}/
+    assert_select "#dlg-delete-category", text: /\$28\.00\s+assigned in all months/
+    delete_category(category, digest: digest_of_page)
+    assert_equal 2_000, response.parsed_body.then { CategoryRemoval.impact([ category ])[:available] }
+  end
+
+  test "[engineering] an overspent month last month restarts at zero in the dialog" do
+    category = @group.categories.create!(budget: @plan, name: "Overspent")
+    spend(category, -20_000, date: @month.prev_month)
+    MonthAssignment.set!(budget: @plan, category: category, month: @month, amount: 6_000, user: @user)
+    spend(category, -1_000)
+    get edit_users_budget_category_path(@plan.public_id, category.public_id)
+    assert_select "#dlg-delete-category", text: /\$5\.00\s+available in/
+    assert_equal 5_000, CategoryRemoval.impact([ category ])[:available]
+  end
+
+  test "[engineering] every state says how many categories go and how many are hidden" do
+    empty = @plan.category_groups.create!(name: "Empty")
+    get edit_users_budget_category_group_path(@plan.public_id, empty.public_id)
+    assert_select "#removal p", text: "This group has no categories. It is deleted at once."
+
+    plain = @plan.category_groups.create!(name: "Two")
+    plain.categories.create!(budget: @plan, name: "Shown")
+    plain.categories.create!(budget: @plan, name: "Tucked", hidden: true, goal_type: "NEED", goal_target: 1_000)
+    get edit_users_budget_category_group_path(@plan.public_id, plain.public_id)
+    assert_select "#removal", text: /This group has no transactions or assigned money/
+    assert_select "#removal", text: /Deleting it deletes 2 categories, 1 of them hidden/
+    assert_select "#removal", text: /has no categories/, count: 0
+
+    MonthAssignment.set!(budget: @plan, category: plain.categories.first, month: @month, amount: 1_000, user: @user)
+    get edit_users_budget_category_group_path(@plan.public_id, plain.public_id)
+    assert_select "#dlg-delete-group", text: /2 categories will be deleted, 1 of them hidden/
+
+    spend(plain.categories.first, -100)
+    get edit_users_budget_category_group_path(@plan.public_id, plain.public_id)
+    assert_select "#dlg-delete-group", text: /2 categories will be deleted, 1 of them hidden/
+  end
+
+  test "MonthAssignment.set! writes nothing for a deleted category and returns the error" do
+    category = @group.categories.create!(budget: @plan, name: "Gone soon")
+    stale = Category.find(category.id)
+    category.update!(deleted: true)
+    saved = assert_no_difference([ -> { MonthCategory.count }, -> { MoneyMovement.count } ]) do
+      MonthAssignment.set!(budget: @plan, category: stale, month: @month, amount: 5_000, user: @user)
+    end
+    assert_equal [ "The category was deleted" ], saved.errors.full_messages
+  end
+
+  test "[engineering] a replacement already paired with another loan keeps it; the deleted category's pairing ends" do
+    kept = @group.categories.create!(budget: @plan, name: "Kept loan")
+    gone = @group.categories.create!(budget: @plan, name: "Gone loan")
+    loan_a = Account.open!(budget: @plan, attributes: { "name" => "Loan A", "type" => "autoLoan", "balance" => 0, "paired_category_id" => kept.id })
+    loan_b = Account.open!(budget: @plan, attributes: { "name" => "Loan B", "type" => "autoLoan", "balance" => 0, "paired_category_id" => gone.id })
+    spend(gone, -100)
+    delete_category(gone, digest: digest_for_category(gone), replacement_id: kept.public_id)
+    assert_equal kept.id, loan_a.reload.paired_category_id
+    assert_nil loan_b.reload.paired_category_id
+  end
+
+  test "[engineering] a pairing moves to a replacement that is not paired" do
+    gone = @group.categories.create!(budget: @plan, name: "Gone loan")
+    loan = Account.open!(budget: @plan, attributes: { "name" => "Loan", "type" => "autoLoan", "balance" => 0, "paired_category_id" => gone.id })
+    spend(gone, -100)
+    delete_category(gone, digest: digest_for_category(gone), replacement_id: @dest.public_id)
+    assert_equal @dest.id, loan.reload.paired_category_id
+  end
+
+  test "[engineering] the notice names a saved view removed because it became empty" do
+    category = @group.categories.create!(budget: @plan, name: "Only member")
+    @plan.saved_views.create!(name: "Doomed view").saved_view_categories.create!(category: category)
+    delete_category(category, digest: digest_for_category(category))
+    assert_redirected_to users_budget_path(@plan.public_id)
+    assert_equal "Category deleted. Saved view \"Doomed view\" was removed because it became empty.", flash[:notice]
+  end
+
+  test "a schedule line added after the page was shown refuses the deletion with nothing written" do
+    category = @group.categories.create!(budget: @plan, name: "Scheduled")
+    MonthAssignment.set!(budget: @plan, category: category, month: @month, amount: 1_000, user: @user)
+    get edit_users_budget_category_path(@plan.public_id, category.public_id)
+    digest = digest_of_page
+    parent = @plan.scheduled_transactions.create!(account: @account, date_first: Date.current.tomorrow, date_next: Date.current.tomorrow, frequency: "monthly", amount: -500)
+    parent.scheduled_sub_transactions.create!(category: category, amount: -500)
+    before = snapshot(category)
+    delete_category(category, digest: digest, return_assigned: "1")
+    assert_response :unprocessable_entity
+    assert_select ".plan-settings__errors", text: /This changed while you were looking at it/
+    assert_not category.reload.deleted?
+    assert_equal before, snapshot(category)
+  end
+
+  test "a deleted schedule line is not history and stays untouched" do
+    category = @group.categories.create!(budget: @plan, name: "Scheduled")
+    parent = @plan.scheduled_transactions.create!(account: @account, date_first: Date.current.tomorrow, date_next: Date.current.tomorrow, frequency: "monthly", amount: -500)
+    line = parent.scheduled_sub_transactions.create!(category: category, amount: -500)
+    line.update!(deleted: true)
+    assert_equal 0, CategoryRemoval.impact([ category ])[:scheduled_transactions]
+    assert_equal :now, CategoryRemoval.state(CategoryRemoval.impact([ category ]))
+    delete_category(category, digest: digest_for_category(category))
+    assert category.reload.deleted?
+  end
+
+  test "moving a split schedule's line stamps its schedule so a delta request returns it" do
+    category = @group.categories.create!(budget: @plan, name: "Scheduled")
+    parent = @plan.scheduled_transactions.create!(account: @account, date_first: Date.current.tomorrow, date_next: Date.current.tomorrow, frequency: "monthly", amount: -500)
+    parent.scheduled_sub_transactions.create!(category: category, amount: -500)
+    stamp = parent.reload.knowledge
+    delete_category(category, digest: digest_for_category(category), replacement_id: @dest.public_id)
+    assert_operator parent.reload.knowledge, :>, stamp
   end
 
   test "a group of four with a hidden category, history, targets, other months and a move between it and the replacement" do
@@ -171,7 +305,7 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     assert_equal @dest.id, line.reload.category_id
     assert_equal [ "NEED", 7_000 ], [ @dest.reload.goal_type, @dest.goal_target ], "the replacement keeps its own target"
     assert MonthCategory.find_by!(category_id: @dest.id, month: last).snoozed
-    assert_equal moves_before, @plan.money_movements.order(:id).map(&:attributes), "moves keep the deleted category"
+    assert_equal moves_before, @plan.money_movements.order(:id).first(moves_before.size).map(&:attributes), "earlier moves keep the deleted category"
     assert_equal [ [ @dest.id ] ], view.reload.saved_view_categories.pluck(:category_id).then { |x| [ x.uniq ] }
     assert_equal [ @dest.id ], only.reload.saved_view_categories.pluck(:category_id)
     assert_equal 0, SavedViewCategory.where(category_id: ids).count

@@ -167,6 +167,30 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
     assert_no_selector "#removal_replacement_id"
   end
 
+  test "CAT-04 delete impact separates future assignment from this month's available amount" do
+    user = users(:one)
+    plan = PlanLifecycle.create_plan(user, name: "Delete impact available")
+    Account.open!(budget: plan, attributes: { "name" => "Everyday Checking", "type" => "checking", "balance" => 1_000_000 })
+    group = plan.category_groups.not_deleted.where(internal: false).first
+    source = group.categories.create!(budget: plan, name: "AUD Future")
+    group.categories.create!(budget: plan, name: "AUD Keep")
+    current_month = Date.current.beginning_of_month
+    MonthAssignment.set!(budget: plan, category: source, month: current_month, amount: 3_000, user: user)
+    MonthAssignment.set!(budget: plan, category: source, month: current_month.next_month, amount: 25_000, user: user)
+    writer = TransactionWriter.new(plan)
+    writer.persist_new!(writer.build("account_id" => plan.accounts.first.public_id, "date" => Date.current.iso8601,
+      "payee_name" => "AUD Shop", "amount" => -1_000, "category_id" => source.public_id, "cleared" => "uncleared", "approved" => true))
+
+    sign_in_and_open(plan, user)
+    visit edit_users_budget_category_path(plan.public_id, source.public_id)
+    open_delete_dialog
+    within("#dlg-delete-category") do
+      assert_text "$28.00 assigned in all months"
+      assert_text "$2.00 available in #{current_month.strftime('%B %Y')}"
+      assert_no_text "$27.00"
+    end
+  end
+
   test "CAT-04 card vector: two card transactions, migration keeps both payment availabilities" do
     travel_to Time.zone.local(2026, 12, 15, 12) do
       user = users(:one)
