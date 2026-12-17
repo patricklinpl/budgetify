@@ -53,6 +53,7 @@ class CoverOverspending
       Category.where(id: [ target.id, source.id ]).order(:id).lock.to_a
       # Either may have been deleted or hidden since the page was opened (#408).
       raise Refused, "Choose a different category to cover from." unless eligible(budget).exists?(id: source.id)
+      # [engineering] A hidden overspent category can still be covered.
       raise Refused, "The category to cover was deleted." unless budget.categories.not_deleted.exists?(id: target.id)
       needed = deficit(budget, target, month)
       raise Refused, "#{target.name} is not overspent, so there is nothing to cover." if needed.zero?

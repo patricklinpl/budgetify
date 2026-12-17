@@ -117,6 +117,8 @@ class MoneyMove
       record!(history, :assign, before, after) if saved.errors.empty? && before != after
       saved
     end
+  rescue ActiveModel::RangeError
+    raise Refused, "That amount is too large."
   end
 
   def self.record!(history, kind, before, after)

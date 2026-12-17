@@ -54,6 +54,8 @@ module Users
 
       redirect_with_money_notice users_budget_path(@budget.public_id),
         "#{@category.name} assigned ", { "money" => @budget.currency_format.format_milliunits(parsed.milliunits) }, "."
+    rescue MoneyMove::Refused => e
+      render_assign_error(text, e.message)
     end
 
     # Cover Overspending (#57 MONEY-04): full deficit coverage only. The page
@@ -314,6 +316,7 @@ module Users
 
     private
       def render_assign_error(text, message)
+        @month = Date.current.beginning_of_month
         @show_hidden = false
         @grid, @hidden_count = PlanGrid.build(@budget)
         @overspent_chip_count, @overspent_chip_kind = PlanGrid.overspent_chip(@grid, budget: @budget, month: Date.current.beginning_of_month)

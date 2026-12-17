@@ -30,6 +30,21 @@ class MoveMoneySystemTest < ApplicationSystemTestCase
     field.send_keys(:enter)
   end
 
+  test "the Available pill keeps its color and has no underline as a link in a narrow window" do
+    assign(@groceries, "100")
+    assert_text "Groceries assigned $100.00"
+    [ 1400, 500 ].each do |width|
+      page.current_window.resize_to(width, 900)
+      link, inner = page.evaluate_script(<<~JS)
+        (() => { const a = document.querySelector("a.budget-grid__move"), s = getComputedStyle(a);
+          return [[s.textDecorationLine, s.color], getComputedStyle(a.closest("td")).color]; })()
+      JS
+      assert_equal [ "none", inner ], link, "at #{width} px"
+    end
+  ensure
+    page.current_window.resize_to(*DESKTOP_WINDOW)
+  end
+
   test "assign, move and cover, then Undo and Redo each, in the browser" do
     assign(@groceries, "100")
     assert_text "Groceries assigned $100.00"

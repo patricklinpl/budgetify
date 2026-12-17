@@ -183,6 +183,17 @@ class MoveMoneyTest < ActionDispatch::IntegrationTest
     assert_equal before, MonthCategory.find_by(category: @groceries, month: @month).budgeted
   end
 
+  test "[engineering] a typed amount past the storage limit is refused on the plan page, also with a dated target on it" do
+    @dining.update!(goal_type: "TBD", goal_target: 50_000, goal_target_date: @month.next_month.end_of_month)
+    MonthCategory.find_or_create_by!(category: @groceries, month: @month).update_columns(budgeted: (2**63) - 1)
+    [ "-5", "9223372036854775.808" ].each do |text|
+      patch assign_users_budget_category_path(@budget.public_id, @groceries.public_id), params: { assigned: { amount: text } }
+      assert_response :unprocessable_entity
+      assert_match(/Nothing was changed\./, css_select("[role=alert]").map(&:text).join(" "))
+      assert_equal (2**63) - 1, MonthCategory.find_by(category: @groceries, month: @month).budgeted
+    end
+  end
+
   test "the page's query count does not grow with the destinations" do
     path = move_users_budget_category_path(@budget.public_id, @groceries.public_id)
     get path
