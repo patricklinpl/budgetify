@@ -92,7 +92,7 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
     assert_select ".shell-header--plan .shell-pill-amount", ActionController::Base.helpers.number_to_currency(api / 1000.0)
   end
 
-  test "Ready to Assign distinguishes positive, zero and negative without offering an action" do
+  test "Ready to Assign distinguishes positive, zero and negative without offering an action beyond the breakdown" do
     month = Date.current.beginning_of_month
     [ [ 10_000, "positive", "$90.00", "Ready to Assign" ],
       [ 100_000, "zero", "$0.00", "All Money Assigned" ],
@@ -103,8 +103,10 @@ class PlanSummaryValuesTest < ActionDispatch::IntegrationTest
         assert_select ".shell-pill-amount", amount
         assert_select ".shell-pill-label", label
         assert_select ".shell-pill-check[aria-hidden='true']", count: state == "zero" ? 1 : 0
-        assert_select "button, a, [tabindex], [role=button]", count: 0
       end
+      # #410: the pill only opens the breakdown. [unverified] YNAB's Fix This button is not built.
+      assert_select ".shell-pill-group a, .shell-pill-group [role=button], .shell-pill-group [tabindex]", count: 0
+      assert_select ".shell-pill-group button", count: 1
     end
   end
 

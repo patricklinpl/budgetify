@@ -885,3 +885,19 @@ a.shell-chip { text-decoration: none; }
 .payee-hidden > summary .payee-list__heading { display: inline; }
 .payee-combine-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; max-width: 40rem; }
 .payee-list { max-width: 48rem; }
+
+/* Ready to Assign breakdown and over-assigned warning (#410). The pill becomes
+   a button that opens the anchored popover; the warning sits under it. */
+.shell-pill-group { display: grid; gap: var(--space-1); justify-items: start; }
+.shell-pill-group > .popover { display: block; }
+.shell-pill--button { font: inherit; text-align: start; cursor: pointer; inline-size: max-content; }
+.shell-pill--button:focus-visible { outline: var(--border-width-focus, 2px) solid var(--color-focus-ring, currentColor); outline-offset: 2px; }
+.shell-pill-warning { margin: 0; font-size: var(--font-size-sm); color: var(--color-status-negative-text); font-weight: var(--font-weight-bold); }
+.ready-breakdown__link { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.ready-breakdown__panel { min-inline-size: min(22rem, 90vw); }
+.ready-breakdown__title { margin: 0 0 var(--space-2); font-size: var(--font-size-md); }
+.ready-breakdown__lines { margin: 0; display: grid; gap: var(--space-1); }
+.ready-breakdown__line { display: flex; justify-content: space-between; gap: var(--space-4); }
+.ready-breakdown__line dt, .ready-breakdown__line dd { margin: 0; }
+.ready-breakdown__line dd { font-variant-numeric: tabular-nums; text-align: end; }
+.ready-breakdown__line--total { border-block-start: var(--border-width) solid var(--color-border); padding-block-start: var(--space-1); font-weight: var(--font-weight-bold); }

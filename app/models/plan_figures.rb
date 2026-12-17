@@ -52,9 +52,11 @@ class PlanFigures
     ids = categories.map(&:id)
     shown = grid.reject { |group| group[:group].hidden }.flat_map { |group| group[:rows].map { |row| row[:category] } }.reject(&:hidden)
     funding = CreditCardFunding.new(budget)
+    ready = ReadyToAssign.for(budget, month)
     averages = AutoAssignHistory.averages(shown, month: month)
     {
-      ready_to_assign: ReadyToAssign.for(budget, month).total,
+      ready_to_assign: ready.total,
+      ready_to_assign_lines: ready.lines,
       left_over: available - assigned - activity,
       assigned: assigned,
       activity: activity,

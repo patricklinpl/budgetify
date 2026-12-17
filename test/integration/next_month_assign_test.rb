@@ -167,6 +167,39 @@ class NextMonthAssignTest < ActionDispatch::IntegrationTest
     assert_equal 40_000, assigned(@transportation, @january)
   end
 
+  test "[reference] below 0.00 the header says so; at 0.00 and above it does not; no Fix This button [unverified]" do
+    MonthAssignment.set!(budget: @budget, category: @transportation, month: @december, amount: 910_000, user: @user)
+    get users_budget_path(@budget.public_id)
+    assert_select ".shell-pill-amount", text: "-$80.00"
+    assert_select ".shell-pill-warning", text: "You assigned more than you have"
+    assert_select "button, a", text: /Fix This/, count: 0
+
+    MonthAssignment.set!(budget: @budget, category: @transportation, month: @december, amount: 830_000, user: @user)
+    get users_budget_path(@budget.public_id)
+    assert_select ".shell-pill-warning", count: 0
+    MonthAssignment.set!(budget: @budget, category: @transportation, month: @december, amount: 0, user: @user)
+    get users_budget_path(@budget.public_id)
+    assert_select ".shell-pill-warning", count: 0
+  end
+
+  test "the breakdown lists the lines with signed amounts and the total, in the header and on the month page" do
+    assign("40")
+    get users_budget_path(@budget.public_id)
+    assert_select "button[data-testid=ready-breakdown-trigger][aria-haspopup=dialog]"
+    assert_select "#ready-breakdown-panel[hidden][role=dialog]"
+    assert_select "#ready-breakdown-panel dt", text: "Inflows to Ready to Assign"
+    assert_select "#ready-breakdown-panel dd", text: "+$1,000.00"
+    assert_select "#ready-breakdown-panel dt", text: "Assigned in future"
+    assert_select "#ready-breakdown-panel dd", text: "-$40.00"
+    assert_select ".ready-breakdown__line--total dd", text: "$790.00"
+
+    get users_budget_path(@budget.public_id, month: @token)
+    assert_select "#ready-breakdown-panel dt", text: "Ready to Assign left over from December"
+    assert_select "#ready-breakdown-panel dd", text: "+$830.00"
+    assert_select "#ready-breakdown-panel dt", text: "Cash overspending in December"
+    assert_select ".ready-breakdown__line--total dd", text: "$750.00"
+  end
+
   test "the Move money page and Auto-Assign use the same total" do
     MonthAssignment.set!(budget: @budget, category: @transportation, month: @december, amount: 5_000, user: @user)
     assign("40")

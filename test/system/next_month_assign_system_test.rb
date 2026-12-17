@@ -26,27 +26,34 @@ class NextMonthAssignSystemTest < ApplicationSystemTestCase
   test "assign in next month changes both months, Undo restores them, and the breakdown opens and closes with Escape" do
     visit users_budget_path(@plan.public_id, month: @january.strftime("%Y-%m"))
     assert_selector "[data-controller~=field][data-field-ready=true]", minimum: 1, visible: :all
-    assert_selector "dd.money", text: "$1,000.00"
+    assert_selector "dd.money button", text: "$1,000.00"
 
     find("[data-testid='assigned-editor-#{@category.public_id}']").click
     field = find_field("Assigned for Zebra fund")
     field.set("40")
     field.send_keys(:enter)
-    assert_selector "dd.money", text: "$960.00"
+    assert_selector "dd.money button", text: "$960.00"
     assert_selector "[data-testid='assigned-editor-#{@category.public_id}']", text: "$40.00"
 
     visit users_budget_path(@plan.public_id)
     assert_equal "$960.00", header_amount
     find("a[aria-label='Next month']").click
-    assert_selector "dd.money", text: "$960.00"
+    assert_selector "dd.money button", text: "$960.00"
 
     find("[data-testid='assigned-editor-#{@category.public_id}']").click
     find_field("Assigned for Zebra fund").set("55")
     find_field("Assigned for Zebra fund").send_keys(:enter)
     assert_selector "[data-testid='assigned-editor-#{@category.public_id}']", text: "$55.00"
-    assert_selector "dd.money", text: "$945.00"
+    assert_selector "dd.money button", text: "$945.00"
     click_button "Undo"
     assert_selector "[data-testid='assigned-editor-#{@category.public_id}']", text: "$40.00"
-    assert_selector "dd.money", text: "$960.00"
+    assert_selector "dd.money button", text: "$960.00"
+
+    find("[data-testid=ready-breakdown-trigger]").click
+    assert_selector "#ready-breakdown-panel", visible: :visible
+    assert_selector "#ready-breakdown-panel dt", text: "Ready to Assign left over from #{@december.strftime('%B')}"
+    find("[data-testid=ready-breakdown-trigger]").send_keys(:escape)
+    assert_no_selector "#ready-breakdown-panel", visible: :visible
+    assert_equal find("[data-testid=ready-breakdown-trigger]").native, page.driver.browser.switch_to.active_element
   end
 end
