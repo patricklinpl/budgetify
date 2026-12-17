@@ -3,13 +3,12 @@ import { Controller } from "@hotwired/stimulus"
 // Searchable checkbox tree for report filters (#312). The markup is a plain
 // <details> with a form submit button, so Done works before this controller
 // connects; this adds the search box, group checkboxes, Select All/None and
-// Cancel, which puts back what was ticked when the panel opened.
+// Reset on popover dismissal puts back what was ticked when it opened.
 export default class extends Controller {
   static targets = [ "search", "group", "item", "box" ]
 
   connect() {
     this.element.dataset.filterPickerReady = "true"
-    this.element.addEventListener("toggle", () => { if (this.element.open) this.snapshot() })
     if (this.element.open) this.snapshot()
     this.syncGroups()
   }
@@ -35,12 +34,11 @@ export default class extends Controller {
   selectAll() { this.setVisible(true) }
   selectNone() { this.setVisible(false) }
 
-  cancel() {
+  reset() {
     this.boxTargets.forEach((box, i) => { box.checked = this.saved ? this.saved[i] : box.defaultChecked })
     this.syncGroups()
     this.searchTarget.value = ""
     this.search()
-    this.element.open = false
   }
 
   setVisible(checked) {
