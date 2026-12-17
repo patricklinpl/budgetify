@@ -37,7 +37,9 @@ class MonthAssignmentConcurrencyTest < ActiveSupport::TestCase
 
     assert_equal [ [], [] ], results.map { |r| r[:value].errors.full_messages }
     assert_equal 1, rows.count
-    assert_equal results.last[:value].budgeted, rows.first.budgeted
+    # Either request may run first; the second moves the difference from what
+    # the first stored.
+    assert_includes [ [ 10_000, 15_000 ], [ 25_000, -15_000 ] ], signed_movements
     assert_equal rows.first.budgeted, moved_into_category
   end
 
@@ -51,7 +53,9 @@ class MonthAssignmentConcurrencyTest < ActiveSupport::TestCase
 
     assert_equal [ [], [] ], results.map { |r| r[:value].errors.full_messages }
     assert_equal 1, rows.count
-    assert_equal results.last[:value].budgeted, rows.first.budgeted
+    # Either request may run first; the second moves the difference from what
+    # the first stored.
+    assert_includes [ [ 5_000, 5_000, 15_000 ], [ 5_000, 20_000, -15_000 ] ], signed_movements
     assert_equal rows.first.budgeted, moved_into_category
   end
 
@@ -66,7 +70,7 @@ class MonthAssignmentConcurrencyTest < ActiveSupport::TestCase
       }
     )
 
-    assert_equal [], results.first[:value].errors.full_messages
+    assert_equal [], results.find { |r| r[:index] == 0 }[:value].errors.full_messages
     assert_equal 1, rows.count
     assert_equal 10_000, rows.first.budgeted
     assert_equal(-4_000, rows.first.activity)
@@ -90,16 +94,23 @@ class MonthAssignmentConcurrencyTest < ActiveSupport::TestCase
 
   test "an invalid assignment returns its errors and writes nothing, also inside a caller's transaction" do
     saved = MonthCategory.transaction do
+      @category.update!(name: "Rent and utilities")
       MonthAssignment.set!(budget: @budget, category: @category, month: nil, amount: 10_000, user: @user)
     end
 
     assert_predicate saved.errors, :any?
+    assert_equal "Rent and utilities", @category.reload.name
     assert_equal 0, rows.count
     assert_equal 0, MoneyMovement.where(budget_id: @budget.id).count
   end
 
   private
     def rows = MonthCategory.uncached { MonthCategory.where(category_id: @category.id, month: @month).order(:id) }
+
+    # What each movement did to the category, in the order they were written.
+    def signed_movements
+      MoneyMovement.uncached { MoneyMovement.where(budget_id: @budget.id).order(:id).map { |m| m.to_category_id == @category.id ? m.amount : -m.amount } }
+    end
 
     def moved_into_category
       MoneyMovement.uncached do
@@ -109,8 +120,8 @@ class MonthAssignmentConcurrencyTest < ActiveSupport::TestCase
     end
 
     # Runs the two actions on their own connections and returns
-    # [{ value:, order: }, ...] in the order they finished (the order their
-    # writes happened, as the second one waits for the first one's lock).
+    # [{ value:, index: }, ...] in the order they finished, which is not
+    # certain to be the order they wrote in. `index` says which action it was.
     def race(first, second)
       state = { mutex: Mutex.new, cv: ConditionVariable.new, looked: 0, finished: [] }
       subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
