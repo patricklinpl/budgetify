@@ -879,6 +879,13 @@ a.shell-chip { text-decoration: none; }
 .payee-list__suggestions { grid-column: 2 / -1; }
 .payee-list__suggestions summary { cursor: pointer; font-size: var(--font-size-sm, 0.875rem); }
 .payee-list__action { margin: 0; }
+.payee-rules { grid-column: 2 / -1; display: grid; gap: 0.5rem; }
+.payee-rules__title { margin: 0; font-size: var(--font-size-md, 1rem); }
+.payee-rules__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.payee-rules__rule { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.payee-rules__form { display: flex; flex-wrap: wrap; align-items: start; gap: 0.5rem; margin: 0; }
+.payee-rules__form .field { flex: 1 1 10rem; min-width: 0; }
+.payee-rules__text { overflow-wrap: anywhere; }
 .payee-list__heading { margin: var(--space-4, 1rem) 0 var(--space-2, 0.5rem); font-size: var(--font-size-lg, 1.125rem); }
 .payee-hidden > summary { cursor: pointer; list-style-position: inside; }
 .payee-hidden > summary .payee-list__heading { display: inline; }
