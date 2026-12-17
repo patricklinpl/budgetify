@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 
 // Register row selection (#309). Shows a bottom bar with the selected count.
 export default class extends Controller {
-  static targets = [ "row", "all", "bar", "count", "exportLabel", "clearFlag", "flagItem", "total", "totalAmount" ]
+  static targets = [ "row", "all", "bar", "count", "exportLabel", "clearFlag", "flagItem", "total", "totalAmount", "approve", "reject", "match", "unmatch" ]
   static values = { currencyFormat: Object }
 
   connect() {
@@ -38,6 +38,13 @@ export default class extends Controller {
     const colors = new Set(selected.map((box) => box.dataset.flagColor || ""))
     this.flagItemTargets.forEach((item) => item.setAttribute("aria-checked", String(colors.size === 1 && colors.has(item.dataset.flagColor))))
     if (this.hasClearFlagTarget) this.clearFlagTarget.hidden = !selected.some((box) => box.dataset.flagged === "true")
+    // #415 Approve and Reject need a row that needs approval, Match exactly two rows,
+    // Unmatch only matched rows. The server refuses with a reason in any case.
+    const needsApproval = selected.some((box) => box.dataset.approved === "false")
+    if (this.hasApproveTarget) this.approveTarget.hidden = !needsApproval
+    if (this.hasRejectTarget) this.rejectTarget.hidden = !needsApproval
+    if (this.hasMatchTarget) this.matchTarget.hidden = n !== 2
+    if (this.hasUnmatchTarget) this.unmatchTarget.hidden = !(n > 0 && selected.every((box) => box.dataset.matched === "true"))
     this.allTarget.checked = n > 0 && n === this.rowTargets.length
     this.allTarget.indeterminate = n > 0 && n < this.rowTargets.length
   }

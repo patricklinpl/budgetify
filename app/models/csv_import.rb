@@ -405,7 +405,9 @@ class CsvImport
   #    5 or more letters ("STARBUCKS COFFEE" becomes "Starbucks Coffee"). Names with a
   #    short word or an "&" ("IKEA", "H&M", "AT&T", "CVS PHARMACY") are left as written.
   # The bank text stays on the transaction as its original import payee.
-  def clean_payee(original)
+  def clean_payee(original) = self.class.clean_payee(original)
+
+  def self.clean_payee(original)
     text = original.squish.gsub(/\s*#\s*\d+\b/, "").sub(/(\s+\d{5,})+\z/, "").squish
     return original.squish if text.empty?
     words = text.split
@@ -466,7 +468,7 @@ class CsvImport
         end
         if (earlier = imported_by_fitid[row.import_id])
           file_fitids << row.import_id
-          match_earlier_import(row, earlier, existing_rows)
+          match_earlier_import(row, earlier)
           next
         end
         file_fitids << row.import_id
@@ -497,8 +499,9 @@ class CsvImport
     enrich(rows.select { |r| r.status == :new })
   end
 
-  def match_earlier_import(row, earlier, existing_rows)
-    shown = earlier.deleted && earlier.matched_transaction_id ? existing_rows.find { |t| t.id == earlier.matched_transaction_id } : earlier
+  def match_earlier_import(row, earlier)
+    # The typed row may be a transfer, which existing_rows leaves out, so it is read through the link.
+    shown = earlier.deleted && earlier.matched_transaction_id ? earlier.matched_transaction : earlier
     if shown.nil? || shown.deleted
       row.status = :skipped
       row.reason = "Already imported and then deleted: same FITID (#{row.fitid})"

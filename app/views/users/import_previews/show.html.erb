@@ -50,7 +50,7 @@
     <%= form_with url: users_budget_account_import_confirm_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form import-confirm", data: { turbo: false } do %>
       <input type="hidden" name="draft" value="<%= @draft.token %>">
       <input type="hidden" name="digest" value="<%= @digest %>">
-      <p class="import-confirm__note">Import adds <%= counts.fetch(:new, 0) %> new (<%= @bank_file ? "cleared" : "uncleared" %>, not approved, with the payee's usual category when it has one) and links <%= counts.fetch(:matched, 0) %> matched. Skipped rows<%= " and the #{@result.problems.size} lines with problems" if @result.problems.any? %> are not imported.<%= " Rows matched to a transaction already imported add nothing." if counts[:already_imported] %> Undo reverses the whole import.</p>
+      <p class="import-confirm__note">Import adds <%= counts.fetch(:new, 0) %> new (cleared, not approved, with the payee's usual category when it has one; an inflow whose payee has none goes to Ready to Assign where the account offers it) and links <%= counts.fetch(:matched, 0) %> matched (a matched transaction you entered becomes cleared). Skipped rows<%= " and the #{@result.problems.size} lines with problems" if @result.problems.any? %> are not imported.<%= " Rows matched to a transaction already imported add nothing." if counts[:already_imported] %> Undo reverses the whole import.</p>
       <button class="btn btn--primary" type="submit">Import <%= counts.fetch(:new, 0) + counts.fetch(:matched, 0) %> transactions</button>
     <% end %>
   <% end %>

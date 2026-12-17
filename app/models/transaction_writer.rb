@@ -468,6 +468,49 @@ class TransactionWriter
     SubTransaction.not_deleted.find_by(transfer_transaction_id: transaction.id)
   end
 
+  # #415 Approve: sets the approval mark and nothing else. No date, amount,
+  # category, payee, activity, balance or loan interest is written or derived
+  # again; each changed row is saved once, so it gets its own new knowledge value.
+  # The other side of a transfer, and the counterparts of a split's transfer
+  # lines, follow as sync_transfer! mirrors approval for an edit [engineering].
+  # Returns false when the row was already approved. Run inside group! (one
+  # Undo step) and a database transaction.
+  def approve!(transaction)
+    return false if transaction.approved
+
+    mirrored_rows(transaction).each { |row| row.update!(approved: true) unless row.approved }
+    true
+  end
+
+  # #415 Changes the cleared state of a live row with its balances: the row's
+  # effects are taken back, the state is written on that row ONLY, and the
+  # effects are applied again. The other side of a transfer and the counterparts
+  # of split transfer lines keep their own state: [reference]
+  # fixtures/undocumented/loans/payment/record_payment_from_checking.json shows
+  # the two sides of a transfer with different cleared states. `approved` is
+  # written too when given, on that row only, as an import match does on main.
+  # Used by match and unmatch.
+  def set_cleared!(transaction, cleared, approved: nil)
+    apply_all_amounts!(transaction, -1)
+    attributes = { cleared: cleared }
+    attributes[:approved] = approved unless approved.nil?
+    transaction.update!(attributes)
+    apply_all_amounts!(transaction, +1)
+  end
+
+  # The payee of that name (found ignoring case, or created), for a caller that
+  # sets a payee from a bank's text. Nil for a blank name.
+  def payee_for(name)
+    name.present? ? payee_named(name) : nil
+  end
+
+  # The row and the live rows that mirror its cleared and approved state: the
+  # other side of a transfer and the counterparts of split transfer lines.
+  def mirrored_rows(transaction)
+    pair = transaction.transfer_transaction
+    [ transaction, (pair unless pair.nil? || pair.deleted), *sub_transfer_pairs(transaction) ].compact
+  end
+
   # Applies (or reverses, with sign -1) this transaction's account and
   # category effects, its subtransactions', its transfer pair's (and the pair's
   # own subtransactions') and the counterparts of split-transfer children of
