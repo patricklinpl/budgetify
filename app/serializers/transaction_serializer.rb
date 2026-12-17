@@ -9,12 +9,12 @@ class TransactionSerializer
     new(transaction).summary_as_json
   end
 
-  def self.detail_as_json(transaction)
+  def self.detail_as_json(transaction, parent_tombstone: false)
     new(transaction).summary_as_json.merge(
       account_name: transaction.account.name,
       payee_name: transaction.payee&.name,
       category_name: transaction.sub_transactions.exists? ? "Split" : transaction.category&.name,
-      subtransactions: transaction.sub_transactions.not_deleted.map { |sub| SubTransactionSerializer.as_json(sub) }
+      subtransactions: transaction.sub_transactions.not_deleted.map { |sub| SubTransactionSerializer.as_json(sub, parent_tombstone: parent_tombstone) }
     )
   end
 
@@ -50,7 +50,7 @@ class TransactionSerializer
       import_payee_name: nil,
       import_payee_name_original: nil,
       debt_transaction_type: nil,
-      deleted: sub.deleted,
+      deleted: sub.deleted || transaction.deleted,
       type: "subtransaction",
       parent_transaction_id: transaction.public_id,
       account_name: transaction.account.name,
