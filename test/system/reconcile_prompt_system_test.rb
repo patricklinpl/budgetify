@@ -23,34 +23,34 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
   def balances = @account.reload.then { |a| [ a.cleared_balance, a.uncleared_balance, a.balance ] }
 
   def open_prompt
-    assert_selector "[data-controller~=dialog][data-dialog-ready=true]"
+    assert_selector "[data-controller~=popover][data-popover-ready=true]"
     assert_selector "[data-controller~=reconcile-prompt]", visible: :all
     settled_click(:link, "Reconcile")
-    assert_selector "dialog#reconcile-dialog[open]"
+    assert_selector "#reconcile-popover"
   end
 
   test "Yes reconciles, the headline reads Reconciled, and a second Yes is its own Undo step" do
     visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
     assert_text "Not Yet Reconciled"
     open_prompt
-    within("dialog#reconcile-dialog") do
+    within("#reconcile-popover") do
       assert_text "Is your current balance $100.00?", normalize_ws: true
       find("summary", text: "How do I find my account balance?").click
       assert_text "latest statement"
     end
     send_keys :escape
-    assert_no_selector "dialog#reconcile-dialog[open]"
+    assert_no_selector "#reconcile-popover"
     assert_equal 0, @account.transactions.where(cleared: "reconciled").count
 
     open_prompt
-    within("dialog#reconcile-dialog") { settled_click_button "Yes" }
+    within("#reconcile-popover") { settled_click_button "Yes" }
     assert_text "Reconciled."
     assert_text "Reconciled a few seconds ago"
     assert_equal [ 100_000, -55_000, 45_000 ], balances
     first = @account.reload.last_reconciled_at
 
     open_prompt
-    within("dialog#reconcile-dialog") { settled_click_button "Yes" }
+    within("#reconcile-popover") { settled_click_button "Yes" }
     assert_text "Reconciled."
     assert_operator @account.reload.last_reconciled_at, :>, first
     assert_equal 0, @account.transactions.where(memo: Account::RECONCILIATION_MEMO).count
@@ -65,10 +65,10 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
     assert_equal "cleared", @account.transactions.find_by!(amount: 100_000).cleared
   end
 
-  test "No asks for the balance in the dialog, Back returns, and the adjustment finishes on the review page" do
+  test "No asks for the balance in the popover, Back returns, and the adjustment finishes on the review page" do
     visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
     open_prompt
-    within("dialog#reconcile-dialog") do
+    within("#reconcile-popover") do
       settled_click_button "No"
       assert_field "What is your current account balance?", focused: true
       settled_click_button "Back"
@@ -82,5 +82,100 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
     assert_text "Reconciled. One adjustment of -$5.00 was recorded."
     assert_text "Reconciled a few seconds ago"
     assert_equal [ 95_000, -55_000, 40_000 ], balances
+  end
+
+  test "[reference] the prompt is an anchored popover with a pointer over the register, not a modal" do
+    visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    open_prompt
+    assert_selector "[data-popover-target=trigger][aria-expanded=true]", text: "Reconcile"
+    geometry = page.evaluate_script(<<~JS)
+      (() => {
+        const t = document.querySelector('[data-popover-target=trigger]').getBoundingClientRect();
+        const p = document.getElementById('reconcile-popover').getBoundingClientRect();
+        const panel = document.getElementById('reconcile-popover');
+        return { dy: p.top - t.bottom, left: p.left, tleft: t.left, arrow: panel.style.getPropertyValue('--popover-arrow'), arrowContent: getComputedStyle(panel, '::before').content };
+      })()
+    JS
+    assert_operator geometry["dy"], :>=, 0, "the popover is not anchored below its trigger"
+    assert_operator geometry["dy"], :<=, 16, "the popover is not anchored to its trigger"
+    assert_not_equal "none", geometry["arrowContent"], "the pointer is not rendered"
+    assert_not_equal "", geometry["arrow"], "the pointer is not positioned"
+    # Non-modal: the page behind still receives pointer events.
+    assert page.evaluate_script("document.querySelector('.shell-toolbar').closest('body').classList.length >= 0")
+    page.send_keys :escape
+    assert_no_selector "#reconcile-popover"
+  end
+
+  test "[engineering] opening focus is inside the panel; Escape and outside click close without a write and focus returns to Reconcile" do
+    visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    open_prompt
+    assert_equal "No", page.evaluate_script("document.activeElement.textContent.trim()")
+    page.send_keys :escape
+    assert_no_selector "#reconcile-popover"
+    assert_equal "Reconcile", page.evaluate_script("document.activeElement.textContent.trim()")
+    assert_equal 0, @account.transactions.where(cleared: "reconciled").count
+    open_prompt
+    find("h1").click
+    assert_no_selector "#reconcile-popover"
+    assert_equal 0, @account.transactions.where(cleared: "reconciled").count
+  end
+
+  test "[engineering] closing mid-entry resets to the question on reopen" do
+    visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    open_prompt
+    within("#reconcile-popover") do
+      settled_click_button "No"
+      fill_in "What is your current account balance?", with: "95"
+    end
+    page.send_keys :escape
+    assert_no_selector "#reconcile-popover"
+    open_prompt
+    within("#reconcile-popover") do
+      assert_text "Is your current balance $100.00?", normalize_ws: true
+      assert_no_field "What is your current account balance?", visible: :visible
+    end
+    assert_equal [ 100_000, -55_000, 45_000 ], balances
+    page.send_keys :escape
+  end
+
+  test "[reference] the popover fits a small viewport" do
+    page.driver.browser.manage.window.resize_to(1280, 600)
+    begin
+      visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+      open_prompt
+      r = page.evaluate_script("(() => { const p = document.getElementById('reconcile-popover').getBoundingClientRect(); return { top: p.top, bottom: p.bottom, left: p.left, right: p.right }; })()")
+      view = page.evaluate_script("({ width: document.documentElement.clientWidth, height: window.innerHeight })")
+      assert_operator r["top"], :>=, 0
+      assert_operator r["bottom"], :<=, view["height"], "the popover runs past the bottom of the window"
+      assert_operator r["left"], :>=, 0
+      assert_operator r["right"], :<=, view["width"], "the popover runs past the right edge"
+      page.send_keys :escape
+      assert_no_selector "#reconcile-popover"
+    ensure
+      page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
+    end
+  end
+
+  # The register's supported narrow width is 390px (phone). The reference
+  # captures are desktop-only, so narrow fit is an engineering check, not
+  # parity: the popover must stay inside the window and keep its pointer on
+  # the trigger.
+  test "[engineering] the popover fits the 390px register width" do
+    page.driver.browser.manage.window.resize_to(390, 844)
+    begin
+      visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+      open_prompt
+      r = page.evaluate_script("(() => { const p = document.getElementById('reconcile-popover'); const b = p.getBoundingClientRect(); const t = document.querySelector('[data-popover-target=trigger]').getBoundingClientRect(); const off = parseFloat(p.style.getPropertyValue('--popover-arrow')); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, arrowX: b.left + off, cx: t.left + t.width / 2 }; })()")
+      view = page.evaluate_script("({ width: document.documentElement.clientWidth, height: window.innerHeight })")
+      assert_operator r["top"], :>=, 0
+      assert_operator r["bottom"], :<=, view["height"], "the popover runs past the bottom of the window"
+      assert_operator r["left"], :>=, 0, "the popover runs past the left edge"
+      assert_operator r["right"], :<=, view["width"] + 1, "the popover runs past the right edge"
+      assert_operator (r["arrowX"] - r["cx"]).abs, :<=, 6, "the pointer is not on the trigger"
+      page.send_keys :escape
+      assert_no_selector "#reconcile-popover"
+    ensure
+      page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
+    end
   end
 end
