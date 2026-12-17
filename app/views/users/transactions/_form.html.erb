@@ -18,9 +18,9 @@
     <% unless transaction %><span class="field__hint" id="transaction_date_hint">A future date is saved under Scheduled Transactions until that day.</span><% end %>
   </div>
   <% labels = transfer_labels %>
-  <% current_transfer = labels.find { |name, _| name.casecmp?(@form[:payee].to_s) }&.last %>
+  <% current_transfer = transfer_category_for(labels, @form[:payee], kept_ordinary_payee) %>
   <% category_defaults = transaction ? {} : payee_last_categories %>
-  <div data-controller="transfer-payee<%= ' payee-category' unless transaction %>" data-transfer-payee-labels-value="<%= labels.to_json %>">
+  <div data-controller="transfer-payee<%= ' payee-category' unless transaction %>" data-transfer-payee-labels-value="<%= labels.to_json %>"<%= tag.attributes(data: { transfer_payee_kept_value: kept_ordinary_payee }).then { |kept| " #{kept}".html_safe if kept.present? } %>>
     <%= hidden_field_tag "transaction[category_choice]", @category_choice, data: { payee_category_target: "choice" } unless transaction %>
     <div class="field">
       <label class="field__label" for="transaction_payee">Payee</label>
