@@ -110,6 +110,7 @@ class LoanPaymentCorrectionTest < ActionDispatch::IntegrationTest
     patch source_path(source), params: edit_params(source, "350", confirm_reconciled: "1")
     assert_equal before + 50_000, @loan.reload.balance
     assert_equal "reconciled", source.reload.cleared
+    assert_equal "reconciled", source.transfer_transaction.reload.cleared
   end
 
   test "a reconciled transfer delete asks first with the transfer wording, then deletes both sides [reference]" do
