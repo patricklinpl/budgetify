@@ -6,6 +6,7 @@ class Payee < ApplicationRecord
   belongs_to :budget
   belongs_to :transfer_account, class_name: "Account", optional: true, inverse_of: :transfer_payee
   has_many :payee_locations, dependent: :destroy
+  has_many :rename_rules, -> { order(:id) }, class_name: "PayeeRenameRule", dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
 

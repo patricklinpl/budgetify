@@ -43,4 +43,39 @@ class PayeesManagerSystemTest < ApplicationSystemTestCase
     assert_field "Name of payee Corner Cafe"
     assert_operator page.evaluate_script("document.documentElement.scrollWidth"), :<=, page.evaluate_script("document.documentElement.clientWidth")
   end
+
+  # #417 [reference] fixtures/undocumented/payees/renaming_rule/: the rule is saved
+  # when added, changing Contains to Is saves with no Save step, and removing it
+  # takes effect at once.
+  test "a renaming rule is added, changed to Is and removed, and each is kept after a reload" do
+    row = ->(&block) { within(".payee-list__row", text: "Corner Cafe") { block.call } }
+    row.call do
+      assert_text "Imported payees that match these rules will be renamed."
+      find("input[aria-label='New renaming rule text for Corner Cafe']").fill_in(with: "CAFE 22")
+      click_button "Add a renaming rule"
+    end
+    assert_text "Renaming rule added to Corner Cafe."
+    visit users_budget_payees_path(@plan.public_id)
+    row.call do
+      assert_selector ".payee-rules__text", text: "CAFE 22"
+      assert_equal "Contains", find("select[aria-label='Rule type for CAFE 22']").find("option[selected]", visible: :all).text
+      find("select[aria-label='Rule type for CAFE 22']").select("Is")
+    end
+    assert_text "Renaming rule changed for Corner Cafe."
+    visit users_budget_payees_path(@plan.public_id)
+    row.call { assert_equal "Is", find("select[aria-label='Rule type for CAFE 22']").find("option[selected]", visible: :all).text }
+    row.call { click_button "Remove renaming rule" }
+    assert_text "Renaming rule removed from Corner Cafe."
+    visit users_budget_payees_path(@plan.public_id)
+    row.call { assert_no_selector ".payee-rules__text" }
+    assert_equal 0, PayeeRenameRule.count
+  end
+
+  test "a blank renaming rule shows its message inline and the section fits at 390px" do
+    page.driver.browser.manage.window.resize_to(390, 844)
+    visit users_budget_payees_path(@plan.public_id)
+    within(".payee-list__row", text: "Corner Cafe") { click_button "Add a renaming rule" }
+    assert_selector ".field__error", text: "Text cannot be blank."
+    assert_operator page.evaluate_script("document.documentElement.scrollWidth"), :<=, page.evaluate_script("document.documentElement.clientWidth")
+  end
 end
