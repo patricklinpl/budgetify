@@ -219,15 +219,24 @@ class Issue402LoanTransferTest < ActionDispatch::IntegrationTest
     assert_equal %w[cleared cleared], live_side_rows(@mortgage).pluck(:cleared)
   end
 
-  test "changing the payment's cleared state takes the rows along [engineering]" do
+  test "changing cleared state affects the held rows only on the loan side [engineering]" do
     row = api_pay(50_000)
+    loan_side = row.transfer_transaction
     ids = live_side_rows.ids
     api_update(row, { cleared: "cleared" })
+    assert_equal "cleared", row.reload.cleared
+    assert_equal "uncleared", loan_side.reload.cleared
+    assert_equal [ "uncleared" ], live_side_rows.pluck(:cleared)
+    assert_equal 47_920, @loan.reload.uncleared_balance
+    assert_balance(-452_080)
+
+    api_update(loan_side, { cleared: "cleared" })
     assert_equal [ "cleared" ], live_side_rows.pluck(:cleared)
     assert_equal ids, live_side_rows.ids
     assert_balance(-452_080)
     assert_equal 0, @loan.reload.uncleared_balance
-    api_update(row, { cleared: "uncleared" })
+    api_update(loan_side, { cleared: "uncleared" })
+    assert_equal "cleared", row.reload.cleared
     assert_equal 47_920, @loan.reload.uncleared_balance
     assert_balance(-452_080)
   end
