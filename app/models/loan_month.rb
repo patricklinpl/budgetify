@@ -188,4 +188,4 @@ class LoanMonth
     def live = Transaction.not_deleted.where(account_id: loan_id, date: month.all_month)
 
     def sum_of(rows, kind) = -rows.select { |row| row.loan_kind == kind }.sum(&:amount)
-    end
+end
