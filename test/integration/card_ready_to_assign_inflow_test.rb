@@ -50,6 +50,54 @@ class CardReadyToAssignInflowTest < ActionDispatch::IntegrationTest
     assert_rta 1_075_000
   end
 
+  # #458 [engineering]: a marked negative opening adds debt only to the
+  # extent the card is below zero. The part that consumes positive card cash
+  # reduces the plan only in the opening month. The YNAB sequence was not captured.
+  {
+    "some positive cash" => [ 160_000, 130_000 ],
+    "all positive cash" => [ 30_000, 0 ],
+    "all positive cash and then new debt" => [ 20_000, 0 ],
+    "no positive cash" => [ 0, 0 ]
+  }.each do |name, (earlier, remaining)|
+    test "a negative opening consumes #{name} without changing public income" do
+      card = travel_to(Time.zone.local(2026, 11, 5, 12)) { account("Backdated opening", "creditCard", -30_000) }
+      opening = card.transactions.not_deleted.find_by!(opening_balance: true)
+      assert_nil opening.category_id
+      inflow card, earlier, date: Date.new(2026, 10, 15) if earlier.positive?
+      assert_equal earlier, rta(Date.new(2026, 10, 1))
+      assert_equal remaining, rta(NOV)
+      assert_equal earlier - 30_000, card.reload.balance
+      assert_money card, [ 1_000_000 + remaining, 0, 0 ]
+      assert_equal 0, MonthSerializer.new(@plan.reload, NOV).as_json[:income]
+      parts = MonthSerializer::Computation.new(@plan.reload, NOV).parts(NOV)
+      assert_equal 0, parts[:inflows]
+      assert_equal remaining - earlier, parts[:opening_balance_cash]
+      assert_equal remaining, parts[:leftover] + parts[:inflows] + parts[:debt_inflow] + parts[:opening_balance_cash] - parts[:cash_overspending] - parts[:assigned]
+      assert_equal remaining, parts[:total]
+    end
+  end
+
+  test "deleting or undoing the deletion of an older categorized cash refund recalculates the opening correction" do
+    card = travel_to(Time.zone.local(2026, 11, 5, 12)) { account("Refund before opening", "creditCard", -30_000) }
+    refund = write card, 160_000, @groceries, date: Date.new(2026, 10, 15)
+    assert_money card, [ 970_000, 160_000, 0 ]
+
+    sign_in_as(@user)
+    delete users_budget_account_transaction_path(@plan.public_id, card.public_id, refund.public_id), headers: { "X-Turbo-Request-Id" => "delete-refund" }
+    assert_response :redirect
+    assert_money card, [ 1_000_000, 0, 0 ]
+    post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "undo-refund" }
+    assert_equal "Undid deleting the transaction.", flash[:undo_status]
+    assert_money card, [ 970_000, 160_000, 0 ]
+  end
+
+  test "an inflow on the opening date is still walked after the opening" do
+    card = travel_to(Time.zone.local(2026, 11, 5, 12)) { account("Same-day opening", "creditCard", -30_000) }
+    inflow card, 160_000, date: Date.new(2026, 11, 5)
+    assert_equal 130_000, rta(NOV)
+    assert_money card, [ 1_130_000, 0, 0 ]
+  end
+
   # [inferred] The formula applies to outflows in the category too.
   test "a negative row counts only for the part that takes the balance down from above zero" do
     inflow @card, -40_000
