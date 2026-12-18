@@ -276,14 +276,17 @@ module Users
       # checked, so they keep asking. The first Save writes nothing and shows the
       # warning with the typed values; Cancel on the warning keeps the editor
       # and the values; Save on the warning writes. Status stays reconciled.
-      if @transaction.cleared == "reconciled" && params[:confirm_reconciled] != "1" && balance_field_changed?
+      changes_reconciled_row = @transaction.cleared == "reconciled" && balance_field_changed?
+      confirmed_reconciled_transfer = changes_reconciled_row && params[:confirm_reconciled] == "1"
+      if changes_reconciled_row && !confirmed_reconciled_transfer
         @reconciled_warning = params[:confirm_reconciled] != "0"
         return render :edit, status: :unprocessable_entity
       end
 
       begin
         Transaction.transaction do
-          writer.update!(@transaction, attributes_for(@form).merge(unexposed_attributes), rebuild_subs: false)
+          writer.update!(@transaction, attributes_for(@form).merge(unexposed_attributes), rebuild_subs: false,
+            confirmed_reconciled_transfer: confirmed_reconciled_transfer)
         end
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
