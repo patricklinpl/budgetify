@@ -132,6 +132,8 @@ class MonthlyTarget
   # 200 target showed To Go $0.00; Funded -300 showed To Go $500.00.
   # [reference, validation/past_due_date] a one-time target whose date has
   # passed saved with To Go 0.00. A fraction of a cent is rounded up.
+  # [engineering] To Go and percentage count an overspent balance while the
+  # need floors it at 0 (N1).
   def self.to_go(category, month)
     return 0 if one_time?(category) && category.goal_target_date.beginning_of_month < Date.current.beginning_of_month
 
@@ -168,11 +170,10 @@ class MonthlyTarget
   def self.api_figures(category, month)
     empty = { goal_percentage_complete: nil, goal_months_to_budget: nil, goal_under_funded: nil, goal_overall_funded: nil, goal_overall_left: nil }
     return empty unless have_balance?(category) || dated_kind?(category)
-
+   return empty.merge(goal_under_funded: 0) if dated_unavailable?(category, month)
     empty.merge(goal_percentage_complete: percent(category, month), goal_months_to_budget: months_left(category, month),
       goal_under_funded: auto_need(category, month), goal_overall_funded: overall_funded(category, month), goal_overall_left: to_go(category, month))
   end
-
   # #58 TARGET-02 [reference, captured 2026-12-14]: snoozing is per month and
   # current-month only (the control is disabled in a future month). A snoozed
   # category is treated as if it had no target: no grid target pill and no
@@ -318,9 +319,10 @@ class MonthlyTarget
     dated_installment_shortfall(category.goal_target.to_i, 1, carried, assigned)
   end
 
-  # [reference, view_target/custom_dated_future_month] "every 2 months by Dec
-  # 31" viewed in January shows the next due date Feb 28 2027 and 100.00 this
-  # month: the 200.00 over January and February, money carried in not counted.
+  # [inferred] "every 2 months by Dec 31" viewed in January shows the next
+  # due date Feb 28 2027 and 100.00 this month: the 200.00 over January and
+  # February, money carried in not counted, per
+  # edit_target/custom_repeat_interval_2.json conflicting calculation entity.
   # Display only, and only for the first repeat after the saved date, in next
   # month's preview; nothing is written. Returns { need:, due: } or nil.
   def self.repeat_preview(category, month:, assigned:)

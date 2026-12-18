@@ -325,7 +325,8 @@ class YearlyCustomTargetsTest < ActionDispatch::IntegrationTest
         assert_select "p", text: "This target's saved due date has passed. The next repeat isn't calculated here."
         assert_select "p", text: /to go/, count: 0
         assert_equal 0, AutoAssign.build(@budget, "underfunded").needed
-        assert_equal [ 0, 0, 0 ], api_category.values_at("goal_under_funded", "goal_overall_funded", "goal_percentage_complete")
+        assert_equal [ 0, nil, nil ], api_category.values_at("goal_under_funded", "goal_overall_funded", "goal_percentage_complete")
+        assert_equal [ nil, nil ], api_category.values_at("goal_months_to_budget", "goal_overall_left")
       end
     end
   end
