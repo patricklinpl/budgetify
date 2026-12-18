@@ -29,6 +29,7 @@ class TransactionWriter
   # unlinking, and a new date, memo, cleared state, approval or flag work from
   # either side. Same wording style as SPLIT_TRANSFER_LOCKED.
   SPLIT_PAIR_LOCKED = "This row is the other side of a split in %<account>s. Change its amount or transfer account from that split; nothing was changed.".freeze
+  STALE_SPLIT_TRANSFER = "This transaction is now a split. Open the split editor to make changes. Nothing was changed.".freeze
   TRANSFER_RECONCILED = "The other side of this transfer in %<account>s is reconciled. Unreconcile that entry before changing this transfer's date, amount or account. Nothing was changed.".freeze
 
   # #457 The v1 API's split rules [reference: SaveTransactionWithOptionalFields
@@ -144,6 +145,7 @@ class TransactionWriter
   def update!(transaction, attributes, rebuild_subs:, move_to_account: nil, api_rules: false, confirmed_reconciled_transfer: false)
     ensure_live!(transaction)
     @spare_counterparts = nil # never those of an update that was refused
+    refuse_stale_split_transfer!(transaction, attributes) unless rebuild_subs || api_rules
     own_lines, pair_lines = stored_lines_around(transaction, attributes, own: api_rules)
     attributes = api_split_attributes(attributes, own_lines) if api_rules
     check_date!(attributes["date"])
@@ -589,6 +591,22 @@ class TransactionWriter
     # loan as outside the budget, and so do the split rules here.
     def budget_side?(account)
       account.on_budget? && !account.loan?
+    end
+
+    # #483 [engineering] The register routes already-split rows to the split
+    # editor, but another save can add lines after that routing check. Do
+    # not turn the newly split row into a categoryless transfer. Inspect the
+    # live lines after ensure_live! and before reversing or stamping anything.
+    # An already-linked split transfer is a different path, not a conversion.
+    def refuse_stale_split_transfer!(transaction, attributes)
+      return if transaction.transfer_account_id.present? || attributes["transfer_account_id"].blank?
+      return unless budget_side?(transaction.account)
+      return unless SubTransaction.uncached { transaction.sub_transactions.not_deleted.exists? }
+
+      target = requested_target(transaction, attributes)
+      return if target.nil? || !budget_side?(target)
+
+      raise Invalid, STALE_SPLIT_TRANSFER
     end
 
     # #457 [engineering] The sum of a row's lines is its amount. An amount that
