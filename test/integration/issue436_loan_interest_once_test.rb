@@ -312,6 +312,67 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
     assert_step(-452_080, -452_000) { record_interest(2_000) }
   end
 
+  [ false, true ].each do |legacy|
+    test "Undo of actual interest refuses a second session's interest (legacy image: #{legacy}) [engineering]" do
+      pay(50_000)
+      first_session = UndoHistory.new(user: @user, budget: @plan, session_key: "first-browser", token: "loan")
+      second_session = UndoHistory.new(user: @user, budget: @plan, session_key: "second-browser", token: "loan")
+      [ first_session, second_session ].each do |session|
+        @loan.reload.record_loan_activity!(kind: "interest", amount: 2_000, date: DECEMBER, history: session)
+      end
+      use_legacy_loan_images(first_session.steps.last) if legacy
+      assert_balance(-454_000)
+      assert_equal [ -2_000, -2_000 ], held("interest")
+      assert_empty held
+
+      before = snapshot
+      error = assert_raises(UndoHistory::Refused) { first_session.undo! }
+      assert_equal UndoHistory::STALE, error.message
+      assert_equal before, snapshot, "a refused Undo changed the register or balances"
+      assert first_session.can_undo?
+      assert_not first_session.can_redo?
+
+      second_session.undo!
+      assert_balance(-452_000)
+      assert_empty held
+      first_session.undo!
+      assert_balance(-452_080)
+      assert_equal [ -2_080 ], held
+      first_session.redo!
+      assert_balance(-452_000)
+      assert_empty held
+    end
+  end
+
+  test "Undo and Redo of actual interest still accept old Boolean loan images [engineering]" do
+    pay(50_000)
+    record_interest(2_000)
+    step = use_legacy_loan_images(history.steps.order(:position).last)
+    assert_equal [ false, true ], [ step.before, step.after ].map { |image| image.dig(LoanStep::KEY, month_of.key, "basis", "interest_recorded") }
+
+    undo
+    assert_balance(-452_080)
+    assert_equal [ -2_080 ], held
+    assert_empty held("interest")
+    redo_step
+    assert_balance(-452_000)
+    assert_empty held
+    assert_equal [ -2_000 ], held("interest")
+  end
+
+  def use_legacy_loan_images(step)
+    before, after = [ step.before, step.after ].map do |image|
+      image.fetch(LoanStep::KEY).each_value do |month|
+        basis = month.fetch("basis")
+        ids = basis.delete("recorded_interest_ids")
+        basis["interest_recorded"] = ids.any? if ids
+      end
+      JSON.generate(image)
+    end
+    step.update!(before_json: before, after_json: after)
+    step
+  end
+
   test "moving recorded interest to another month settles both months" do
     pay(50_000, date: DECEMBER)
     interest = record_interest(2_000)
