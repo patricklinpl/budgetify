@@ -59,6 +59,64 @@ class TransferClearedIndependenceTest < ActionDispatch::IntegrationTest
     assert_refused(row, "amount" => -45_000)
   end
 
+  test "the ordinary register editor says nothing was changed only once on a refused transfer edit" do
+    row = transfer
+    pair = row.transfer_transaction
+    clear(pair, "reconciled")
+    sign_in_as(@user)
+    knowledge = @plan.reload.server_knowledge
+    figures = ledger_figures(@plan)
+
+    patch users_budget_account_transaction_path(@plan.public_id, @source.public_id, row.public_id), params: {
+      transaction: { date: @date.iso8601, payee: @target.transfer_payee.name, memo: "Original", outflow: "41.00" }
+    }
+    assert_response :unprocessable_entity
+    assert_select ".plan-settings__errors[role=alert]", count: 1 do |alerts|
+      assert_match "Savings is reconciled", alerts.first.text
+      assert_equal 1, alerts.first.text.scan(/nothing was changed\./i).size
+    end
+    assert_select "input[name='transaction[outflow]'][value='41.00']"
+    assert_equal [ -40_000, 40_000 ], [ row.reload.amount, pair.reload.amount ]
+    assert_equal knowledge, @plan.reload.server_knowledge
+    assert_same_figures figures, ledger_figures(@plan), "refused register edit"
+  end
+
+  test "the split register editor says nothing was changed only once on a refused transfer edit" do
+    split = split_transfer
+    clear(@target.transactions.not_deleted.sole, "reconciled")
+    sign_in_as(@user)
+    knowledge = @plan.reload.server_knowledge
+    figures = ledger_figures(@plan)
+
+    patch users_budget_account_transaction_split_path(@plan.public_id, @source.public_id, split.public_id), params: {
+      split_action: "save",
+      split: { outflow: "55.00", rows: {
+        "0" => { payee: @target.transfer_payee.name, outflow: "35.00" },
+        "1" => { category_id: @category.public_id, outflow: "20.00" }
+      } }
+    }
+    assert_response :unprocessable_entity
+    assert_select ".plan-settings__errors[role=alert]", count: 1 do |alerts|
+      assert_match "Savings is reconciled", alerts.first.text
+      assert_equal 1, alerts.first.text.scan(/nothing was changed\./i).size
+    end
+    assert_select "input[name='split[outflow]'][value='55.00']"
+    assert_equal knowledge, @plan.reload.server_knowledge
+    assert_same_figures figures, ledger_figures(@plan), "refused split edit"
+  end
+
+  test "the register editor adds one reassurance for a field-only refusal" do
+    sign_in_as(@user)
+    assert_no_difference -> { @source.transactions.count } do
+      post users_budget_account_transactions_path(@plan.public_id, @source.public_id), params: {
+        transaction: { date: @date.iso8601, outflow: "invalid" }
+      }
+    end
+    assert_response :unprocessable_entity
+    assert_select ".plan-settings__errors[role=alert]", text: "Nothing was changed.", count: 1
+    assert_select "#transaction_outflow-err[role=alert]", text: /\S/
+  end
+
   test "a split edit cannot change the date or amount of a reconciled counterpart" do
     split = split_transfer
     clear(@target.transactions.not_deleted.sole, "reconciled")

@@ -16,7 +16,7 @@
         </dl>
         <p>Use "Update Total" to make the total match the rows, or "Adjust Manually" to change the rows.</p>
       <% end %>
-      <p>Nothing was changed.</p>
+      <%= render "users/shared/unchanged_notice", errors: @errors %>
     </div>
   <% elsif @notice %>
     <p class="plan-settings__notice" role="status"><%= @notice %></p>
