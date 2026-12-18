@@ -217,4 +217,4 @@ class TransferClearedIndependenceTest < ActionDispatch::IntegrationTest
       assert_equal knowledge, @plan.reload.server_knowledge
       assert_ledger_consistent @plan
     end
-    end
+end
