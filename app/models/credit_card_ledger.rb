@@ -77,6 +77,13 @@ class CreditCardLedger
     through(internal_adjustment_by_month, month)
   end
 
+  # [engineering, #458] A marked, uncategorized negative opening can use
+  # positive card cash left by earlier activity. Only that cash leaves the
+  # plan, in the opening month; new debt does not. This is not category activity.
+  def opening_balance_cash_adjustment_through(month)
+    through(opening_cash_by_month, month)
+  end
+
   private
     # A line's change to the account balance, divided at zero: the part
     # below it is debt and the part above it is cash. Both are signed, and
@@ -166,6 +173,17 @@ class CreditCardLedger
         entry[:lines].each do |line, part|
           result[entry[:month]] += part.cash - line.amount.to_i if internal_category_ids.include?(line.category_id)
         end
+      end
+    end
+
+    def opening_cash_by_month
+      @opening_cash_by_month ||= transactions.each_with_object(Hash.new(0)) do |row, result|
+        next unless row.opening_balance? && row.category_id.nil? && row.transfer_account_id.nil? && row.amount.negative? && row.account.on_budget?
+
+        entry = entries.fetch(row.id)
+        # Only an ordinary opening row, not lines of a split.
+        part = entry[:lines][row]
+        result[entry[:month]] += part.cash if part && !part.cash.zero?
       end
     end
 
