@@ -803,12 +803,21 @@ class Issue436LoanInterestOnceTest < ActionDispatch::IntegrationTest
       assert_equal [ -2_080 ], held
     end
 
-    test "#{how}: a cleared change is followed by the row in another month, with Undo and Redo" do
+    test "#{how}: derived interest in another month follows the loan side, not the checking side" do
       payment = payment_with_row_in_november(how)
+      loan_side = payment.transfer_transaction
       balance = @loan.reload.balance
       rows = -> { @loan.transactions.not_deleted.where(loan_kind: "interest_estimated").pluck(:cleared) }
       assert_equal [ "cleared" ], rows.call
       assert_step(balance, balance) { edit(payment, { "cleared" => "uncleared" }) }
+      assert_equal "cleared", loan_side.reload.cleared
+      assert_equal [ "cleared" ], rows.call
+
+      edit(loan_side, { "cleared" => "uncleared" })
+      assert_equal [ "uncleared" ], rows.call
+      undo
+      assert_equal [ "cleared" ], rows.call
+      redo_step
       assert_equal [ "uncleared" ], rows.call
     end
   end
