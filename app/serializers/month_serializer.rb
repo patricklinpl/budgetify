@@ -111,8 +111,8 @@ class MonthSerializer
     # `walk` returns), for ReadyToAssign's breakdown: the previous month's
     # total, the month's inflows and debt-account inflow, the cash overspending
     # of the previous month (categories and uncategorized spending), and the
-    # month's assigned total. Always: leftover + inflows + debt_inflow -
-    # cash_overspending - assigned == total.
+    # month's assigned total. Always: leftover + inflows + debt_inflow +
+    # opening_balance_cash - cash_overspending - assigned == total.
     def parts(month)
       prev = month.prev_month
       walkers = category_walks
@@ -123,6 +123,7 @@ class MonthSerializer
         leftover: leftover,
         inflows: income + ledger.internal_inflow_adjustment_through(month) - ledger.internal_inflow_adjustment_through(prev),
         debt_inflow: ledger.debt_inflow_through(month) - ledger.debt_inflow_through(prev),
+        opening_balance_cash: ledger.opening_balance_cash_adjustment_through(month) - ledger.opening_balance_cash_adjustment_through(prev),
         cash_overspending: walkers.sum { |walk| walk.shortfall_in(prev) } + uncategorized_cash_overspending(month) - uncategorized_cash_overspending(prev),
         assigned: assigned,
         total: total
@@ -153,7 +154,8 @@ class MonthSerializer
       # Card rows in Ready to Assign that only pay down debt are stored as
       # activity in full but are not money to assign (#399).
       def total_through(walkers, month)
-        total = ledger.debt_inflow_through(month) + ledger.internal_inflow_adjustment_through(month) - uncategorized_cash_overspending(month)
+        total = ledger.debt_inflow_through(month) + ledger.internal_inflow_adjustment_through(month) +
+          ledger.opening_balance_cash_adjustment_through(month) - uncategorized_cash_overspending(month)
         walkers.each { |walk| total += walk.through(month) }
         total
       end
