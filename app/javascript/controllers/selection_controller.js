@@ -20,6 +20,20 @@ export default class extends Controller {
 
   change() { this.update() }
 
+  flagShortcut(event) {
+    const menu = event.currentTarget
+    if (menu.hidden || !menu.contains(document.activeElement) || event.defaultPrevented || event.repeat || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !/^[0-6]$/.test(event.key)) return
+
+    // Use the same form submitter as a click. A hidden Clear (no flagged
+    // selection) is not available by keyboard either.
+    const item = [...menu.querySelectorAll("button[aria-keyshortcuts]:not(:disabled)")]
+      .find((button) => button.getAttribute("aria-keyshortcuts") === event.key && button.getClientRects().length > 0)
+    if (!item) return
+    event.preventDefault()
+    item.click()
+  }
+
   update() {
     const selected = this.rowTargets.filter((box) => box.checked)
     const n = selected.length
