@@ -343,6 +343,49 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_equal [], page.evaluate_script("window.__leaks")
   end
 
+  test "VIEW-05 masks the loan progress percentages and restores their exact values" do
+    loan = Account.open!(budget: @plan, attributes: { "name" => "Proof car loan", "type" => "autoLoan", "balance" => -9_750_000 })
+    loan.update!(interest_rate: 7, minimum_payment: 300_000)
+    loan.record_loan_payment!(from_account: @cash, amount: 400_000, date: Date.current)
+    snapshot = -> { [ loan.reload.balance, @cash.reload.balance, loan.transactions.not_deleted.order(:id).pluck(:id, :date, :amount) ] }
+    original = snapshot.call
+    path = users_budget_account_transactions_path(@plan.public_id, loan.public_id)
+    visit path
+    wait_for_shell
+    assert_selector ".loan-progress__paid", exact_text: "$343 (3.5%) Paid So Far"
+    find(".loan-progress__summary").click
+    assert_selector ".loan-progress__figure", exact_text: "$9,406 (96.5%)"
+    assert_selector ".loan-stat", text: /7%\s+Interest Rate/
+    save_screenshot("loan-progress-percent-shown.png")
+
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_selector ".loan-progress__paid", text: MASK
+    save_screenshot("loan-progress-percent-hidden.png")
+    assert_selector ".loan-progress__paid", exact_text: "#{MASK} (#{MASK}) Paid So Far"
+    assert_selector ".loan-progress__figure", exact_text: "#{MASK} (#{MASK})"
+    assert_no_text "3.5%"
+    assert_no_text "96.5%"
+    assert_selector ".loan-progress__bar[aria-hidden=true] span[style='width: 3.5%']"
+    assert_selector ".loan-stat", text: /7%\s+Interest Rate/
+
+    page.refresh
+    wait_for_shell
+    assert_selector ".loan-progress__paid", exact_text: "#{MASK} (#{MASK}) Paid So Far"
+    find(".loan-progress__summary").click unless has_selector?("details.loan-progress[open]", wait: 0)
+    assert_selector ".loan-progress__figure", exact_text: "#{MASK} (#{MASK})"
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Unhide Amounts") { page.document.has_no_selector?("html[data-hide-amounts]", wait: 0) }
+    end
+    assert_selector ".loan-progress__paid", exact_text: "$343 (3.5%) Paid So Far"
+    assert_selector ".loan-progress__figure", exact_text: "$9,406 (96.5%)"
+    save_screenshot("loan-progress-percent-restored.png")
+    assert_equal original, snapshot.call
+  end
+
   test "VIEW-05 masks amounts in the plan's own currency format and leaves dates readable" do
     @plan.update!(date_format: "DD/MM/YYYY", currency_format: CurrencyFormat.default.storage_json.merge(
       "iso_code" => "EUR", "decimal_separator" => ",", "group_separator" => ".", "currency_symbol" => "€", "symbol_first" => false))

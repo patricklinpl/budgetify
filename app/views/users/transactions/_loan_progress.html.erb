@@ -7,18 +7,20 @@
     Share Your Progress link (no sharing flow here). [engineering] a closed
     loan shows the row collapsed, with no footer. %>
 <% progress = loan_progress(account) %>
+<%# These shares derive from amounts, unlike the loan's interest rate. %>
+<% private_percent = ->(percent) { tag.span(" (#{number_with_precision(percent, precision: 1)}%)", data: { private_text: " (#{DataTableHelper::HIDDEN_AMOUNT})" }) if percent } %>
 <details class="loan-progress"<%= " open" if progress[:paid].zero? && !account.closed? %>>
   <summary class="loan-progress__summary">
     <span class="loan-progress__title">Your Loan's Progress</span>
     <% if progress[:paid].positive? %>
       <span class="loan-progress__bar" aria-hidden="true"><span style="width: <%= progress[:paid_pct].to_f.clamp(0, 100) %>%"></span></span>
-      <span class="loan-progress__paid"><strong><%= shell_money(progress[:paid]).sub(/\.\d+\z/, "") %><%= " (#{number_with_precision(progress[:paid_pct], precision: 1)}%)" if progress[:paid_pct] %></strong> Paid So Far</span>
+      <span class="loan-progress__paid"><strong><%= shell_money(progress[:paid]).sub(/\.\d+\z/, "") %><%= private_percent.call(progress[:paid_pct]) %></strong> Paid So Far</span>
     <% end %>
     <span class="loan-progress__chevron" aria-hidden="true"></span>
   </summary>
   <div class="loan-progress__body">
     <p class="loan-progress__remaining"><span>Balance Remaining</span>
-      <span class="loan-progress__figure"><strong><%= shell_money(-account.balance).sub(/\.\d+\z/, "") %></strong><%= " (#{number_with_precision(progress[:remaining_pct], precision: 1)}%)" if progress[:remaining_pct] %></span></p>
+      <span class="loan-progress__figure"><strong><%= shell_money(-account.balance).sub(/\.\d+\z/, "") %></strong><%= private_percent.call(progress[:remaining_pct]) %></span></p>
     <%= link_to "Open Payoff Simulator", edit_users_budget_account_path(@budget.public_id, account.public_id, anchor: "loan-simulator"), class: "loan-progress__link" %>
     <% if progress[:time_to_payoff] %>
       <p class="loan-progress__footer">The minimum payment of <strong><%= shell_money(account.minimum_payment) %></strong> will pay off this loan in <strong><%= progress[:time_to_payoff] %></strong></p>
