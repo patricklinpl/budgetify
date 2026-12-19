@@ -219,7 +219,7 @@
           <dialog id="<%= dialog_id %>" class="dialog dialog--destructive" aria-labelledby="<%= dialog_id %>-t" data-dialog-name="Close account" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
             <div class="dialog__header"><h2 class="dialog__title" id="<%= dialog_id %>-t">Close account</h2></div>
             <div class="dialog__body">
-              <p>Before you can close this account, the balance will have to be zeroed out. An adjustment transaction will be created for <%= @budget.currency_format.format_milliunits(-@account.balance) %>.</p>
+              <p>Before you can close this account, the balance will have to be zeroed out. An adjustment transaction will be created for <%= money_span(@budget.currency_format.format_milliunits(-@account.balance)) %>.</p>
               <% if @account.on_budget? && !@account.loan? && @account.balance.positive? %>
                 <p>The money in this account will be removed from your plan. If you would like to keep it in your plan, you can transfer it to another account before closing this one.</p>
               <% end %>
