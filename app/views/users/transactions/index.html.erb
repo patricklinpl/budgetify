@@ -1,5 +1,6 @@
 <% content_for :title, "#{@account.name} register" %>
 <% fmt = @budget.currency_format %>
+<% date_format = PlanExport::DATE_FORMATS.fetch(@budget.date_format, "%m/%d/%Y") %>
 <% filter_params = { q: @search.presence, period: (@period == "all" ? nil : @period), running_balance: ("1" if @show_running_balance), flags: ("0" unless @show_flags) }.compact %>
 <% register_params = filter_params.merge(reconciled: ("1" if @show_reconciled)).compact %>
 <% content_for :shell_header do %>
@@ -98,7 +99,7 @@
             <tr class="data-table__row data-table__row--scheduled">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= register_payee_name(sched) %>" data-selection-target="row" data-action="selection#change"></td>
               <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= sched.flag_color.present? ? flag_icon(sched.flag_color, label: row_flag_label(@budget, sched)) : flag_icon(nil) %></td><% end %>
-              <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
+              <td data-label="Date"><time datetime="<%= sched.date_next.iso8601 %>"><%= sched.date_next.strftime(date_format) %></time> (<%= sched_frequency %>)</td>
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
               <td data-label="Approval" class="register-approval"></td>
               <td data-label="Payee"><%= register_payee_name(sched) %></td>
@@ -119,7 +120,7 @@
             <tr class="data-table__row">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-approved="<%= transaction.approved? %>" data-matched="<%= transaction.matched_transaction_id.present? %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>"<% if selectable_outflow %> data-selection-outflow="<%= amount %>"<% end %> form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= register_payee_name(transaction) %>" data-selection-target="row" data-action="selection#change"></td>
               <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td><% end %>
-              <td data-label="Date"><%= transaction.date.iso8601 %></td>
+              <td data-label="Date"><time datetime="<%= transaction.date.iso8601 %>"><%= transaction.date.strftime(date_format) %></time></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %><% if transaction.matched_transaction_id.present? %><span class="register-chip register-chip--matched">Matched</span><% end %></td>
               <td data-label="Payee"><%= register_payee_name(transaction) %></td>
