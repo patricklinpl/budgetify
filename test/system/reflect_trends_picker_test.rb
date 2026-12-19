@@ -175,4 +175,4 @@ class ReflectTrendsPickerTest < ApplicationSystemTestCase
   ensure
     page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
   end
-  end
+end
