@@ -21,7 +21,7 @@
        data-month-picker-url-value="<%= users_budget_path(@budget.public_id) %>">
     <button type="button" class="shell-month-label shell-month-picker__trigger" id="month-picker-trigger"
             aria-haspopup="menu" aria-expanded="false" aria-controls="month-picker-panel"
-            data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey"><%= month.strftime("%B %Y") %><span class="shell-month-picker__caret" aria-hidden="true">&#9662;</span></button>
+            data-menu-target="trigger" data-action="click->month-picker#prepare click->menu#toggle keydown.down->month-picker#prepare keydown->menu#triggerKey"><%= month.strftime("%B %Y") %><span class="shell-month-picker__caret" aria-hidden="true">&#9662;</span></button>
     <div class="menu__list shell-month-picker__panel" id="month-picker-panel" role="menu" aria-labelledby="month-picker-trigger"
          data-menu-target="list" data-month-picker-target="panel" data-action="keydown->menu#keydown turbo:before-cache@document->menu#close" hidden></div>
   </div>
