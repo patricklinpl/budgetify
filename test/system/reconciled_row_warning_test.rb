@@ -52,6 +52,29 @@ class ReconciledRowWarningSystemTest < ApplicationSystemTestCase
     assert_text "Transaction deleted."
     assert_equal [ 0, -55_000, -55_000 ], balances
   end
+  test "the reconciled delete alert exposes its consequence as an accessibility description" do
+    visit edit_users_budget_account_transaction_path(@plan.public_id, @account.public_id, @opening.public_id)
+    assert_selector "[data-controller~=dialog][data-dialog-ready]"
+    settled_click_button_until("Delete transaction") { page.has_selector?("#dlg-reconciled-delete[open]", wait: 0) }
+    assert_selector "#dlg-reconciled-delete[open] button:focus", exact_text: "Cancel"
+    save_screenshot "reconciled-delete-description.png"
+
+    browser = page.driver.browser
+    document = browser.execute_cdp("DOM.getDocument").fetch("root").fetch("nodeId")
+    dialog = browser.execute_cdp("DOM.querySelector", nodeId: document, selector: "#dlg-reconciled-delete").fetch("nodeId")
+    alert = browser.execute_cdp("Accessibility.getPartialAXTree", nodeId: dialog, fetchRelatives: false).fetch("nodes").first
+    assert_equal "alertdialog", alert.dig("role", "value")
+    assert_equal "Deleting a reconciled transaction will bring the reconciliation out of balance. Survives Cancel: the transaction is unchanged.",
+      alert.dig("description", "value")
+    assert_equal "Delete Reconciled Transaction?", alert.dig("name", "value")
+
+    within("#dlg-reconciled-delete") { settled_click_button "Cancel" }
+    assert_no_selector "#dlg-reconciled-delete[open]"
+    assert_selector "button[data-dialog-id='dlg-reconciled-delete']:focus"
+    assert_equal [ 100_000, -55_000, 45_000 ], balances
+    assert_not @opening.reload.deleted?
+  end
+
   test "a memo-only edit saves without a dialog, and Enter on a changed amount asks instead of saving" do
     visit edit_users_budget_account_transaction_path(@plan.public_id, @account.public_id, @opening.public_id)
     assert_selector "[data-controller~=field][data-field-ready=true]"
