@@ -754,6 +754,58 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     save_screenshot("cat04_exact_delete_impact_masked.png")
   end
 
+  test "VIEW-05 masks a symbol-less close account adjustment and restores it on Unhide" do
+    zero_digit_hidden_symbol!
+    account = Account.open!(budget: @plan, attributes: { "name" => "Demo Savings", "type" => "savings", "balance" => 987_000 })
+    path = edit_users_budget_account_path(@plan.public_id, account.public_id)
+    original = [ account.reload.balance, account.closed?, account.transactions.not_deleted.pluck(:id, :amount).sort, @plan.reload.server_knowledge ]
+    dialog = "#dlg-close-account"
+    open_close = -> do
+      settled_click_button_until("Close account") { page.has_selector?("#{dialog}[open]", wait: 0) }
+      assert_selector "#{dialog}[open] button:focus", exact_text: "Cancel"
+    end
+
+    visit path
+    wait_for_shell
+    open_close.call
+    within(dialog) do
+      assert_text "An adjustment transaction will be created for -987."
+      settled_click_button "Cancel"
+    end
+    assert_no_selector "#{dialog}[open]"
+
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_equal "on", root_attr("data-hide-amounts")
+    open_close.call
+    save_screenshot "close-account-hide-amounts.png"
+    within(dialog) do
+      assert_text "An adjustment transaction will be created for #{MASK}."
+      assert_no_text "987"
+      assert_text "you can transfer it to another account before closing this one."
+      settled_click_button "Cancel"
+    end
+    assert_no_selector "#{dialog}[open]"
+    assert_selector "button[data-dialog-id='dlg-close-account']:focus"
+
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Unhide Amounts") { page.document.has_no_selector?("html[data-hide-amounts]", wait: 0) }
+    end
+    open_close.call
+    within(dialog) do
+      assert_text "An adjustment transaction will be created for -987."
+      assert_no_text MASK
+    end
+    save_screenshot "close-account-unhide-amounts.png"
+    within(dialog) { settled_click_button "Cancel" }
+    assert_no_selector "#{dialog}[open]"
+    assert_current_path path
+    assert_equal original, [ account.reload.balance, account.closed?, account.transactions.not_deleted.pluck(:id, :amount).sort, @plan.reload.server_knowledge ]
+  end
+
   test "VIEW-05 masks the amount in the Cover refusal" do
     overspent = overspend_category("Plan 9", 100_000)
     zero_digit_hidden_symbol!
