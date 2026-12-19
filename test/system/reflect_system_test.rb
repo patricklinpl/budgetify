@@ -89,6 +89,37 @@ class ReflectSystemTest < ApplicationSystemTestCase
     assert_no_selector "h3"
   end
 
+  test "the Spending Breakdown drilldown uses the date format saved in Plan Settings" do
+    cash = @plan.accounts.find_by!(name: "Cash")
+    snapshot = -> { [ cash.reload.balance, cash.transactions.not_deleted.order(:id).pluck(:id, :date, :amount) ] }
+    original = snapshot.call
+    format_examples = [ [ "DD/MM/YYYY", "13/11/2026" ], [ "YYYY-MM-DD", "2026-11-13" ],
+      [ "MM/DD/YYYY", "11/13/2026" ] ]
+
+    format_examples.each_with_index do |(format, expected), index|
+      visit settings_users_budget_path(@plan.public_id)
+      select format, from: "Date format"
+      click_button "Save settings"
+      assert_text "Plan settings saved."
+      assert_equal format, @plan.reload.date_format
+
+      visit users_budget_reflect_path(@plan.public_id, start: "2026-11", end: "2026-11")
+      click_link "Groceries"
+      assert_selector "#reflect-total", exact_text: "$333.21"
+      table = find("table[aria-label='Transactions for Groceries']")
+      assert_selector "table[aria-label='Transactions for Groceries'] tbody tr", count: 3
+      table.execute_script("this.scrollIntoView({block: 'center'})")
+      save_screenshot("reflect-drill-date-#{index}.png")
+      within table.find("tbody tr", text: "$13.21") do
+        assert_selector 'td[data-label="Date"]', exact_text: expected
+        assert_selector 'time[datetime="2026-11-13"]', exact_text: expected
+        assert_selector 'td[data-label="Account"]', exact_text: "Cash"
+        assert_selector 'td[data-label="Payee"]', exact_text: "Shop"
+      end
+      assert_equal original, snapshot.call
+    end
+  end
+
   test "empty range and phone width" do
     visit users_budget_reflect_path(@plan.public_id, start: "2026-01", end: "2026-01")
     assert_selector "[role=status]", text: "No spending in this range."
