@@ -61,9 +61,13 @@
                   <% carried = row[:available] - row[:activity] - row[:assigned] %>
                   <% need = MonthlyTarget.repeating_dated_due_preview(category, month: @snapshot_month, assigned: row[:assigned], carried: carried) %>
                   <div class="budget-grid__need-text">
+                    <% repeat = MonthlyTarget.repeat_preview(category, month: @snapshot_month, assigned: row[:assigned]) unless need %>
                     <% if need %>
                       <%# The row header keeps label masking, so identify the complete amount explicitly. %>
                       <span class="money" data-private-text="<%= DataTableHelper::HIDDEN_AMOUNT %>"><%= money_with_exact(fmt, need, element: false) %></span> needed by <%= category.goal_target_date.strftime("%b %-d %Y") %>
+                    <% elsif repeat %>
+                      <%# The first repeat after the saved date, display only (#412). %>
+                      <span class="money" data-private-text="<%= DataTableHelper::HIDDEN_AMOUNT %>"><%= money_with_exact(fmt, repeat[:need], element: false) %></span> needed by <%= repeat[:due].strftime("%b %-d %Y") %>
                     <% else %>
                       <%= repeating_dated_unavailable_text(category) %>
                     <% end %>

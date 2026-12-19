@@ -1,8 +1,10 @@
 # Serializes a Category (spec: Category schema = CategoryBase + currency
 # triples). Amounts (budgeted/activity/balance) are integer milliunits for
 # the given plan month, with *_currency and *_formatted companions (spec:
-# CurrencyFormat). Goal fields return null until goals are implemented
-# (spec: nullable goal fields).
+# CurrencyFormat). The goal_percentage_complete, goal_months_to_budget,
+# goal_under_funded, goal_overall_funded and goal_overall_left fields come from
+# MonthlyTarget.api_figures for yearly, custom and have-a-balance targets and
+# are null for the other kinds (spec: nullable goal fields).
 #
 # `funding` is an optional CreditCardFunding for a caller that renders a list
 # of categories in one read, so the card rows are loaded once for the list
@@ -63,11 +65,7 @@ class CategorySerializer
       goal_target: category.goal_target,
       goal_target_month: nil,
       goal_target_date: category.goal_target_date&.iso8601,
-      goal_percentage_complete: nil,
-      goal_months_to_budget: nil,
-      goal_under_funded: nil,
-      goal_overall_funded: nil,
-      goal_overall_left: nil,
+      **MonthlyTarget.api_figures(category, month),
       deleted: category.deleted
     }.merge!(
       Milliunits.fields(:budgeted, month_category.budgeted, currency_format),

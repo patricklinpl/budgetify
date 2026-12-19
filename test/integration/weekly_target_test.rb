@@ -149,7 +149,7 @@ class WeeklyTargetTest < ActionDispatch::IntegrationTest
       assert_select "[role=alert]", text: "Choose a day of the week. Nothing was changed."
       assert_equal before, goal
     end
-    save(amount: "200", cadence: "yearly", weekday: "6")
+    save(amount: "200", cadence: "quarterly", weekday: "6")
     assert_response :unprocessable_entity
     assert_select "[role=alert]", text: /Choose how often the target repeats\. Nothing was changed\./
     assert_equal before, goal
@@ -166,10 +166,10 @@ class WeeklyTargetTest < ActionDispatch::IntegrationTest
     save(amount: "75", cadence: "monthly")
     assert_equal({ "goal_type" => "NEED", "goal_target" => 75_000, "goal_cadence" => 1, "goal_cadence_frequency" => 1, "goal_day" => nil, "goal_target_date" => nil }, goal)
 
-    @cat.update!(goal_type: "TB", goal_target: 300_000, goal_cadence: nil, goal_cadence_frequency: nil)
+    @cat.update!(goal_type: "NEED", goal_target: 300_000, goal_cadence: 2, goal_cadence_frequency: 1, goal_day: nil)
     save(amount: "200", cadence: "weekly", weekday: "6")
     assert_response :unprocessable_entity
-    assert_equal "TB", @cat.reload.goal_type
+    assert_equal 300_000, @cat.reload.goal_target
   end
 
   test "a weekly target without a day (from the API) is shown but not edited" do

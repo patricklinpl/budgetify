@@ -182,7 +182,7 @@ class AutoAssign
   # assign, each in plan order. An overspent category with a monthly target
   # needs the larger of the overspend and the target remainder.
   def self.underfunded_needs(rows, month)
-    over = rows.select { |row| row[:available].negative? }.map { |row| [ row, [ -row[:available], MonthlyTarget.auto_need(row[:category], month) ].max ] }
+    over = rows.select { |row| row[:available].negative? }.map { |row| [ row, [ MonthlyTarget.ceil_to_cent(-row[:available]), MonthlyTarget.auto_need(row[:category], month) ].max ] }
     targets = rows.reject { |row| row[:available].negative? }.map { |row| [ row, MonthlyTarget.auto_need(row[:category], month) ] }.select { |_, amount| amount.positive? }
     # [reference] The weekly Groceries and Transportation were funded before the
     # dated Utilities although Utilities comes first in the plan, so dated targets go last.
