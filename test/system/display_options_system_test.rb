@@ -344,21 +344,22 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
   end
 
   test "VIEW-05 masks amounts in the plan's own currency format and leaves dates readable" do
-    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge(
+    @plan.update!(date_format: "DD/MM/YYYY", currency_format: CurrencyFormat.default.storage_json.merge(
       "iso_code" => "EUR", "decimal_separator" => ",", "group_separator" => ".", "currency_symbol" => "€", "symbol_first" => false))
     path = users_budget_account_transactions_path(@plan.public_id, @cash.public_id)
     visit path
     wait_for_shell
-    date = Date.current.iso8601
+    iso_date = Date.current.iso8601
+    displayed_date = Date.current.strftime("%d/%m/%Y")
     assert_text "12,34€"
     assert_text "1.234,56€"
-    assert_text date
+    within("tbody tr", text: "Cinema") { assert_selector "time[datetime='#{iso_date}']", exact_text: displayed_date }
     page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
     visit path
     wait_for_shell
     assert_text MASK
     [ "12,34€", "1.234,56€", "$1,222.22", "-$12.34" ].each { |amount| assert_no_text amount }
-    assert_text date
+    within("tbody tr", text: "Cinema") { assert_selector "time[datetime='#{iso_date}']", exact_text: displayed_date }
     assert_text "Cinema"
   end
 
