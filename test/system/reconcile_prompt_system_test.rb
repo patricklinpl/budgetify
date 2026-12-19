@@ -138,6 +138,51 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
     page.send_keys :escape
   end
 
+  test "[engineering] dismissing a balance draft clears it before the next Reconcile attempt" do
+    visit users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    original = @account.transactions.order(:id).pluck(:id, :amount, :cleared, :memo)
+    open_prompt
+    within("#reconcile-popover") do
+      settled_click_button "No"
+      fill_in "What is your current account balance?", with: "95"
+      find_field("What is your current account balance?").send_keys(:enter)
+      assert_field "What is your current account balance?", with: "95", focused: true
+      settled_click_button "Back"
+      assert_text "Is your current balance $100.00?", normalize_ws: true
+      save_screenshot("reconcile-draft-back-question.png")
+      settled_click_button "No"
+      assert_field "What is your current account balance?", with: "95", focused: true
+      save_screenshot("reconcile-draft-back-retained.png")
+    end
+    page.send_keys :escape
+    assert_no_selector "#reconcile-popover"
+    assert_selector "a[aria-expanded=false]:focus", exact_text: "Reconcile"
+    open_prompt
+    within("#reconcile-popover") do
+      settled_click_button "No"
+      assert_field "What is your current account balance?", focused: true
+      save_screenshot("reconcile-draft-reopened.png")
+      assert_field "What is your current account balance?", with: "", focused: true
+      fill_in "What is your current account balance?", with: "oops"
+      find_field("What is your current account balance?").send_keys(:enter)
+      assert_selector "#reconcile_prompt_balance[aria-invalid=true]"
+      save_screenshot("reconcile-draft-invalid.png")
+    end
+    find("h1").click
+    assert_no_selector "#reconcile-popover"
+    open_prompt
+    within("#reconcile-popover") do
+      settled_click_button "No"
+      assert_field "What is your current account balance?", with: "", focused: true
+      assert_no_selector "#reconcile_prompt_balance[aria-invalid=true]"
+      assert_no_selector ".field__error"
+      save_screenshot("reconcile-draft-after-invalid.png")
+    end
+    assert_equal original, @account.transactions.order(:id).pluck(:id, :amount, :cleared, :memo)
+    assert_equal [ 100_000, -55_000, 45_000 ], balances
+    assert_nil @account.reload.last_reconciled_at
+  end
+
   test "[reference] the popover fits a small viewport" do
     page.driver.browser.manage.window.resize_to(1280, 600)
     begin
