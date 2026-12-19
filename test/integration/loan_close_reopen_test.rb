@@ -108,7 +108,10 @@ class LoanCloseReopenTest < ActionDispatch::IntegrationTest
   test "the edit page shows the reference close prompt for a balanced loan" do
     get "#{@acct}/edit"
     assert_response :success
-    assert_includes response.body, "Before you can close this account, the balance will have to be zeroed out. An adjustment transaction will be created for $9,750.00."
-    assert_includes response.body, "Adjust Balance &amp; Close"
+    assert_select "#dlg-close-loan" do
+      assert_select ".dialog__body p", text: "Before you can close this account, the balance will have to be zeroed out. An adjustment transaction will be created for $9,750.00."
+      assert_select ".dialog__body p .money", text: "$9,750.00", count: 1
+      assert_select "button[type=submit]", text: "Adjust Balance & Close", count: 1
+    end
   end
 end
