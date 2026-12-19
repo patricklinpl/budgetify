@@ -35,7 +35,7 @@
         a fraction of a cent in the browser and the server refuses it again. %>
     <div class="<%= account_field_class("account_balance") %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
       <label class="field__label" for="account_balance">Current balance</label>
-      <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" autocomplete="off" aria-describedby="account_balance-err account_balance_hint"<%= account_field_invalid("account_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+      <input class="field__input field__input--money" id="account_balance" name="account[balance]" value="<%= @form[:balance] %>" required inputmode="decimal" data-form-currency-draft autocomplete="off" aria-describedby="account_balance-err account_balance_hint"<%= account_field_invalid("account_balance") %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
       <%= account_field_error("account_balance") %>
       <span class="field__hint" id="account_balance_hint">Use a negative number for other debt, for example -50.25. Exception: for a loan, enter a positive amount owed. Recorded today as a Starting Balance. Whole cents only (at most 2 decimal places).</span>
     </div>
