@@ -3,6 +3,7 @@
 <% report = @report %>
 <% money = ->(milliunits) { fmt.format_milliunits(milliunits) } %>
 <% avg = ->(value) { fmt.format_milliunits(ReportQuery::Rounding.cents(value) * 10) } %>
+<% private_share = ->(percent) { tag.span("#{percent}%", data: { private_text: DataTableHelper::HIDDEN_AMOUNT }) } %>
 <% content_for :shell_header do %>
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
     <p class="shell-eyebrow"><%= @budget.name %></p>
@@ -86,7 +87,7 @@
       <% end %>
       <ul class="reflect-legend" aria-label="Chart legend">
         <% chart_slices.each_with_index do |slice, i| %>
-          <li><span class="reflect-swatch reflect-swatch--<%= i % colors.size %>" aria-hidden="true"></span><%= slice[:name] %>: <%= money_span(money.call(slice[:amount])) %> (<%= slice[:percent] %>%)</li>
+          <li><span class="reflect-swatch reflect-swatch--<%= i % colors.size %>" aria-hidden="true"></span><%= slice[:name] %>: <%= money_span(money.call(slice[:amount])) %> (<%= private_share.call(slice[:percent]) %>)</li>
         <% end %>
       </ul>
     </div>
@@ -103,7 +104,7 @@
             <tr class="data-table__row">
               <td data-label="Name"><%= link_to slice[:name], users_budget_reflect_path(@budget.public_id, request.query_parameters.merge("drill" => slice[:key])) %></td>
               <td class="data-table__money" data-label="Amount"><%= money.call(slice[:amount]) %></td>
-              <td class="data-table__money" data-label="Share"><%= slice[:percent] ? "#{slice[:percent]}%" : "Refund" %></td>
+              <td class="data-table__money" data-label="Share"><%= slice[:percent] ? private_share.call(slice[:percent]) : "Refund" %></td>
               <td class="data-table__money" data-label="Transactions" data-amount-privacy-ignore><%= slice[:count] %></td>
             </tr>
           <% end %>
