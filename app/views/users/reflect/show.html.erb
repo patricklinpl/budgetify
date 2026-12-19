@@ -114,6 +114,7 @@
   <% end %>
 
   <% if @drill %>
+    <% date_format = PlanExport::DATE_FORMATS.fetch(@budget.date_format, "%m/%d/%Y") %>
     <h3>Transactions: <%= @drill[:name] %></h3>
     <div class="data-table-wrap">
       <table class="data-table" aria-label="Transactions for <%= @drill[:name] %>">
@@ -121,7 +122,7 @@
         <tbody>
           <% @drill_rows.each do |row| %>
             <tr class="data-table__row">
-              <td data-label="Date"><%= row.date.iso8601 %></td>
+              <td data-label="Date"><time datetime="<%= row.date.iso8601 %>"><%= row.date.strftime(date_format) %></time></td>
               <td data-label="Account"><%= row.account.name %></td>
               <td data-label="Payee"><%= row.transaction.payee&.name %></td>
               <td class="data-table__money" data-label="Amount"><%= money.call(row.amount) %></td>

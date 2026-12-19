@@ -137,10 +137,18 @@ class ReflectTest < ActionDispatch::IntegrationTest
   end
 
   test "[reference T] drilldown lists the exact transactions for a category and agrees with the breakdown count" do
+    @plan.update!(date_format: "DD/MM/YYYY")
     page(drill: @groceries.public_id)
-    assert_select "table[aria-label='Transactions for Groceries'] tbody tr", count: 3
-    assert_select "table[aria-label='Transactions for Groceries'] tbody tr:first-child", text: /2026-11-11.*Cash.*Shop.*\$10\.00/m
-    assert_select "table[aria-label='Transactions for Groceries'] tbody tr:last-child", text: /\$13\.21/
+    expected = [ [ "2026-11-11", "11/11/2026", "$10.00" ], [ "2026-11-12", "12/11/2026", "$10.00" ],
+      [ "2026-11-13", "13/11/2026", "$13.21" ] ]
+    assert_select "table[aria-label='Transactions for Groceries'] tbody tr", count: 3 do |rows|
+      rows.zip(expected).each do |row, (iso, display, amount)|
+        assert_select row, "td[data-label='Date'] time[datetime='#{iso}']", text: display
+        assert_select row, "td[data-label='Account']", text: "Cash"
+        assert_select row, "td[data-label='Payee']", text: "Shop"
+        assert_select row, "td[data-label='Amount']", text: amount
+      end
+    end
   end
 
   test "[engineering] bad or inverted month params fall back to this month and never error" do
