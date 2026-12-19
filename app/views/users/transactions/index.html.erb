@@ -172,10 +172,10 @@
         <% flag_path = bulk_path %>
         <div class="register-flag-menu menu" data-controller="menu" data-menu-prefer-above-value="true">
           <button type="button" class="shell-button" aria-haspopup="menu" aria-expanded="false" title="Flag" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">Flag</button>
-          <ul class="menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
-            <li role="none" data-selection-target="clearFlag" hidden><button type="submit" role="menuitem" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:none" class="menu__item"><%= flag_icon(nil) %><span class="register-flag-menu__name">Clear</span><kbd class="register-flag-menu__key">0</kbd></button></li>
+          <ul class="menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown keydown->selection#flagShortcut" hidden>
+            <li role="none" data-selection-target="clearFlag" hidden><button type="submit" role="menuitem" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:none" class="menu__item" aria-keyshortcuts="0"><%= flag_icon(nil) %><span class="register-flag-menu__name">Clear</span><kbd class="register-flag-menu__key">0</kbd></button></li>
             <% Transaction::FLAG_COLORS.each_with_index do |color, i| %>
-              <li role="none"><button type="submit" role="menuitemradio" aria-checked="false" data-selection-target="flagItem" data-flag-color="<%= color %>" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:<%= color %>" class="menu__item"><%= flag_icon(color) %><span class="register-flag-menu__name"><%= @budget.flag_label(color) %></span><kbd class="register-flag-menu__key"><%= i + 1 %></kbd></button></li>
+              <li role="none"><button type="submit" role="menuitemradio" aria-checked="false" data-selection-target="flagItem" data-flag-color="<%= color %>" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:<%= color %>" class="menu__item" aria-keyshortcuts="<%= i + 1 %>"><%= flag_icon(color) %><span class="register-flag-menu__name"><%= @budget.flag_label(color) %></span><kbd class="register-flag-menu__key"><%= i + 1 %></kbd></button></li>
             <% end %>
             <li role="none"><button type="button" role="menuitem" class="menu__item register-flag-menu__edit" data-dialog-id="dlg-edit-flags" data-action="dialog#open menu#choose">Edit Flags</button></li>
           </ul>
