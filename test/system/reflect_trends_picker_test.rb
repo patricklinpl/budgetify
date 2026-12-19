@@ -30,6 +30,45 @@ class ReflectTrendsPickerTest < ApplicationSystemTestCase
     assert_not find("#trends-categories input[value='#{@petrol.public_id}']", visible: :all).checked?
   end
 
+  test "searching makes the group checkbox describe and toggle only its visible children" do
+    click_button "Select None"
+    picker = find("#trends-categories")
+    search = picker.find("input[type=search]")
+    search.set("pell")
+    assert_no_selector "#trends-categories label[data-label=petrol]"
+    head = picker.find("legend", text: "Test Needs").find("input[type=checkbox]")
+    pellets = picker.find("input[value='#{@pellets.public_id}']")
+    petrol = picker.find("input[value='#{@petrol.public_id}']", visible: :all)
+    head.click
+    assert pellets.checked?
+    assert_not petrol.checked?
+    save_screenshot("reflect-search-group-selected.png")
+    head.send_keys :space
+    assert_not pellets.checked?, "the second toggle should deselect the visible category"
+    assert_not petrol.checked?
+    assert_not head.checked?
+    save_screenshot("reflect-search-group-cleared.png")
+
+    head.click
+    search.set("")
+    assert_selector "#trends-categories label[data-label=petrol]"
+    assert head.evaluate_script("this.indeterminate"), "clearing the search restores the mixed whole-group state"
+    assert pellets.checked?
+    assert_not petrol.checked?
+    save_screenshot("reflect-search-group-whole-group.png")
+
+    petrol.check
+    search.set("pell")
+    head.send_keys :space
+    assert_not pellets.checked?
+    assert petrol.checked?, "a checked category hidden by the search stays selected"
+    within("#trends-categories") { click_button "Done" }
+    assert_selector "#trends-categories summary", exact_text: "1 Selected Categories"
+    find("#trends-categories summary").click
+    assert find("#trends-categories input[value='#{@petrol.public_id}']").checked?
+    assert_not find("#trends-categories input[value='#{@pellets.public_id}']").checked?
+  end
+
   test "Select All and Select None, Cancel puts back the opening state, Done applies the filter" do
     assert find("#trends-categories input[value='#{@petrol.public_id}']").checked? # everything is selected by default
     click_button "Select None"
@@ -136,4 +175,4 @@ class ReflectTrendsPickerTest < ApplicationSystemTestCase
   ensure
     page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
   end
-end
+  end
