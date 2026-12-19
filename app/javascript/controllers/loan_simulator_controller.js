@@ -14,7 +14,7 @@ import { Controller } from "@hotwired/stimulus"
 // total remaining to pay.
 export default class extends Controller {
   static targets = [
-    "payment", "extra", "payableBlock", "payoffDate", "paymentsRemaining",
+    "payment", "extra", "paymentError", "extraError", "payableBlock", "payoffDate", "paymentsRemaining",
     "noPayoff", "neverNote", "paymentHint", "originalPayoff", "comparisonBlock", "comparisonHeading",
     "interestFigure", "interestLabel", "timeFigure", "timeLabel",
     "totalsBlock", "remainingTotal", "principalFigure", "interestFigureTotal", "reset"
@@ -40,7 +40,12 @@ export default class extends Controller {
   recalculate() {
     const payment = this.parseMoney(this.paymentTarget.value)
     const extra = this.extraTarget.value.trim() === "" ? 0 : this.parseMoney(this.extraTarget.value)
-    if (payment === null || extra === null || payment < 0 || extra < 0) return
+    this.setInputError(this.paymentTarget, this.paymentErrorTarget, payment === null)
+    this.setInputError(this.extraTarget, this.extraErrorTarget, extra === null)
+    if (payment === null || extra === null) {
+      this.resetTarget.hidden = false
+      return
+    }
 
     const extraApplied = Math.min(extra, this.principalValue)
     const t = this.principalValue - extraApplied
@@ -171,10 +176,19 @@ export default class extends Controller {
     return { status: "paid_off", c: c, interest: Math.round(c * n - (t - i)) }
   }
 
+  setInputError(input, error, invalid) {
+    if (invalid) input.setAttribute("aria-invalid", "true")
+    else input.removeAttribute("aria-invalid")
+    error.hidden = !invalid
+  }
+
   parseMoney(text) {
-    const cleaned = text.replace(/[^0-9.\-]/g, "")
-    if (cleaned === "" || isNaN(Number(cleaned))) return null
-    return Math.round(Number(cleaned) * 1000)
+    // Accept only the plain and dollar/grouping notation this simulator
+    // already displays. Do not strip letters into a different payment.
+    const input = text.trim()
+    if (!/^(?:\$\s*)?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/.test(input)) return null
+    const milliunits = Math.round(Number(input.replace(/[$,\s]/g, "")) * 1000)
+    return Number.isSafeInteger(milliunits) ? milliunits : null
   }
 
   // [reference, captured 2026-12-01] each plan's interest rounds to the
