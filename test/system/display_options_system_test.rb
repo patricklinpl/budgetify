@@ -592,6 +592,42 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     all("table[aria-label='Net worth by month'] tbody td.data-table__money").each { |cell| assert_includes cell.text, MASK }
   end
 
+  test "VIEW-05 masks Spending Breakdown shares without changing the report" do
+    overspend_category("Plan 9", 37_020)
+    overspend_category("Store return", -5_000)
+    report = users_budget_reflect_path(@plan.public_id)
+    ledger = @plan.transactions.not_deleted.order(:id).pluck(:id, :amount)
+    balance = @cash.reload.balance
+    visit report
+    wait_for_shell
+    assert_selector ".reflect-legend li", text: "Plan 9: $37.02 (75.0%)"
+    assert_selector 'td[data-label="Share"]', exact_text: "25.0%"
+    assert_selector 'td[data-label="Share"]', exact_text: "Refund"
+    chart = find("#reflect-chart")["style"]
+
+    open_hide_warning
+    within("#hide-amounts-dialog") { click_button "Continue" }
+    assert_selector "html[data-hide-amounts='on'][data-amounts-masked]"
+    assert_selector ".reflect-legend li", text: "Plan 9: #{MASK} (#{MASK})"
+    assert_no_selector ".reflect-legend li", text: /25\.0%|75\.0%/
+    assert_selector 'td[data-label="Share"]', exact_text: MASK, count: 2
+    assert_selector 'td[data-label="Share"]', exact_text: "Refund"
+    assert_selector 'td[data-label="Transactions"]', exact_text: "1", count: 3
+    assert_equal chart, find("#reflect-chart")["style"]
+
+    visit report
+    wait_for_shell
+    assert_selector 'td[data-label="Share"]', exact_text: MASK, count: 2
+    open_plan_menu
+    within("#plan-menu") { click_button "Unhide Amounts" }
+    assert_selector ".reflect-legend li", text: "Plan 9: $37.02 (75.0%)"
+    assert_selector 'td[data-label="Share"]', exact_text: "25.0%"
+    assert_selector 'td[data-label="Share"]', exact_text: "Refund"
+    assert_equal chart, find("#reflect-chart")["style"]
+    assert_equal ledger, @plan.transactions.not_deleted.order(:id).pluck(:id, :amount)
+    assert_equal balance, @cash.reload.balance
+  end
+
   # R4 (#348 review): counts and digits in category names are not amounts,
   # even inside a money cell.
   test "VIEW-05 keeps transaction counts and digits in category names readable" do
