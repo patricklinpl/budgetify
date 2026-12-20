@@ -108,6 +108,77 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     assert_selector "[data-built-in-view]", count: 4
   end
 
+  test "DLG-03 and DLG-07 Manage Views dismissal preserves the active view and saves nothing" do
+    groceries = @plan.categories.not_deleted.find_by!(name: "Groceries")
+    assignment = groceries.month_category_for(Date.current.beginning_of_month)
+    assignment.update!(budgeted: 20_000)
+    view = @plan.saved_views.create!(name: "Food")
+    view.saved_view_categories.create!(category: groceries)
+    snapshot = -> { [ view.reload.attributes, view.saved_view_categories.order(:id).map(&:attributes),
+      groceries.reload.attributes, assignment.reload.attributes, @plan.reload.knowledge ] }
+    before = snapshot.call
+    visit users_budget_path(@plan.public_id)
+    click_link "Food"
+    assert_rows %w[Groceries]
+    active_url = current_url
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    assert_selector "#dlg-manage-views[open]"
+    row = "[data-view-row='#{view.public_id}']"
+
+    within(row) do
+      find("summary", text: "Edit View").click
+      fill_in "View Name", with: "Unsaved view name"
+      check "Rent"
+      find("summary", exact_text: "Delete").click
+      assert_text "Delete the Food view?"
+      save_screenshot("manage-views-cancel-open.png") if ENV["VIEWS_CANCEL_PROOF"]
+      click_button "Cancel", exact: true
+      assert_no_text "Delete the Food view?"
+      assert_selector "summary:focus", exact_text: "Delete"
+      assert_field "View Name", with: "Unsaved view name"
+      assert_checked_field "Rent"
+      save_screenshot("manage-views-cancel-inline.png") if ENV["VIEWS_CANCEL_PROOF"]
+    end
+    assert_selector "#dlg-manage-views[open]"
+    assert_equal before, snapshot.call
+
+    within(row) { find("summary", exact_text: "Delete").click }
+    within("#dlg-manage-views") { click_button "Done" }
+    assert_no_selector "#dlg-manage-views[open]"
+    assert_selector "button[data-dialog-id=dlg-manage-views]:focus"
+    assert_current_path active_url, url: true
+    assert_rows %w[Groceries]
+    assert_equal before, snapshot.call
+
+    click_button "Manage Views"
+    within(row) do
+      assert_text "Delete the Food view?"
+      assert_field "View Name", with: "Unsaved view name"
+      find_button("Cancel", exact: true).send_keys(:escape)
+    end
+    assert_no_selector "#dlg-manage-views[open]"
+    assert_selector "button[data-dialog-id=dlg-manage-views]:focus"
+    assert_equal before, snapshot.call
+
+    click_button "Manage Views"
+    within(row) do
+      assert_text "Delete the Food view?"
+      assert_field "View Name", with: "Unsaved view name"
+    end
+
+    visit active_url
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    within(row) do
+      assert_no_text "Delete the Food view?"
+      find("summary", text: "Edit View").click
+      assert_field "View Name", with: "Food"
+      assert_unchecked_field "Rent"
+    end
+    assert_equal before, snapshot.call
+  end
+
   test "Manage Views lists the built-in views even with no custom view, with no edit or delete" do
     visit users_budget_path(@plan.public_id)
     wait_for_dialog_controller
