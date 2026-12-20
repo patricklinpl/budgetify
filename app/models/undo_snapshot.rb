@@ -37,7 +37,7 @@ module UndoSnapshot
     txs = [ transaction, transaction.transfer_transaction ].compact
     # An unsaved row contributes no id yet; track unions again after the save.
     tx_ids = txs.map(&:id).compact
-    subs = SubTransaction.where(transaction_id: tx_ids)
+    subs = SubTransaction.not_deleted.where(transaction_id: tx_ids)
     counterparts = subs.where.not(transfer_transaction_id: nil).pluck(:transfer_transaction_id)
     Ids.new((tx_ids | counterparts).sort, subs.pluck(:id).sort)
   end
@@ -50,7 +50,7 @@ module UndoSnapshot
 
     pair_ids = rows.filter_map(&:transfer_transaction_id)
     tx_ids = (rows.map(&:id) | pair_ids).sort
-    subs = SubTransaction.where(transaction_id: tx_ids).pluck(:id, :transfer_transaction_id)
+    subs = SubTransaction.not_deleted.where(transaction_id: tx_ids).pluck(:id, :transfer_transaction_id)
     Ids.new((tx_ids | subs.filter_map(&:last)).sort, subs.map(&:first).sort)
   end
 
@@ -118,11 +118,17 @@ module UndoSnapshot
 
   # Rows that did not exist when `before` was taken. A transaction is never
   # hard-deleted, so its before image is its after image marked deleted: the
-  # redo stale check then compares every field, not just "still deleted". A
-  # split child that did not exist stays nil (Undo removes it, Redo recreates it).
+  # redo stale check then compares every field, not just "still deleted".
+  # New lines on an existing live parent follow that rule too. Undo of a
+  # whole creation still removes its newly created lines in storage.
   def blank_new_rows(before, after)
     after["tx"].each { |id, attrs| before["tx"][id] = attrs&.merge("deleted" => true) unless before["tx"].key?(id) }
-    after["sub"].each_key { |id| before["sub"][id] = nil unless before["sub"].key?(id) }
+    after["sub"].each do |id, attrs|
+      next if before["sub"].key?(id)
+
+      old_parent = attrs && before["tx"][attrs["transaction_id"].to_s]
+      before["sub"][id] = old_parent && !old_parent["deleted"] ? attrs.merge("deleted" => true) : nil
+    end
     before
   end
 end
