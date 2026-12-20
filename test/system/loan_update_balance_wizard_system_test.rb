@@ -58,6 +58,51 @@ class LoanUpdateBalanceWizardSystemTest < ApplicationSystemTestCase
     assert @loan.balance_checked_at.present?
   end
 
+  test "DLG-07 Cancel from balance entry, rate entry or review discards the draft without writing" do
+    wizard = users_budget_account_balance_update_path(@plan.public_id, @loan.public_id)
+    register = users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    snapshot = -> { [ @loan.reload.attributes, @loan.transactions.order(:id).map(&:attributes), @plan.reload.knowledge ] }
+    before = snapshot.call
+
+    %i[balance rate review].each do |stage|
+      visit wizard
+      assert_text "Is your current balance at your lender"
+      assert_text "-$9,750.00"
+      click_button "No"
+      assert_field "Current balance at your financial institution", with: ""
+      fill_in "Current balance at your financial institution", with: "-9751"
+      unless stage == :balance
+        click_button "Next"
+        assert_text "Difference"
+        assert_field "Interest rate", with: "6"
+        fill_in "Interest rate", with: "5.5"
+      end
+      if stage == :review
+        click_button "Next"
+        assert_text "Balance Adjustment"
+        assert_text "Your interest rate has been changed to 5.5% for December and going forward."
+        save_screenshot("loan-balance-cancel-review.png") if ENV["LOAN_CANCEL_PROOF"]
+      end
+
+      click_link "Cancel", exact: true
+      assert_current_path register
+      assert_link "Update Balance"
+      assert_no_text Account::WIZARD_ADJUSTMENT_MEMO
+      assert_equal before, snapshot.call
+    end
+    save_screenshot("loan-balance-cancel-register.png") if ENV["LOAN_CANCEL_PROOF"]
+
+    click_link "Update Balance"
+    assert_text "Is your current balance at your lender"
+    assert_text "-$9,750.00"
+    click_button "No"
+    assert_field "Current balance at your financial institution", with: ""
+    fill_in "Current balance at your financial institution", with: "-9752"
+    click_button "Next"
+    assert_field "Interest rate", with: "6"
+    assert_equal before, snapshot.call
+  end
+
   test "the Yes path posts no transaction and lands on the success step" do
     visit users_budget_account_balance_update_path(@plan.public_id, @loan.public_id)
     assert_no_difference -> { Transaction.count } do
