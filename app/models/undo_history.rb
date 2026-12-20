@@ -87,7 +87,7 @@ class UndoHistory
         live = @budget.transactions.where(id: tx_ids).lock.index_by(&:id)
         live_subs = SubTransaction.where(id: sub_ids).lock.index_by(&:id)
         live_sched = @budget.scheduled_transactions.where(id: (from["sched"] || {}).keys.map(&:to_i)).lock.index_by(&:id)
-        check_current!(from, live, live_subs)
+        check_current!(from, to, live, live_subs)
         check_scheduled!(from, live_sched)
         check_lines!(from, to, live_sched)
         check_references!(to)
@@ -168,7 +168,7 @@ class UndoHistory
     # Field-level compare of the live rows against the snapshot the step left
     # behind. Any difference (another path, a second tab, a later reconcile)
     # refuses the whole step and changes nothing.
-    def check_current!(from, live, live_subs)
+    def check_current!(from, to, live, live_subs)
       from["tx"].each do |id, attrs|
         row = live[id.to_i]
         if attrs.nil?
@@ -180,7 +180,10 @@ class UndoHistory
       from["sub"].each do |id, attrs|
         row = live_subs[id.to_i]
         if attrs.nil?
-          raise Refused, STALE if row
+          # A missing child in a legacy snapshot can be a retired row from
+          # the opposite replay. It must still match that row's full image.
+          expected = to["sub"][id]&.merge("deleted" => true)
+          raise Refused, STALE if row && row.attributes.slice(*UndoSnapshot::SUB_FIELDS).as_json != expected
         elsif row.nil? || row.attributes.slice(*UndoSnapshot::SUB_FIELDS).as_json != attrs
           raise Refused, STALE
         end
@@ -434,7 +437,12 @@ class UndoHistory
       to["sub"].each do |id, attrs|
         row = live_subs[id.to_i]
         if attrs.nil?
-          row&.destroy!
+          next unless row
+
+          # A legacy split edit may omit the child but keep its parent live.
+          # Retire that child for deltas; leave whole-creation Undo unchanged.
+          parent = to["tx"][row.transaction_id.to_s]
+          parent && !parent["deleted"] ? row.update!(deleted: true) : row.destroy!
         elsif row
           row.update!(attrs.except("public_id"))
         else

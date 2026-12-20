@@ -9,12 +9,12 @@ class TransactionSerializer
     new(transaction).summary_as_json
   end
 
-  def self.detail_as_json(transaction, parent_tombstone: false)
+  def self.detail_as_json(transaction, parent_tombstone: false, removed_children: [])
     new(transaction).summary_as_json.merge(
       account_name: transaction.account.name,
       payee_name: transaction.payee&.name,
       category_name: transaction.sub_transactions.exists? ? "Split" : transaction.category&.name,
-      subtransactions: transaction.sub_transactions.not_deleted.map { |sub| SubTransactionSerializer.as_json(sub, parent_tombstone: parent_tombstone) }
+      subtransactions: (transaction.sub_transactions.to_a + removed_children).map { |sub| SubTransactionSerializer.as_json(sub, parent_tombstone: parent_tombstone) }
     )
   end
 

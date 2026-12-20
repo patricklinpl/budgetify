@@ -374,7 +374,10 @@ class TransactionWriter
     # new child transferring to the same account, so its id survives an edit,
     # and soft-deletes the rest.
     @spare_counterparts = sub_transfer_pairs(transaction)
-    transaction.sub_transactions.each(&:destroy!)
+    # Keep the old public ids with a fresh cursor so v1 clients can remove
+    # replaced rows. They no longer belong to the live association.
+    transaction.sub_transactions.each { |sub| sub.update!(deleted: true) }
+    transaction.sub_transactions.reset
     build_sub_transactions(transaction, entries)
     transaction.sub_transactions.each { |sub| sub.save! if sub.new_record? }
   end
