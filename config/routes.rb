@@ -113,6 +113,7 @@ Rails.application.routes.draw do
           collection do
             post :export_selected
             post :bulk
+            post "new-posted-split", to: "new_posted_splits#create", as: :new_posted_split
           end
           resource :split, only: %i[edit update], controller: "transaction_splits"
         end
