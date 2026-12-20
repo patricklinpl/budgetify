@@ -52,10 +52,15 @@
       <fieldset class="split-editor__row" data-split-distribute-target="row">
         <legend>Row <%= index + 1 %></legend>
         <% (@row_errors[index] || []).each do |message| %><p class="field__error" role="alert"><%= message %></p><% end %>
-        <% labels = row_transfer_labels(index) %>
-        <% kept = row_kept_ordinary_payee(row, index) %>
-        <% current_transfer = transfer_category_for(labels, row[:payee], kept) %>
-        <%= tag.div data: { controller: "transfer-payee", transfer_payee_labels_value: labels.to_json, transfer_payee_kept_value: kept } do %>
+        <% transfer_data = nil %>
+        <% current_transfer = nil %>
+        <% unless creating %>
+          <% labels = row_transfer_labels(index) %>
+          <% kept = row_kept_ordinary_payee(row, index) %>
+          <% current_transfer = transfer_category_for(labels, row[:payee], kept) %>
+          <% transfer_data = { controller: "transfer-payee", transfer_payee_labels_value: labels.to_json, transfer_payee_kept_value: kept } %>
+        <% end %>
+        <%= tag.div data: transfer_data do %>
           <% unless creating %>
             <div class="field">
               <label class="field__label" for="split_rows_<%= index %>_payee">Payee</label>
@@ -67,15 +72,15 @@
           <% end %>
           <div class="field">
             <label class="field__label" for="split_rows_<%= index %>_category_id">Category</label>
-            <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]" data-transfer-payee-target="category"<%= " disabled" if current_transfer %>>
+            <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]"<%= ' data-transfer-payee-target="category"'.html_safe unless creating %><%= " disabled" if current_transfer %>>
               <option value="">No category</option>
-              <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
+              <% unless creating %><option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option><% end %>
               <%# #397 [engineering] "Inflow: Ready to Assign", when offered, is first in the list. %>
               <% category_options_for(row, index).each do |category| %>
                 <option value="<%= category.public_id %>"<%= " selected" if category.public_id == row[:category_id] && !current_transfer %>><%= category.name %></option>
               <% end %>
             </select>
-            <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
+            <% unless creating %><span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span><% end %>
           </div>
         <% end %>
         <div class="field">
