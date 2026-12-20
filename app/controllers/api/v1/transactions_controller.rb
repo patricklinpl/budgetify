@@ -23,8 +23,12 @@ module Api
         transactions = filtered_scope(plan.transactions)
         return if transactions.nil?
 
+        removed_children = replaced_children_for(transactions)
         render_data({
-          transactions: transactions.map { |transaction| TransactionSerializer.detail_as_json(transaction, parent_tombstone: transaction.deleted) },
+          transactions: transactions.map do |transaction|
+            TransactionSerializer.detail_as_json(transaction, parent_tombstone: transaction.deleted,
+              removed_children: removed_children.fetch(transaction.id, []))
+          end,
           server_knowledge: plan.server_knowledge
         })
       end
@@ -292,6 +296,18 @@ module Api
           scope.includes(:account, :payee, :category, :transfer_account, :sub_transactions)
         end
 
+        # Batch descendants of just the returned parents. In a plan delta,
+        # live nested children are still a complete current snapshot.
+        def replaced_children_for(transactions)
+          knowledge = params[:last_knowledge_of_server]
+          return {} if knowledge.blank?
+
+          parents = transactions.except(:includes, :order).select(:id)
+          SubTransaction.where(transaction_id: parents, deleted: true, knowledge: (knowledge.to_i + 1)..)
+            .includes(:payee, :category, :transfer_account, :transfer_transaction, parent_transaction: :budget)
+            .order(:knowledge, :id).group_by(&:transaction_id)
+        end
+
         # Sub scope is supplied fully-scoped to the plan: split parents carry no
         # category/payee of their own, so filtering subs by the main list's ids
         # would drop split rows (spec: HybridTransaction type=subtransaction).
@@ -308,21 +324,22 @@ module Api
           # A deletion delta must use the same selection as the live list it
           # updates. Hybrid children take date and approval from their parent,
           # and categorization from the child's own category.
-          scope = filter_dates(scope.not_deleted, Transaction.arel_table[:date])
+          scope = filter_dates(scope, Transaction.arel_table[:date])
           case params[:type]
           when "uncategorized" then scope = scope.where(category_id: nil)
           when "unapproved" then scope = scope.where(transactions: { approved: false })
           end
 
-          live = delta_scope(scope.where(transactions: { deleted: false }))
+          current = delta_scope(scope.not_deleted.where(transactions: { deleted: false }))
           knowledge = params[:last_knowledge_of_server]
-          return live if knowledge.blank?
+          return current if knowledge.blank?
 
-          # [engineering] Deleting a split does not rewrite its children, so
-          # its newly deleted parent also changes their visible state. Lines
-          # already deleted separately are outside this read-side slice.
-          gone = scope.where(transactions: { deleted: true, knowledge: (knowledge.to_i + 1).. })
-          live.or(gone)
+          # Whole-parent deletion projects its still-live children from the
+          # parent's cursor. Replacement instead stamps each removed child.
+          after = ((knowledge.to_i + 1)..)
+          parent_gone = scope.not_deleted.where(transactions: { deleted: true, knowledge: after })
+          replaced = scope.where(deleted: true, knowledge: after)
+          current.or(parent_gone).or(replaced)
         end
 
         def filter_dates(scope, date)
