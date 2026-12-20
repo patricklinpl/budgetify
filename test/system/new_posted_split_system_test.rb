@@ -19,6 +19,7 @@ class NewPostedSplitSystemTest < ApplicationSystemTestCase
     fill_in "Payee", with: "Synthetic Merchant"
     fill_in "Memo", with: "Three-way proof"
     fill_in "Outflow", with: "30.00"
+    page.driver.browser.logs.get(:browser) # Scope to the split flow, not login or Add Transaction.
     select "Split (Multiple Categories)", from: "Category"
     assert_text "Add split transaction"
     assert_field "Payee", with: "Synthetic Merchant"
@@ -46,5 +47,7 @@ class NewPostedSplitSystemTest < ApplicationSystemTestCase
     settled_click_button "Undo", exact: true
     assert_no_text "Synthetic Merchant"
     assert_equal 1_030_000, account.reload.balance
+    browser_errors = page.driver.browser.logs.get(:browser).select { |entry| entry.level == "SEVERE" }
+    assert_empty browser_errors.map(&:message), "The split flow logged a browser console error"
   end
 end
