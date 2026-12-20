@@ -61,6 +61,35 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     assert_equal 2, @user.budgets.count
   end
 
+  test "Fresh Start exposes the archive and cancellation consequences as its accessible description" do
+    visit settings_users_budget_path(@plan.public_id)
+    assert_selector "[data-controller~=dialog][data-dialog-ready]"
+    fill_in "Plan name", with: "Unsaved name"
+    before = @plan.reload.attributes
+    plan_ids = @user.budgets.order(:id).ids
+    settled_click_button "Fresh Start…"
+    assert_selector "#dlg-fresh-start[open] button:focus", exact_text: "Cancel"
+    save_screenshot("fresh-start-description.png") if ENV["FRESH_START_DESCRIPTION_PROOF"]
+
+    browser = page.driver.browser
+    root = browser.execute_cdp("DOM.getDocument").fetch("root").fetch("nodeId")
+    dialog = browser.execute_cdp("DOM.querySelector", nodeId: root, selector: "#dlg-fresh-start").fetch("nodeId")
+    node = browser.execute_cdp("Accessibility.getPartialAXTree", nodeId: dialog, fetchRelatives: false).fetch("nodes").first
+    archive_name = PlanLifecycle.archived_name("Household")
+    assert_equal "dialog", node.dig("role", "value")
+    assert_includes node.dig("name", "value"), 'Start fresh from "Household"?'
+    assert_equal %(A new plan takes this plan's name. This plan stays, unchanged, as "#{archive_name}". Survives Cancel: nothing is created and this plan is unchanged.),
+      node.dig("description", "value")
+
+    within("#dlg-fresh-start") { settled_click_button "Cancel" }
+    assert_no_selector "#dlg-fresh-start[open]"
+    assert_selector "button[data-dialog-id=dlg-fresh-start]:focus"
+    assert_field "Plan name", with: "Unsaved name"
+    assert_equal before, @plan.reload.attributes
+    assert_equal plan_ids, @user.budgets.order(:id).ids
+    save_screenshot("fresh-start-description-cancelled.png") if ENV["FRESH_START_DESCRIPTION_PROOF"]
+  end
+
   test "Fresh Start Cancel still closes the dialog with no script connected and submits nothing" do
     visit settings_users_budget_path(@plan.public_id)
     assert_selector "[data-controller~=dialog][data-dialog-ready]"
