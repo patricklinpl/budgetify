@@ -103,6 +103,38 @@ class LoanUpdateBalanceWizardSystemTest < ApplicationSystemTestCase
     assert_equal before, snapshot.call
   end
 
+  test "DLG-05 Next waits for a valid draft on the live balance and rate steps" do
+    wizard = users_budget_account_balance_update_path(@plan.public_id, @loan.public_id)
+    before = [ @loan.reload.attributes, @loan.transactions.order(:id).map(&:attributes), @plan.reload.knowledge ]
+    visit wizard
+    click_button "No"
+    save_screenshot("loan-wizard-next-blank.png") if ENV["LOAN_GATE_PROOF"]
+    assert_button "Next", disabled: true
+    fill_in "Current balance at your financial institution", with: "-9751.001"
+    assert_button "Next", disabled: true
+    fill_in "Current balance at your financial institution", with: " -$9,751.00 "
+    assert_button "Next", disabled: false
+    save_screenshot("loan-wizard-next-valid.png") if ENV["LOAN_GATE_PROOF"]
+    click_button "Next"
+    assert_text "Difference"
+    assert_button "Next", disabled: false
+    fill_in "Interest rate", with: ""
+    assert_button "Next", disabled: true
+    fill_in "Interest rate", with: "100.0001"
+    assert_button "Next", disabled: true
+    fill_in "Interest rate", with: "0.00001"
+    assert_button "Next", disabled: true
+    fill_in "Interest rate", with: "0.0000"
+    assert_button "Next", disabled: false
+    fill_in "Interest rate", with: "100"
+    click_button "Next"
+    assert_text "Balance Adjustment"
+    assert_button "Next", disabled: false
+    click_link "Cancel", exact: true
+    assert_current_path users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    assert_equal before, [ @loan.reload.attributes, @loan.transactions.order(:id).map(&:attributes), @plan.reload.knowledge ]
+  end
+
   test "the Yes path posts no transaction and lands on the success step" do
     visit users_budget_account_balance_update_path(@plan.public_id, @loan.public_id)
     assert_no_difference -> { Transaction.count } do
