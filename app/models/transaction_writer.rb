@@ -23,6 +23,7 @@ class TransactionWriter
   SUB_TRANSFER_ACCOUNT_TYPES = %w[checking savings cash].freeze
   SUB_TRANSFER_SCOPE = "A split row can only transfer between two checking, savings or cash accounts on the plan for now. Nothing was changed.".freeze
   SUB_TRANSFER_SELF = "A split row cannot transfer to the account the split is in. Nothing was changed.".freeze
+  NESTED_TRACKING_TRANSFER = "A transfer to tracking can be split into categories, but it cannot contain a transfer line. Nothing was changed.".freeze
   SPLIT_TRANSFER_LOCKED = "This row is the other side of a split transfer in %<account>s. Change or delete it from that split; nothing was changed.".freeze
   # #456 [engineering] The row opposite a split row keeps the split's money:
   # its amount and transfer account are changed from the split. Deleting,
@@ -146,7 +147,8 @@ class TransactionWriter
     ensure_live!(transaction)
     @spare_counterparts = nil # never those of an update that was refused
     refuse_stale_split_transfer!(transaction, attributes) unless rebuild_subs || api_rules
-    own_lines, pair_lines = stored_lines_around(transaction, attributes, own: api_rules)
+    sets_transfer = attributes["transfer_account_id"].present? || attributes["payee_id"].present?
+    own_lines, pair_lines = stored_lines_around(transaction, attributes, own: api_rules || sets_transfer)
     attributes = api_split_attributes(attributes, own_lines) if api_rules
     check_date!(attributes["date"])
     raise Invalid, SUB_TOTAL if rebuild_subs && !sub_amounts_valid?(attributes, transaction.amount)
@@ -154,6 +156,10 @@ class TransactionWriter
     refuse_counterpart_change!(transaction, attributes, rebuild_subs: rebuild_subs, move_to_account: move_to_account)
     refuse_split_pair_change!(transaction, attributes, pair_lines, move_to_account: move_to_account)
     refuse_api_split_change!(transaction, attributes, was_split: own_lines.any?, rebuild_subs: rebuild_subs) if api_rules
+    if sets_transfer && (!rebuild_subs || attributes["subtransactions"].nil?) && own_lines.any?(&:transfer_account_id)
+      target = requested_target(transaction, attributes)
+      refuse_nested_tracking_transfer!(target) if target != transaction.transfer_account
+    end
 
     track(:edit, transaction) do
       transaction.reload if note_loan_months!(transaction) # noting may have given the payment its request id
@@ -917,11 +923,20 @@ class TransactionWriter
       result
     end
 
+    # #483 [engineering] The parent already moves the whole amount, so a child
+    # must not create a second counterpart. This is a tracking transfer rule,
+    # not a ban on categorical splits or on ordinary cash split transfers.
+    def refuse_nested_tracking_transfer!(target)
+      raise Invalid, NESTED_TRACKING_TRANSFER if target&.tracking? && !target.loan?
+    end
+
     def check_sub_transfer!(transaction, target)
       raise Invalid, SUB_TRANSFER_SELF if target.id == transaction.account_id
 
       eligible = ->(account) { account.on_budget? && SUB_TRANSFER_ACCOUNT_TYPES.include?(account.type) }
       raise Invalid, SUB_TRANSFER_SCOPE unless eligible.(transaction.account) && eligible.(target)
+
+      refuse_nested_tracking_transfer!(transaction.transfer_account)
     end
 
     # [engineering, reference untested] the counterpart of a split transfer
