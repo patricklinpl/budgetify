@@ -1,7 +1,7 @@
 require "application_system_test_case"
 
 class PlanRemovalDismissalSystemTest < ApplicationSystemTestCase
-  test "DLG-07 category and group migration dismissal retains same-page drafts without saving" do
+  test "DLG-02 and DLG-07 migration confirmation requires a destination and dismissal preserves drafts" do
     user = users(:one)
     plan = PlanLifecycle.create_plan(user, name: "Removal dismissal proof")
     group = plan.category_groups.create!(name: "Source group")
@@ -35,6 +35,14 @@ class PlanRemovalDismissalSystemTest < ApplicationSystemTestCase
       click_button trigger, exact: true
       within("#{dialog}[open]") do
         assert_select "Move everything to", selected: "Choose a category"
+        save_screenshot("plan-removal-gate-#{kind}-blank.png") if ENV["REMOVAL_GATE_PROOF"]
+        assert_button "Delete #{kind} and move everything", disabled: true
+        assert_selector "#removal_replacement_id:required:invalid"
+        select "Receiving group: Destination", from: "Move everything to"
+        assert_button "Delete #{kind} and move everything", disabled: false
+        save_screenshot("plan-removal-gate-#{kind}-chosen.png") if ENV["REMOVAL_GATE_PROOF"]
+        select "Choose a category", from: "Move everything to"
+        assert_button "Delete #{kind} and move everything", disabled: true
         select "Receiving group: Destination", from: "Move everything to"
         save_screenshot("plan-removal-#{kind}-open.png") if ENV["REMOVAL_PROOF"]
         click_button "Cancel", exact: true
@@ -49,6 +57,7 @@ class PlanRemovalDismissalSystemTest < ApplicationSystemTestCase
       click_button trigger, exact: true
       within("#{dialog}[open]") do
         assert_select "Move everything to", selected: "Receiving group: Destination"
+        assert_button "Delete #{kind} and move everything", disabled: false
         find("#removal_replacement_id").send_keys(:escape)
       end
       assert_no_selector "#{dialog}[open]"
@@ -64,6 +73,7 @@ class PlanRemovalDismissalSystemTest < ApplicationSystemTestCase
       click_button trigger, exact: true
       within("#{dialog}[open]") do
         assert_select "Move everything to", selected: "Choose a category"
+        assert_button "Delete #{kind} and move everything", disabled: true
         click_button "Cancel", exact: true
       end
       assert_equal before, snapshot(plan, group, source, destination, assignment, purchase)

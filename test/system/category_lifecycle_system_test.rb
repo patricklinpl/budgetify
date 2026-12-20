@@ -224,16 +224,16 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
         end
       end
 
-      # The delete section lists the impact. Budgetify enforces the required
-      # replacement on submit instead of disabling Delete in a modal.
+      # The delete section lists the impact and keeps Delete disabled
+      # until a replacement is chosen.
       find("a[aria-label='Edit category AUD Cat A2']").click
       assert_text "2 transaction lines"
       assert_text "$200.00 assigned in total"
       open_delete_dialog
       assert_text "$0.00 available"
       save_screenshot("cat04_delete_impact.png")
-      click_button "Delete category and move everything"
-      assert_selector "#removal_replacement_id:invalid" # the browser refuses a submit with no choice
+      assert_button "Delete category and move everything", disabled: true
+      assert_selector "#removal_replacement_id:required:invalid"
       visit users_budget_path(plan.public_id)
       within("tr.data-table__row", text: "AUD Cat A2") do
         assert_button "Edit assigned for AUD Cat A2: $200.00", exact: true
@@ -327,8 +327,8 @@ class CategoryLifecycleSystemTest < ApplicationSystemTestCase
       assert_text "1 transaction line"
       open_delete_dialog
       assert_text "$5.00 available"
-      click_button "Delete category and move everything"
-      assert_selector "#removal_replacement_id:invalid"
+      assert_button "Delete category and move everything", disabled: true
+      assert_selector "#removal_replacement_id:required:invalid"
       send_keys(:escape)
       visit users_budget_path(plan.public_id)
       within("tr.data-table__row", text: "AUD Cat A2") do
