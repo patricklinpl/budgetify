@@ -108,6 +108,25 @@ class DialogPrimitivesSystemTest < ApplicationSystemTestCase
     assert_no_selector "[role=menu]"
   end
 
+  test "DLG-04 [engineering] Tab exits an open menu from its trigger in either direction" do
+    click_button "View options"
+    within("[role=menu][aria-label='View options']") do
+      assert_selector "button:focus", text: "Show progress bars"
+      find("button:focus").send_keys(:tab)
+    end
+    assert_no_selector "[role=menu][aria-label='View options']"
+    assert_selector "button:focus", exact_text: "Reconcile from dock"
+    click_button "View options"
+    within("[role=menu][aria-label='View options']") do
+      find("button:focus").send_keys(:end)
+      assert_selector "button:focus", text: "Delete view"
+      find("button:focus").send_keys([ :shift, :tab ])
+    end
+    assert_no_selector "[role=menu][aria-label='View options']"
+    assert_selector "button:focus", exact_text: "Long destructive dialog"
+    assert_no_selector "dialog[open]"
+  end
+
   test "DLG-05 [reference] wizard Next is gated by the step; [engineering] Back keeps typed values" do
     open_dialog "Wizard"
     within("dialog#dlg-wizard") do
