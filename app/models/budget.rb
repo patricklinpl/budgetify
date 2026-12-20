@@ -87,8 +87,20 @@ class Budget < ApplicationRecord
     # and the documented plans-list delta extension current. Reads use
     # update_column(:last_used_at) and do not call this method. Both
     # counters commit together, and with the caller's transaction if any.
+    reserve_knowledge!(1).end
+  end
+
+  # Reserve consecutive, distinct values for a caller's bulk write (#484).
+  # Bulk callers stamp inside the block, so the new cursor and the rows
+  # carrying those values become visible together.
+  def reserve_knowledge!(count)
+    raise ArgumentError, "a bulk reservation needs a write block" if count > 1 && !block_given?
+
     transaction do
-      increment_server_knowledge!(updated_at: Time.current, knowledge: user.next_server_knowledge!)
+      last = increment_server_knowledge!(by: count, updated_at: Time.current, knowledge: user.next_server_knowledge!(by: count))
+      range = (last - count + 1)..last
+      yield range if block_given?
+      range
     end
   end
 
