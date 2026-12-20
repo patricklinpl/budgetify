@@ -7,6 +7,8 @@
 <% dialog_id = "dlg-delete-#{subject}" %>
 <% count = impact[:categories] %>
 <% hidden_count = impact[:hidden_categories] %>
+<% needs_destination = state == :replace %>
+<% destination_selected = needs_destination && replacements.any? { |category| selected == category.public_id } %>
 <% title = subject == "group" ? "Delete Category Group" : "Delete Category" %>
 <section class="plan-settings__fresh" id="removal" data-controller="dialog"<%= %( data-dialog-open-on-load="#{dialog_id}").html_safe if errored && state != :now %>>
   <h2><%= title %></h2>
@@ -61,7 +63,7 @@
             </p>
             <div class="field">
               <label class="field__label" for="removal_replacement_id">Move everything to</label>
-              <select class="field__input" id="removal_replacement_id" name="replacement_id" required>
+              <select class="field__input" id="removal_replacement_id" name="replacement_id" required data-action="input->dialog#gate change->dialog#gate">
                 <option value="">Choose a category</option>
                 <% replacements.each do |replacement| %>
                   <option value="<%= replacement.public_id %>" <%= "selected" if selected == replacement.public_id %>><%= replacement.category_group.name %>: <%= replacement.name %></option>
@@ -72,7 +74,7 @@
         </div>
         <div class="dialog__footer">
           <button type="button" class="btn btn--secondary" data-dialog-close data-action="dialog#dismiss">Cancel</button>
-          <button type="submit" class="btn btn--destructive"><%= state == :confirm ? "Delete #{subject} and return money" : "Delete #{subject} and move everything" %></button>
+          <button type="submit" class="btn btn--destructive"<%= tag.attributes(disabled: needs_destination && !destination_selected, data: { dialog_confirm: needs_destination ? true : nil }) %>><%= state == :confirm ? "Delete #{subject} and return money" : "Delete #{subject} and move everything" %></button>
         </div>
       <% end %>
     </dialog>
