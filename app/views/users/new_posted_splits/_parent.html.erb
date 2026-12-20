@@ -1,0 +1,16 @@
+<h2>Transaction</h2>
+<div class="field">
+  <label class="field__label" for="new_split_date">Date</label>
+  <input class="field__input" type="date" id="new_split_date" name="transaction[date]" value="<%= @parent[:date] %>" required>
+</div>
+<div class="field">
+  <label class="field__label" for="new_split_payee">Payee</label>
+  <input class="field__input" id="new_split_payee" name="transaction[payee]" value="<%= @parent[:payee] %>" maxlength="200" autocomplete="off" list="new_split_payees">
+  <datalist id="new_split_payees">
+    <% payee_suggestions(@budget).each do |name| %><option value="<%= name %>"></option><% end %>
+  </datalist>
+</div>
+<div class="field">
+  <label class="field__label" for="new_split_memo">Memo</label>
+  <input class="field__input" id="new_split_memo" name="transaction[memo]" value="<%= @parent[:memo] %>" autocomplete="off">
+</div>
