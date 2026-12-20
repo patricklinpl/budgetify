@@ -9,16 +9,16 @@
     <h1 class="app-shell-page-title"><%= @account.name %></h1>
     <%= render "users/reconciliations/status", account: @account %>
   </div>
-  <div class="shell-toolbar">
+  <div class="shell-toolbar" data-controller="register-display" data-action="turbo:click->register-display#follow">
     <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" unless @account.closed? %>
     <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= render "users/reconciliations/prompt", account: @account, budget: @budget unless @account.closed? %>
     <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button") %>
     <% if @running_balance_available %>
-      <%= link_to(@show_running_balance ? "Hide Running Balance" : "Show Running Balance", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(running_balance: (@show_running_balance ? nil : "1"))), class: "shell-button") %>
+      <%= link_to(@show_running_balance ? "Hide Running Balance" : "Show Running Balance", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(running_balance: (@show_running_balance ? nil : "1"))), class: "shell-button", data: { register_display_param: "running_balance" }) %>
     <% end %>
     <%# #65 NAV-01: the flag column is a view choice; it never edits flags. %>
-    <%= link_to(@show_flags ? "Hide Flags" : "Show Flags", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(flags: (@show_flags ? "0" : nil))), class: "shell-button") %>
+    <%= link_to(@show_flags ? "Hide Flags" : "Show Flags", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(flags: (@show_flags ? "0" : nil))), class: "shell-button", data: { register_display_param: "flags" }) %>
     <%= render "layouts/app_shell/undo_controls" %>
     <%= link_to "Back to the plan", users_budget_path(@budget.public_id, account: @account.public_id), class: "shell-button" %>
   </div></div></div>
