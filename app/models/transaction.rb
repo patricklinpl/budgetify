@@ -13,7 +13,8 @@ class Transaction < ApplicationRecord
   belongs_to :transfer_account, class_name: "Account", optional: true
   belongs_to :transfer_transaction, class_name: "Transaction", optional: true
   belongs_to :matched_transaction, class_name: "Transaction", optional: true
-  has_many :sub_transactions, -> { order(:created_at) }, dependent: :destroy, inverse_of: :parent_transaction
+  has_many :sub_transactions, -> { not_deleted.order(:created_at) }, inverse_of: :parent_transaction
+  has_many :all_sub_transactions, class_name: "SubTransaction", inverse_of: :parent_transaction, dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
 
