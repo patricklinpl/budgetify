@@ -168,6 +168,26 @@ class DialogPrimitivesSystemTest < ApplicationSystemTestCase
     assert page.evaluate_script("document.getElementById('shortcuts').hidden")
   end
 
+  test "DLG-08 [engineering] the open error alert exposes its explanation in both themes" do
+    [ "light", "dark" ].each do |theme|
+      visit ui_dialogs_path(theme: theme)
+      assert_selector "html[data-theme=#{theme}] [data-controller~=dialog][data-dialog-ready]"
+      open_dialog "Error dialog"
+      assert_selector "dialog#dlg-error[open]"
+      browser = page.driver.browser
+      root = browser.execute_cdp("DOM.getDocument").fetch("root").fetch("nodeId")
+      dialog = browser.execute_cdp("DOM.querySelector", nodeId: root, selector: "#dlg-error").fetch("nodeId")
+      alert = browser.execute_cdp("Accessibility.getPartialAXTree", nodeId: dialog, fetchRelatives: false).fetch("nodes").first
+      assert_equal "alertdialog", alert.dig("role", "value")
+      assert_equal "The file could not be read. Try again or pick a different file.", alert.dig("description", "value")
+      assert_equal "Could not choose the image", alert.dig("name", "value")
+      save_screenshot("dialog-error-description-#{theme}.png") if ENV["ERROR_DIALOG_PROOF"]
+      within("dialog#dlg-error") { click_button "OK" }
+      assert_no_selector "dialog#dlg-error[open]"
+      assert_selector "button[data-dialog-id=dlg-error]:focus"
+    end
+  end
+
   # The preview has no retry handler. "Try again" emits dialog:confirm (what a
   # feature would listen for to re-run its action) and OK emits dialog:dismiss;
   # neither calls anything, so no real action is re-invoked here. That is the whole
