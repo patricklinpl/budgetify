@@ -130,4 +130,38 @@ class PlanMonthPickerSystemTest < ApplicationSystemTestCase
       assert_equal original, [ dining.month_categories.order(:id).pluck(:id, :budgeted, :activity), plan.plan_month_notes.count, UndoStep.count, plan.reload.knowledge ]
     end
   end
+
+  test "Tab and Shift+Tab close the picker and continue from its trigger [engineering]" do
+    travel_to Date.new(2027, 1, 14) do
+      user = users(:one)
+      plan = PlanLifecycle.create_plan(user, name: "Picker keyboard path")
+      dining = plan.category_groups.create!(name: "Everyday").categories.create!(budget: plan, name: "Sample dining")
+      dining.month_categories.create!(month: Date.new(2026, 12, 1), budgeted: 20_000)
+      visit users_sign_in_path
+      fill_in "Email", with: user.email_address
+      fill_in "Password", with: "password"
+      click_button "Log in"
+      assert_no_current_path users_sign_in_path
+      visit users_budget_path(plan.public_id)
+      assert_selector "section[aria-label='Budget for January 2027']"
+      before = [ dining.month_categories.order(:id).pluck(:id, :budgeted, :activity), plan.reload.knowledge ]
+      assert_selector 'a[aria-label="Previous month"]'
+      assert_selector 'a[aria-label="Next month"]'
+
+      find("#month-picker-trigger").send_keys(:arrow_down)
+      assert_selector "#month-picker-panel :focus"
+      find("#month-picker-panel :focus").send_keys(:tab)
+      assert_no_selector "#month-picker-panel"
+      save_screenshot("menu-tab-forward.png")
+      assert_selector 'a[aria-label="Next month"]:focus'
+
+      find("#month-picker-trigger").send_keys(:arrow_down)
+      find("#month-picker-panel :focus").send_keys([ :shift, :tab ])
+      assert_no_selector "#month-picker-panel"
+      save_screenshot("menu-tab-backward.png")
+      assert_selector 'a[aria-label="Previous month"]:focus'
+      assert_current_path users_budget_path(plan.public_id)
+      assert_equal before, [ dining.month_categories.order(:id).pluck(:id, :budgeted, :activity), plan.reload.knowledge ]
+    end
+  end
 end
