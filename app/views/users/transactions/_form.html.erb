@@ -10,7 +10,8 @@
   </div>
 <% end %>
 <%= form_with url: url, method: (transaction ? :patch : :post), scope: :transaction, class: "plan-settings__form",
-      data: { controller: (reconciled_edit ? "form submit dialog reconcile-guard" : "form submit"), "reconcile-guard-initial-value": (reconciled_edit ? stored_form.slice(:date, :payee, :category_id, :outflow, :inflow).transform_keys { |k| "transaction[#{k}]" } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update turbo:submit-end->submit#end" } do %>
+      authenticity_token: (form_authenticity_token unless transaction),
+      data: { controller: (reconciled_edit ? "form submit dialog reconcile-guard" : (transaction ? "form submit" : "form submit new-posted-split")), "reconcile-guard-initial-value": (reconciled_edit ? stored_form.slice(:date, :payee, :category_id, :outflow, :inflow).transform_keys { |k| "transaction[#{k}]" } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update turbo:submit-end->submit#end" } do %>
   <% unless transaction %><%= hidden_field_tag :submission_id, params[:submission_id].presence || SecureRandom.uuid, id: nil %><% end %>
   <div class="field">
     <label class="field__label" for="transaction_date">Date</label>
@@ -34,13 +35,14 @@
     </div>
     <div class="field">
       <label class="field__label" for="transaction_category_id">Category</label>
-      <select class="field__input" id="transaction_category_id" name="transaction[category_id]" data-transfer-payee-target="category"<%= ' data-payee-category-target="category" data-action="change->payee-category#choose"'.html_safe unless transaction %><%= " disabled" if current_transfer %>>
+      <select class="field__input" id="transaction_category_id" name="transaction[category_id]" data-transfer-payee-target="category"<%= ' data-payee-category-target="category" data-action="change->payee-category#choose change->new-posted-split#choose"'.html_safe unless transaction %><%= " disabled" if current_transfer %>>
         <option value="">No category</option>
         <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
         <%# #397 [engineering] "Inflow: Ready to Assign", when offered, is first in the list. %>
         <% category_options.each do |category| %>
           <option value="<%= category.public_id %>"<%= " selected" if category.public_id == @form[:category_id] && !current_transfer %>><%= category.name %></option>
         <% end %>
+        <% unless transaction %><option value="split">Split (Multiple Categories)</option><% end %>
       </select>
       <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
     </div>
@@ -84,6 +86,11 @@
     <% unless transaction %><button type="submit" class="btn btn--secondary" name="commit_action" value="another" data-form-target="submit">Save and add another</button><% end %>
     <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
   </div>
+  <%# Keep this after Save so implicit Enter never picks the draft action. Both
+      POST destinations use the normal Rails session CSRF token above. %>
+  <% unless transaction %>
+    <button type="submit" hidden formnovalidate formaction="<%= new_posted_split_users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>" name="split_action" value="start" data-turbo="false" data-new-posted-split-target="open">Open split editor</button>
+  <% end %>
   <% if reconciled_edit %>
     <dialog id="dlg-reconciled-save" class="dialog dialog--warning" role="alertdialog" aria-labelledby="dlg-reconciled-save-t" aria-describedby="dlg-reconciled-save-description" data-dialog-name="Reconciled transaction warning" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
       <% counterpart = reconciled_counterpart %>
