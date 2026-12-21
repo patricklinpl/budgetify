@@ -87,7 +87,22 @@ class PlanOrderSystemTest < ApplicationSystemTestCase
         assert_text "Plan order saved."
         assert_grid(%w[Bills Needs Wants], [ "Transportation", "Groceries", "Health & Personal Care", "Emergency fund" ])
         assert_selector "[id='plan-order-#{@groceries.public_id}'] button:focus"
-        frame("narrow")
+
+        # Exercise native keyboard activation after the pointer move. DOM
+        # focus alone is not enough: Turbo may scroll back to the top after
+        # a successful navigation, hiding the control on a small screen.
+        find("button[aria-label='Move category Groceries up']:enabled").send_keys(:enter)
+        assert_grid(%w[Bills Needs Wants], [ "Groceries", "Transportation", "Health & Personal Care", "Emergency fund" ])
+        assert_selector "[id='plan-order-#{@groceries.public_id}'] button:focus"
+        in_viewport = page.evaluate_async_script(<<~JS)
+          const done = arguments[0];
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const { top, bottom, left, right } = document.activeElement.getBoundingClientRect();
+            done(top >= 0 && bottom <= innerHeight && left >= 0 && right <= innerWidth);
+          }));
+        JS
+        frame("narrow-keyboard")
+        assert in_viewport, "restored keyboard focus is outside the viewport"
       ensure
         window.resize_to(old_size.width, old_size.height)
       end
