@@ -813,7 +813,7 @@ module Users
 
       def category_options
         @category_options ||= begin
-          options = @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).includes(:category_group).order(:name).to_a
+          options = PlanOrder.categories(@budget.categories.not_deleted.where(internal: false, payment_account_id: nil)).includes(:category_group).to_a
           inflow = inflow_category_option
           inflow ? ([ inflow ] + options) : options
         end
