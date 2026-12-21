@@ -23,6 +23,7 @@ export const MASK = "•••••"
 const SCOPE = ".money, .data-table__money, .shell-pill-amount, .status-pill, .budget-grid__exact"
 const SKIP = "script, style, textarea, noscript, [contenteditable], [data-amount-privacy-ignore]"
 const MONEY_INPUTS = "input.field__input--money, .data-table__money input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit])"
+const MONEY_ACTIONS = "button[data-amount-privacy-action]"
 const ATTRS = [ "title", "aria-label" ]
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -170,6 +171,10 @@ export default class extends Controller {
       input.readOnly = false
       delete input.dataset.amountPrivacyLocked
     })
+    this.element.querySelectorAll("[data-amount-privacy-action-locked]").forEach((button) => {
+      button.disabled = false
+      delete button.dataset.amountPrivacyActionLocked
+    })
   }
 
   observe(records) {
@@ -190,6 +195,8 @@ export default class extends Controller {
     elements.forEach((el) => ATTRS.forEach((name) => this.maskAttribute(el, name)))
     const inputs = root.matches?.(MONEY_INPUTS) ? [ root ] : [ ...root.querySelectorAll(MONEY_INPUTS) ]
     inputs.forEach((input) => this.lock(input))
+    const actions = root.matches?.(MONEY_ACTIONS) ? [ root ] : [ ...root.querySelectorAll(MONEY_ACTIONS) ]
+    actions.forEach((button) => this.lockAction(button))
   }
 
   maskText(node) {
@@ -224,5 +231,13 @@ export default class extends Controller {
     if (input.readOnly || input.closest(SKIP)) return
     input.readOnly = true
     input.dataset.amountPrivacyLocked = ""
+  }
+
+  // These actions change the amount values even though their inputs are
+  // read-only. Only restore buttons that this controller disabled.
+  lockAction(button) {
+    if (button.disabled || button.closest(SKIP)) return
+    button.disabled = true
+    button.dataset.amountPrivacyActionLocked = ""
   }
 }
