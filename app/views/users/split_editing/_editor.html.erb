@@ -109,8 +109,11 @@
       </section>
     <% end %>
     <% if allow_distribute %><p class="form-affordances" role="status" data-split-distribute-target="message"></p><% end %>
+    <% if allow_distribute || (@mismatch && !creating) %>
+      <p class="field__hint split-editor__privacy-hint">Unhide amounts to change split amounts.</p>
+    <% end %>
     <div class="plan-settings__actions"<%= raw(" hidden") if @reconciled_warning %>>
-      <% if allow_distribute %><button type="button" hidden class="btn btn--secondary" data-split-distribute-target="button" data-action="split-distribute#distribute">Auto-Distribute</button><% end %>
+      <% if allow_distribute %><button type="button" hidden class="btn btn--secondary" data-amount-privacy-action data-split-distribute-target="button" data-action="split-distribute#distribute">Auto-Distribute</button><% end %>
       <% if reconciled_edit %>
         <button type="button" class="btn btn--primary" data-form-target="submit" data-dialog-id="dlg-reconciled-save" data-reconcile-guard-save data-action="click->reconcile-guard#check click->dialog#open">Save split</button>
       <% else %>
@@ -118,7 +121,7 @@
       <% end %>
       <button type="submit" class="btn btn--secondary" name="split_action" value="add_row" formnovalidate><%= creating ? "Add another split" : "Add row" %></button>
       <% if @mismatch && !creating %>
-        <button type="submit" class="btn btn--secondary" name="split_action" value="update_total">Update Total</button>
+        <button type="submit" class="btn btn--secondary" name="split_action" value="update_total" data-amount-privacy-action>Update Total</button>
         <button type="submit" class="btn btn--secondary" name="split_action" value="adjust">Adjust Manually</button>
       <% end %>
       <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
