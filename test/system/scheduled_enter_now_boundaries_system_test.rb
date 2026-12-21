@@ -1,0 +1,90 @@
+require "application_system_test_case"
+
+# #61 SCHED-03 [reference]: fixtures/undocumented/scheduled/enter_now/
+# monthly_31_{first,second,third}.json and yearly_29_feb_{first,second}.json.
+# The fixtures stop at April 2027 and February 2030 respectively.
+class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
+  CAPTURE_DAY = Date.new(2026, 12, 15)
+  POSTED = "tr.data-table__row:not(.data-table__row--scheduled)".freeze
+  SCHEDULED = "tr.data-table__row--scheduled".freeze
+
+  test "monthly Enter Now returns to day 31 after February and clamps in April" do
+    replay_boundary("Monthly", "monthly", %w[2027-01-31 2027-02-28 2027-03-31 2027-04-30], "monthly")
+  end
+
+  test "yearly Enter Now clamps a leap-day schedule on the next two non-leap years" do
+    replay_boundary("Yearly", "yearly", %w[2028-02-29 2029-02-28 2030-02-28], "yearly")
+  end
+
+  private
+    def replay_boundary(repeats, frequency, dates, proof_name)
+      travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
+        setup_register
+        first = Date.iso8601(dates.first)
+        settled_click_link "Add Scheduled"
+        fill_in "Date", with: first
+        fill_in "Payee", with: "Fixture Store"
+        select "Fixture Rent", from: "Category"
+        select repeats, from: "Repeats"
+        find_field("Outflow").send_keys("10")
+        settled_click_button "Save", exact: true
+        assert_text "Scheduled transaction saved."
+        @schedule = @plan.scheduled_transactions.not_deleted.sole
+        assert_register(dates.first, 0)
+        proof("#{proof_name}-starting")
+
+        dates.drop(1).each_with_index do |next_date, index|
+          within(SCHEDULED) { settled_click_button "Enter Now" }
+          assert_text "Entered the scheduled transaction."
+          assert_register(next_date, index + 1)
+          assert_equal [ first, frequency, -10_000 ], @schedule.reload.values_at(:date_first, :frequency, :amount)
+          proof("#{proof_name}-advance-#{index + 1}")
+        end
+
+        # Budgetify control: one Undo/Redo for the final manual occurrence.
+        settled_click_button "Undo", exact: true
+        assert_text "Undid entering the scheduled transaction."
+        assert_register(dates[-2], dates.size - 2)
+        settled_click_button "Redo", exact: true
+        assert_text "Redid entering the scheduled transaction."
+        assert_register(dates.last, dates.size - 1)
+        visit @register
+        assert_register(dates.last, dates.size - 1)
+        proof("#{proof_name}-reload")
+      end
+    end
+
+    def setup_register
+      user = users(:one)
+      @plan = PlanLifecycle.create_plan(user, name: "Schedule boundary proof")
+      @account = @plan.accounts.create!(name: "Checking", type: "checking")
+      group = @plan.category_groups.create!(name: "Everyday")
+      group.categories.create!(budget: @plan, name: "Fixture Rent")
+      @register = users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+      visit users_sign_in_path
+      fill_in "Email", with: user.email_address
+      fill_in "Password", with: "password"
+      click_button "Log in"
+      assert_no_current_path users_sign_in_path
+      visit @register
+    end
+
+    def assert_register(next_date, entered)
+      assert_selector SCHEDULED, count: 1
+      within(SCHEDULED) do
+        assert_selector "time[datetime='#{next_date}']"
+        assert_selector "td[data-label=Payee]", exact_text: "Fixture Store"
+        assert_selector "td[data-label=Outflow]", exact_text: "$10.00"
+      end
+      assert_selector "#{POSTED} td[data-label=Date] time[datetime='#{CAPTURE_DAY}']", count: entered
+      assert_selector "#{POSTED} td[data-label=Outflow]", exact_text: "$10.00", count: entered
+      assert_equal [ @schedule.id ], @plan.scheduled_transactions.not_deleted.ids
+      assert_equal next_date, @schedule.reload.date_next.iso8601
+      assert_equal Array.new(entered, [ CAPTURE_DAY, -10_000 ]), @account.transactions.not_deleted.pluck(:date, :amount)
+      assert_equal [ 0, -10_000 * entered, -10_000 * entered ], @account.reload.values_at(:cleared_balance, :uncleared_balance, :balance)
+    end
+
+    def proof(name)
+      save_screenshot(File.join(ENV.fetch("SCHEDULE_BOUNDARY_PROOF"), "#{name}.png")) if ENV["SCHEDULE_BOUNDARY_PROOF"]
+    end
+end
