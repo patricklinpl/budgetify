@@ -5,3 +5,6 @@
 .split-editor__mismatch dt { font-weight: 600; }
 .split-editor__mismatch dd { margin: 0; text-align: right; }
 .split-editor .plan-settings__actions .btn { min-height: 44px; }
+
+.split-editor__privacy-hint { display: none; }
+:root[data-hide-amounts="on"] .split-editor__privacy-hint { display: block; }
