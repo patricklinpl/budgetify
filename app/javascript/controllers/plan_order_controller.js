@@ -1,13 +1,49 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static values = { focus: String }
+  static values = { focus: String, keyboard: Boolean }
 
   connect() {
-    if (!this.focusValue) return
+    if (this.keyboardValue) {
+      this.restoreKeyboardFocus()
+    } else {
+      this.focusControl()?.focus()
+    }
+  }
+
+  disconnect() {
+    cancelAnimationFrame(this.focusFrame)
+  }
+
+  classifyClick(event) {
+    const button = event.target.closest("button[name='direction']")
+    const form = button?.closest("[data-plan-order-form]")
+    if (form) form.elements.keyboard.value = event.detail === 0 ? "1" : ""
+  }
+
+  restoreKeyboardFocus() {
+    if (!this.keyboardValue || !this.focusValue) return
+
+    // Turbo scrolls the new page after rendering. Restore the focused row on
+    // the next frame instead of letting that scroll leave focus off-screen.
+    cancelAnimationFrame(this.focusFrame)
+    this.focusFrame = requestAnimationFrame(() => {
+      const control = this.focusControl()
+      if (!control) return
+
+      control.focus({ preventScroll: true })
+      const { top, bottom, left, right } = control.getBoundingClientRect()
+      if (top < 0 || bottom > innerHeight || left < 0 || right > innerWidth) {
+        control.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" })
+      }
+    })
+  }
+
+  focusControl() {
+    if (!this.focusValue) return null
 
     const form = document.getElementById(`plan-order-${this.focusValue}`)
-    if (this.element.contains(form)) form.querySelector("button:not(:disabled)")?.focus()
+    return this.element.contains(form) ? form.querySelector("button:not(:disabled)") : null
   }
 
   start(event) {
@@ -35,6 +71,7 @@ export default class extends Controller {
     if (!target || !source) return
 
     event.preventDefault()
+    source.elements.keyboard.value = ""
     source.elements.before.value = target.elements.source.value
     source.requestSubmit()
     source.elements.before.value = ""
