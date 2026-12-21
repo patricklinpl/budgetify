@@ -74,12 +74,13 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "bulk_approve" => "approving the transactions", "bulk_reject" => "rejecting the transactions", "match" => "matching the transactions", "unmatch" => "unmatching the transactions" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "category_group_move" => "moving the category", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "bulk_approve" => "approving the transactions", "bulk_reject" => "rejecting the transactions", "match" => "matching the transactions", "unmatch" => "unmatching the transactions" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
       return apply_combine!(step, undone) if step.kind == "combine_payees"
       return apply_expected_income!(step, from: from, to: to, undone: undone) if step.kind == "expected_income"
+      return apply_category_group_move!(step, from: from, to: to, undone: undone) if step.kind == "category_group_move"
 
       writer = TransactionWriter.new(@budget)
       Transaction.transaction do
@@ -149,6 +150,13 @@ class UndoHistory
     def apply_combine!(step, undone)
       Transaction.transaction do
         PayeeCombine.replay!(@budget, step, undone ? :undo : :redo)
+        step.update!(undone: undone)
+      end
+    end
+
+    def apply_category_group_move!(step, from:, to:, undone:)
+      @budget.with_lock do
+        PlanCategoryMove.replay!(@budget, from: from, to: to)
         step.update!(undone: undone)
       end
     end

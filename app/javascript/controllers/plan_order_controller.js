@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static values = { focus: String, keyboard: Boolean }
+  static values = { focus: String, keyboard: Boolean, moveLink: Boolean }
 
   connect() {
     if (this.keyboardValue) {
@@ -43,7 +43,9 @@ export default class extends Controller {
     if (!this.focusValue) return null
 
     const form = document.getElementById(`plan-order-${this.focusValue}`)
-    return this.element.contains(form) ? form.querySelector("button:not(:disabled)") : null
+    if (!this.element.contains(form)) return null
+    const link = form.closest("tr")?.querySelector("[data-plan-move-link]")
+    return (this.moveLinkValue && link) || form.querySelector("button:not(:disabled)") || link
   }
 
   start(event) {
@@ -57,7 +59,7 @@ export default class extends Controller {
 
   over(event) {
     const target = this.targetFor(event)
-    this.mark(target && target.closest("tr"))
+    this.mark(target)
     if (!target) return
 
     event.preventDefault()
@@ -72,9 +74,15 @@ export default class extends Controller {
 
     event.preventDefault()
     source.elements.keyboard.value = ""
-    source.elements.before.value = target.elements.source.value
-    source.requestSubmit()
-    source.elements.before.value = ""
+    if (target.moveGroup) {
+      target.moveForm.elements.destination.value = target.moveGroup
+      target.moveForm.requestSubmit()
+      target.moveForm.elements.destination.value = ""
+    } else {
+      source.elements.before.value = target.form.elements.source.value
+      source.requestSubmit()
+      source.elements.before.value = ""
+    }
   }
 
   leave(event) {
@@ -87,14 +95,20 @@ export default class extends Controller {
   }
 
   targetFor(event) {
-    const target = event.target.closest("tr")?.querySelector("[data-plan-order-form]")
-    if (!target || !this.source || target === this.source) return null
-    return target.dataset.planOrderScope === this.source.dataset.planOrderScope ? target : null
+    const row = event.target.closest("tr")
+    const form = row?.querySelector("[data-plan-order-form]")
+    if (!row || !this.source || form === this.source) return null
+    if (form?.dataset.planOrderScope === this.source.dataset.planOrderScope) return { row, form }
+
+    const moveGroup = row.dataset.planMoveGroup
+    const moveForm = this.source.parentElement.querySelector("[data-plan-group-move-form]")
+    if (moveForm && moveGroup && moveGroup !== this.source.dataset.planOrderScope) return { row, moveGroup, moveForm }
+    return null
   }
 
-  mark(row) {
-    this.marked?.classList.remove("plan-order__drop-before")
-    this.marked = row
-    row?.classList.add("plan-order__drop-before")
+  mark(target) {
+    this.marked?.classList.remove("plan-order__drop-before", "plan-order__drop-group")
+    this.marked = target?.row
+    if (target) target.row.classList.add(target.moveGroup ? "plan-order__drop-group" : "plan-order__drop-before")
   }
 }
