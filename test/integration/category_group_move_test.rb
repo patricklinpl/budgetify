@@ -3,7 +3,7 @@ require "test_helper"
 class CategoryGroupMoveTest < ActionDispatch::IntegrationTest
   setup do
     @user = users(:one)
-    post session_path, params: { email_address: @user.email_address, password: "password" }
+    sign_in_as(@user)
     @plan = PlanLifecycle.create_plan(@user, name: "Category move")
     @wants = @plan.category_groups.find_by!(name: "Wants")
     @needs = @plan.category_groups.find_by!(name: "Needs")
@@ -79,6 +79,9 @@ class CategoryGroupMoveTest < ActionDispatch::IntegrationTest
   end
 
   test "the destination form cannot disclose choices for a plan outside this account" do
+    get new_users_budget_category_group_move_path(@plan.public_id, @vacation.public_id)
+    assert_response :ok
+
     foreign = PlanLifecycle.create_plan(users(:two), name: "Different user's plan")
     row = foreign.categories.find_by!(name: "Vacation")
     get new_users_budget_category_group_move_path(foreign.public_id, row.public_id)
@@ -110,4 +113,4 @@ class CategoryGroupMoveTest < ActionDispatch::IntegrationTest
       assert_equal group.name, categories.sole.fetch("category_group_name")
       data.fetch("server_knowledge")
     end
-end
+    end
