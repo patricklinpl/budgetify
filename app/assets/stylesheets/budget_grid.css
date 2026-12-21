@@ -148,3 +148,7 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
   .plan-order button { min-width: 44px; min-height: 44px; }
   .plan-order__handle { display: none; }
 }
+@media (max-width: 600px) {
+  .budget-grid .data-table td form.plan-order { display: flex; flex: 0 0 100%; justify-content: flex-start; margin-inline-start: 0; }
+  .budget-grid__actions { flex-wrap: wrap; max-width: 100%; }
+}
