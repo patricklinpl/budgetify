@@ -26,8 +26,10 @@ class RegisterRunningBalanceSystemTest < ApplicationSystemTestCase
     visit register_path
     assert_no_selector 'td[data-label="Running Balance"]'
     click_link "This month", exact: true
+    assert_selector 'nav[aria-label="Dates"] a[aria-current=true]', exact_text: "This month"
     click_link "Show Reconciled", exact: true
-    click_link "Show Running Balance"
+    assert_link "Hide Reconciled", exact: true
+    click_link "Show Running Balance", exact: true
     assert_selector 'td[data-label="Running Balance"] .money', count: 7
     assert_equal %w[$790.00 $850.00 $900.00 $940.00 $970.00 $990.00 $1,000.00], displayed_balances
     assert_equal %w[memo6 memo5 memo4 memo3 memo2 memo1], all('td[data-label="Memo"]').map(&:text).reject(&:blank?)
@@ -103,10 +105,104 @@ class RegisterRunningBalanceSystemTest < ApplicationSystemTestCase
     assert_no_selector 'td[data-label="Running Balance"]'
   end
 
+  test "overlapping date, reconciled and Running Balance links keep all choices" do
+    before = snapshot
+    visit register_path
+    hold_register_visits(2)
+    click_link "This month", exact: true
+    wait_for_held_visit(1)
+    click_link "Show Reconciled", exact: true
+    wait_for_held_visit(2)
+    click_link "Show Running Balance", exact: true
+    assert_link "Hide Running Balance", exact: true
+    capture_overlap("show")
+    assert_equal({ "period" => "this_month", "reconciled" => "1", "running_balance" => "1" }, register_options)
+    assert_selector 'nav[aria-label="Dates"] a[aria-current=true]', exact_text: "This month"
+    assert_link "Hide Reconciled", exact: true
+    assert_selector 'td[data-label="Running Balance"] .money', count: 7
+    assert_equal "$1,000.00", displayed_balances.last
+    page.refresh
+    assert_selector 'td[data-label="Running Balance"] .money', count: 7
+    assert_equal before, snapshot
+  end
+
+  test "overlapping resets clear date and reconciled without losing other register options" do
+    before = snapshot
+    visit register_path(period: "this_month", reconciled: "1", flags: "0", q: "memo")
+    hold_register_visits(2)
+    click_link "All dates", exact: true
+    wait_for_held_visit(1)
+    click_link "Hide Reconciled", exact: true
+    wait_for_held_visit(2)
+    click_link "Show Running Balance", exact: true
+    assert_link "Hide Running Balance", exact: true
+    capture_overlap("reset")
+    assert_equal({ "flags" => "0", "q" => "memo", "running_balance" => "1" }, register_options)
+    assert_selector 'nav[aria-label="Dates"] a[aria-current=true]', exact_text: "All dates"
+    assert_link "Show Reconciled", exact: true
+    assert_link "Show Flags", exact: true
+    assert_selector 'td[data-label="Running Balance"] .money', count: 6
+    assert_equal before, snapshot
+  end
+
+  test "a modified click still follows its native URL in another tab" do
+    visit register_path
+    hold_register_visits(1)
+    click_link "This month", exact: true
+    wait_for_held_visit(1)
+    opened = window_opened_by do
+      find_link("Show Reconciled", exact: true).click(:control)
+    end
+    within_window(opened) do
+      assert_link "Hide Reconciled", exact: true
+      assert_equal({ "reconciled" => "1" }, register_options)
+      assert_selector 'nav[aria-label="Dates"] a[aria-current=true]', exact_text: "All dates"
+    end
+    assert_empty register_options
+    assert_link "Show Reconciled", exact: true
+  ensure
+    opened&.close
+  end
+
   private
+    # Like #533's controlled overlap: hold Turbo before fetching the first
+    # visits, without replacing any server response or simulating the clicks.
+    def hold_register_visits(count)
+      page.execute_script(<<~JS, count)
+        const limit = arguments[0];
+        const root = document.documentElement;
+        delete root.dataset.registerVisitsHeld;
+        const held = [];
+        function pause(event) {
+          if (event.target !== root || !event.detail.url.pathname.endsWith("/transactions")) return;
+          if (held.length < limit) {
+            event.preventDefault();
+            held.push(event.detail.resume);
+            root.dataset.registerVisitsHeld = held.length;
+          } else {
+            document.removeEventListener("turbo:before-fetch-request", pause);
+            held.forEach((resume) => resume());
+          }
+        }
+        document.addEventListener("turbo:before-fetch-request", pause);
+      JS
+    end
+
+    def wait_for_held_visit(count)
+      assert_selector "html[data-register-visits-held='#{count}']", visible: :all
+    end
+
+    def register_options = Rack::Utils.parse_query(URI.parse(page.current_url).query)
+
+    def capture_overlap(name)
+      return unless ENV["REGISTER_OVERLAP_PROOF"]
+
+      save_screenshot(File.join(ENV.fetch("REGISTER_OVERLAP_PROOF"), "#{name}.png"))
+    end
+
     def register_path(**params) = users_budget_account_transactions_path(@plan.public_id, @checking.public_id, **params)
 
     def displayed_balances = all('td[data-label="Running Balance"] .money').map(&:text)
 
     def snapshot = [ @checking.transactions.count, @checking.reload.balance, @plan.reload.knowledge ]
-end
+    end
