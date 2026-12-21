@@ -9,11 +9,11 @@
     <h1 class="app-shell-page-title"><%= @account.name %></h1>
     <%= render "users/reconciliations/status", account: @account %>
   </div>
-  <div class="shell-toolbar" data-controller="register-display" data-action="turbo:click->register-display#follow">
+  <div class="shell-toolbar" data-controller="register-display" data-register-display-path-value="<%= users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>" data-action="turbo:click@document->register-display#follow">
     <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" unless @account.closed? %>
     <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= render "users/reconciliations/prompt", account: @account, budget: @budget unless @account.closed? %>
-    <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button") %>
+    <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button", data: { register_display_param: "reconciled" }) %>
     <% if @running_balance_available %>
       <%= link_to(@show_running_balance ? "Hide Running Balance" : "Show Running Balance", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(running_balance: (@show_running_balance ? nil : "1"))), class: "shell-button", data: { register_display_param: "running_balance" }) %>
     <% end %>
@@ -54,7 +54,7 @@
   <% end %>
   <nav class="register-page__periods" aria-label="Dates">
         <% Users::TransactionsController::PERIODS.each do |key, label| %>
-      <%= link_to label, users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(period: (key == "all" ? nil : key))), class: "shell-button", "aria-current": (@period == key ? "true" : nil) %>
+      <%= link_to label, users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(period: (key == "all" ? nil : key))), class: "shell-button", data: { register_display_param: "period" }, "aria-current": (@period == key ? "true" : nil) %>
     <% end %>
   </nav>
   </div>
@@ -68,7 +68,7 @@
       <%= @hidden_by_filters %> <%= "transaction".pluralize(@hidden_by_filters) %> hidden by filters.
       <% if @period != "all" && @search.blank? %>
         <%# #62 REG-DATE-01: View All is offered for the date-only case; the link keeps other display choices. %>
-        <%= link_to "View All", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:period)), class: "budget-back-link" %>
+        <%= link_to "View All", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:period)), class: "budget-back-link", data: { register_display_param: "period" } %>
       <% else %>
         Clear the search or choose All dates to see <%= @hidden_by_filters == 1 ? "it" : "them" %>.
       <% end %>
