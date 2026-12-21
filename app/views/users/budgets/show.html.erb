@@ -165,7 +165,10 @@
   <div class="data-table-wrap" data-controller="data-table">
     <%# DISPLAY-BARS-01: document-level and remembered in this browser; amounts are untouched. [engineering] %>
     <label class="budget-grid__bars-toggle"><input type="checkbox" checked data-action="data-table#toggleBars"> Progress bars</label>
-    <table class="data-table" aria-label="Budget grid">
+    <% order_mode = !@show_hidden && !@active_view && @filter == "all" %>
+    <% order_groups = order_mode ? @grid.filter_map { |entry| entry[:group].id if @editable_group_ids&.include?(entry[:group].id) } : [] %>
+    <table class="data-table" aria-label="Budget grid" data-controller="plan-order" data-plan-order-focus-value="<%= params[:reorder_focus] if order_mode %>"
+           data-action="dragstart->plan-order#start dragover->plan-order#over dragleave->plan-order#leave drop->plan-order#drop dragend->plan-order#clear">
       <thead>
         <tr>
           <th>Category</th>
@@ -177,12 +180,17 @@
       <tbody>
         <% @grid.each do |entry| %>
           <% group = entry[:group] %>
+          <% group_order_index = order_groups.index(group.id) %>
+          <% order_categories = group_order_index ? entry[:rows].filter_map { |row| row[:category].id unless row[:category].payment? } : [] %>
           <tr class="data-table__group" data-group-id="<%= group.public_id %>">
             <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %>
               <% if @editable_group_ids&.include?(group.id) %>
                 <%= link_to "Edit", edit_users_budget_category_group_path(@budget.public_id, group.public_id), class: "budget-back-link", "aria-label": "Edit group #{group.name}" %>
               <% end %>
-              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %></td>
+              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %>
+              <% if group_order_index && order_groups.size > 1 %>
+                <%= render "users/budgets/order_controls", item: group, kind: "group", order_scope: "groups", up: group_order_index.positive?, down: group_order_index < order_groups.size - 1 %>
+              <% end %></td>
             <td class="data-table__money" data-label="Assigned"><%= grid_money(fmt, entry[:assigned]) %></td>
             <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, entry[:activity]) %></td>
             <td class="data-table__money" data-label="Available"><%= grid_money(fmt, entry[:available]) %></td>
@@ -216,6 +224,9 @@
                       <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
                       <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
                     </span>
+                  <% end %>
+                  <% if (category_order_index = order_categories.index(category.id)) && order_categories.size > 1 %>
+                    <%= render "users/budgets/order_controls", item: category, kind: "category", order_scope: group.public_id, up: category_order_index.positive?, down: category_order_index < order_categories.size - 1 %>
                   <% end %>
                 </div>
               </td>

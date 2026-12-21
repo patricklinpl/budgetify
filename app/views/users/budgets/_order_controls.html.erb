@@ -1,0 +1,9 @@
+<%= form_with url: users_budget_plan_order_path(@budget.public_id), method: :patch, id: "plan-order-#{item.public_id}",
+    class: "plan-order", data: { plan_order_form: true, plan_order_scope: order_scope } do %>
+  <%= hidden_field_tag :kind, kind, id: nil %>
+  <%= hidden_field_tag :source, item.public_id, id: nil %>
+  <%= hidden_field_tag :before, "", id: nil %>
+  <span class="plan-order__handle" draggable="true" aria-hidden="true" title="Drag to reorder">⠿</span>
+  <button type="submit" name="direction" value="up" aria-label="Move <%= kind %> <%= item.name %> up"<%= " disabled" unless up %>>↑</button>
+  <button type="submit" name="direction" value="down" aria-label="Move <%= kind %> <%= item.name %> down"<%= " disabled" unless down %>>↓</button>
+<% end %>
