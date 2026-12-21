@@ -63,6 +63,7 @@ Rails.application.routes.draw do
           post :delete_unused
         end
       end
+      resource :plan_order, only: :update
       resources :category_groups, only: %i[create edit update destroy], param: :public_id do
         resources :categories, only: %i[create], param: :public_id
       end
