@@ -8,3 +8,9 @@
   <button type="submit" name="direction" value="up" aria-label="Move <%= kind %> <%= item.name %> up"<%= " disabled" unless up %>>↑</button>
   <button type="submit" name="direction" value="down" aria-label="Move <%= kind %> <%= item.name %> down"<%= " disabled" unless down %>>↓</button>
 <% end %>
+<% if local_assigns[:move_url] %>
+  <%= form_with url: move_url, method: :patch, html: { hidden: true }, data: { plan_group_move_form: true } do %>
+    <%= hidden_field_tag :source_group, order_scope, id: nil %>
+    <%= hidden_field_tag :destination, "", id: nil %>
+  <% end %>
+<% end %>
