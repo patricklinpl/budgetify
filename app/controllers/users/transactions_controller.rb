@@ -782,9 +782,32 @@ module Users
 
       def register_payee_name(transaction)
         target = transaction.transfer_account
+        return "#{PayeeText::PAYMENT_PREFIX}#{target.name}" if register_card_payment_side(transaction)
+
         target && payment_target?(target) ? transfer_label(target) : transaction.payee&.name
       end
       helper_method :register_payee_name
+
+      def register_payment_category(transaction)
+        transfer_category_label(transaction.transfer_account) if register_card_payment_side(transaction) == :source
+      end
+      helper_method :register_payment_category
+
+      # The register labels a checking-to-card payment without turning the
+      # transfer into a categorized ledger row. The posted pair does not
+      # carry a schedule ID, so both observed entry paths use the same rule.
+      def register_card_payment_side(transaction)
+        target = transaction.transfer_account
+        return unless target && target.budget_id == @account.budget_id && @account.on_budget? && target.on_budget?
+        return if transaction.is_a?(Transaction) && transaction.transfer_transaction_id.nil?
+
+        amount = transaction.amount.to_i
+        if @account.type == "checking" && target.type == "creditCard" && amount.negative?
+          :source
+        elsif @account.type == "creditCard" && target.type == "checking" && amount.positive? && transaction.is_a?(Transaction)
+          :counterpart
+        end
+      end
 
       # What the Category field shows for a transfer: the card's payment
       # category (from either side) or "Category not needed".
