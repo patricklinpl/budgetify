@@ -103,7 +103,7 @@
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
               <td data-label="Approval" class="register-approval"></td>
               <td data-label="Payee"><%= register_payee_name(sched) %></td>
-              <td data-label="Category"><%= sched.scheduled_sub_transactions.not_deleted.any? ? "Split" : sched.category&.name %></td>
+              <td data-label="Category"><%= sched.scheduled_sub_transactions.not_deleted.any? ? "Split" : (sched.category&.name || register_payment_category(sched)) %></td>
               <td data-label="Memo"><%= sched.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -sched_amount) if sched_amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, sched_amount) if sched_amount.positive? %></td>
@@ -124,7 +124,7 @@
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %><% if transaction.matched_transaction_id.present? %><span class="register-chip register-chip--matched">Matched</span><% end %></td>
               <td data-label="Payee"><%= register_payee_name(transaction) %></td>
-              <td data-label="Category"><%= split ? "Split" : (transaction.category&.name || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
+              <td data-label="Category"><%= split ? "Split" : (transaction.category&.name || register_payment_category(transaction) || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
               <td data-label="Memo"><%= transaction.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -amount) if amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, amount) if amount.positive? %></td>

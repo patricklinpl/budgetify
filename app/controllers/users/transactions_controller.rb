@@ -209,6 +209,9 @@ module Users
         # #402 [engineering] a loan payment is listed as "Payment: <loan>", which is not its stored payee name.
         loans = @budget.accounts.not_deleted.where(type: Account::LOAN_TYPES).select { |a| payment_target?(a) && transfer_label(a).downcase.include?(@search.downcase) }
         matching = matching.or(table[:transfer_account_id].in(loans.map(&:id))) if loans.any?
+        if (card_payments = register_card_payment_search_ids)
+          matching = matching.or(table[:id].in(card_payments.arel))
+        end
         matching = matching.or(table[:memo].lower.matches(pattern, "\\")).or(table[:category_id].in(categories.arel))
         if (amount = RegisterAmountSearch.parse(@search, @budget.currency_format))
           lines = SubTransaction.not_deleted.where(transaction_id: @account.transactions.select(:id)).where(amount.condition(SubTransaction.arel_table[:amount])).select(:transaction_id)
@@ -782,9 +785,68 @@ module Users
 
       def register_payee_name(transaction)
         target = transaction.transfer_account
+        return register_card_payment_payee(target) if register_card_payment_side(transaction)
+
         target && payment_target?(target) ? transfer_label(target) : transaction.payee&.name
       end
       helper_method :register_payee_name
+
+      def register_payment_category(transaction)
+        transfer_category_label(transaction.transfer_account) if register_card_payment_side(transaction) == :source
+      end
+      helper_method :register_payment_category
+
+      # The register labels a checking-to-card payment without turning the
+      # transfer into a categorized ledger row. The posted pair does not
+      # carry a schedule ID, so both observed entry paths use the same rule.
+      def register_card_payment_side(transaction)
+        direction, target_type, amounts = register_card_payment_direction
+        target = transaction.transfer_account
+        return unless direction && target&.on_budget? && target.budget_id == @account.budget_id && target.type == target_type
+        return if transaction.is_a?(Transaction) ? transaction.transfer_transaction_id.nil? : direction == :counterpart
+
+        direction if amounts.cover?(transaction.amount.to_i)
+      end
+
+      def register_card_payment_direction
+        return unless @account.on_budget?
+
+        case @account.type
+        when "checking" then [ :source, "creditCard", (...0) ]
+        when "creditCard" then [ :counterpart, "checking", (1..) ]
+        end
+      end
+
+      def register_card_payment_payee(target)
+        "#{PayeeText::PAYMENT_PREFIX}#{target.name}"
+      end
+
+      # Match just the synthetic strings the posted register renders. Existing
+      # stored payee/category predicates remain independent. Schedule rows still
+      # sit outside the posted register filter.
+      def register_card_payment_search_ids
+        direction, target_type, amounts = register_card_payment_direction
+        query = NameCheck.key(@search)
+        return unless direction && query.present?
+
+        targets = @budget.accounts.where(on_budget: true, type: target_type)
+        payee_ids = []
+        category_ids = []
+        targets.each do |target|
+          payee_ids << target.id if NameCheck.key(register_card_payment_payee(target)).include?(query)
+          if direction == :source && NameCheck.key(transfer_category_label(target)).include?(query)
+            category_ids << target.id
+          end
+        end
+        return if payee_ids.empty? && category_ids.empty?
+
+        linked = @account.transactions.not_deleted.where(budget: @budget, amount: amounts).where.not(transfer_transaction_id: nil)
+        by_payee = linked.where(transfer_account_id: payee_ids)
+        # Stored categories and live split lines take precedence in the cell.
+        by_category = linked.where(transfer_account_id: category_ids, category_id: nil)
+                            .where.not(id: SubTransaction.not_deleted.select(:transaction_id))
+        by_payee.or(by_category).select(:id)
+      end
 
       # What the Category field shows for a transfer: the card's payment
       # category (from either side) or "Category not needed".
