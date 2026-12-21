@@ -168,7 +168,8 @@
     <% order_mode = !@show_hidden && !@active_view && @filter == "all" %>
     <% order_groups = order_mode ? @grid.filter_map { |entry| entry[:group].id if @editable_group_ids&.include?(entry[:group].id) } : [] %>
     <table class="data-table" aria-label="Budget grid" data-controller="plan-order" data-plan-order-focus-value="<%= params[:reorder_focus] if order_mode %>"
-           data-action="dragstart->plan-order#start dragover->plan-order#over dragleave->plan-order#leave drop->plan-order#drop dragend->plan-order#clear">
+           data-plan-order-keyboard-value="<%= order_mode && params[:reorder_keyboard] == "1" %>"
+           data-action="click->plan-order#classifyClick turbo:load@document->plan-order#restoreKeyboardFocus dragstart->plan-order#start dragover->plan-order#over dragleave->plan-order#leave drop->plan-order#drop dragend->plan-order#clear">
       <thead>
         <tr>
           <th>Category</th>
