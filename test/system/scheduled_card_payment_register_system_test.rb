@@ -90,6 +90,12 @@ class ScheduledCardPaymentRegisterSystemTest < ApplicationSystemTestCase
       assert_display(find(ROW, text: "Card payment fixture"), "Payment: Checking", "")
       assert_equal [ source.id, mirror.id ].sort, ledger.call.ids.sort
       proof("07-visa-reloaded")
+      assert_register_search("Payment: Checking", [ "Card payment fixture" ])
+      visit route.call(checking)
+      assert_register_search("Payment: Visa", [ "Card payment fixture" ])
+      assert_register_search("Credit Card Payments: Visa", [ "Card payment fixture" ])
+      assert_selector "#{SCHEDULED} time[datetime='#{NEXT}']"
+      assert_equal [ source.id, mirror.id ].sort, ledger.call.ids.sort
     end
   end
 
@@ -140,11 +146,20 @@ class ScheduledCardPaymentRegisterSystemTest < ApplicationSystemTestCase
       assert_display(find(ROW, text: "Reverse transfer"), "Transfer : Visa", "")
       assert_display(find(ROW, text: "Manual card payment"), "Payment: Visa", "Credit Card Payments: Visa")
       proof("10-checking-controls")
+      assert_register_search("Payment: Visa", [ "Manual card payment" ], proof_name: "12-search-checking-payee")
+      assert_register_search("Credit Card Payments: Visa", [ "Manual card payment" ], proof_name: "13-search-checking-category")
+      assert_register_search("Transfer : Visa", [ "Manual card payment", "Reverse transfer" ], proof_name: "14-search-checking-stored")
+      assert_register_search("Transfer : Savings", [ "Ordinary transfer" ])
+      assert_selector SCHEDULED, text: "Ordinary schedule"
       visit route.call(visa)
       assert_display(find(ROW, text: "Reverse transfer"), "Transfer : Checking", "")
       assert_display(find(SCHEDULED, text: "Reverse schedule"), "Transfer : Checking", "")
       assert_display(find(ROW, text: "Manual card payment"), "Payment: Checking", "")
       proof("11-visa-controls")
+      assert_register_search("Payment: Checking", [ "Manual card payment" ], proof_name: "15-search-visa-payee")
+      assert_register_search("Credit Card Payments: Visa", [], proof_name: "16-search-visa-no-category")
+      assert_register_search("Transfer : Checking", [ "Manual card payment", "Reverse transfer" ])
+      assert_selector SCHEDULED, text: "Reverse schedule"
       visit route.call(savings)
       assert_display(find(ROW, text: "Ordinary transfer"), "Transfer : Checking", "")
       assert_equal before, [ plan.transactions.order(:id).map(&:attributes), plan.scheduled_transactions.order(:id).map(&:attributes) ]
@@ -152,6 +167,15 @@ class ScheduledCardPaymentRegisterSystemTest < ApplicationSystemTestCase
   end
 
   private
+    def assert_register_search(query, expected_memos, proof_name: nil)
+      fill_in "Search transactions", with: query
+      settled_click_button_until "Search", exact: true
+      assert_current_path(/(?:\?|&)q=#{Regexp.escape(URI.encode_www_form_component(query))}(?:&|$)/)
+      assert_selector ROW, count: expected_memos.length
+      assert_equal expected_memos.sort, all("#{ROW} td[data-label=Memo]").map(&:text).sort
+      proof(proof_name) if proof_name
+    end
+
     def assert_display(row, payee, category)
       within(row) do
         assert_selector "td[data-label=Payee]", exact_text: payee
