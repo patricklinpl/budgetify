@@ -11,6 +11,7 @@
 <section class="budget-grid" aria-label="Payees" data-controller="payee-selection dialog"<%= raw(' data-dialog-open-on-load="dlg-combine-payees"') if @combine_error %>>
   <p><%= link_to "Back to settings", settings_users_budget_path(@budget.public_id), class: "budget-back-link" %></p>
   <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
+  <% if @cleanup_error %><p class="field__error" role="alert"><%= @cleanup_error %></p><% end %>
   <% if @payees.empty? && @hidden_payees.empty? %>
     <p>This plan has no payees yet.</p>
   <% else %>
@@ -20,6 +21,15 @@
       <button type="button" class="btn btn--primary" data-payee-selection-target="combine" data-dialog-id="dlg-combine-payees" data-action="payee-selection#prepare dialog#open" disabled>Combine</button>
       <span class="field__hint">Select two or more payees to combine them into one.</span>
     </div>
+
+    <%= form_with url: delete_unused_users_budget_payees_path(@budget.public_id), method: :post, class: "payee-combine-bar" do %>
+      <div data-payee-selection-target="deleteIds" hidden></div>
+      <% if @unused_ids.any? %>
+        <button type="button" class="btn btn--secondary" data-payee-selection-target="selectUnused" data-action="payee-selection#selectUnused" disabled>Select <%= pluralize(@unused_ids.size, "unused payee") %></button>
+      <% end %>
+      <button type="submit" class="btn btn--secondary" data-payee-selection-target="deleteButton" disabled>Delete Selected</button>
+      <span class="field__hint">Only unused payees can be deleted. Deleting them cannot be undone here.</span>
+    <% end %>
 
     <h2 class="payee-list__heading">Payees</h2>
     <% if @payees.empty? %>
