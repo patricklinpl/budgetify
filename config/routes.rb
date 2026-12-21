@@ -58,7 +58,10 @@ Rails.application.routes.draw do
           patch :unhide
           patch :manual_category_suggestions
         end
-        collection { post :combine }
+        collection do
+          post :combine
+          post :delete_unused
+        end
       end
       resources :category_groups, only: %i[create edit update destroy], param: :public_id do
         resources :categories, only: %i[create], param: :public_id
