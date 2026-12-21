@@ -205,4 +205,4 @@ class RegisterRunningBalanceSystemTest < ApplicationSystemTestCase
     def displayed_balances = all('td[data-label="Running Balance"] .money').map(&:text)
 
     def snapshot = [ @checking.transactions.count, @checking.reload.balance, @plan.reload.knowledge ]
-    end
+end
