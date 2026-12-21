@@ -1,8 +1,8 @@
 require "application_system_test_case"
 
 # #61 SCHED-03 [reference]: fixtures/undocumented/scheduled/enter_now/
-# monthly_31_{first,second,third}.json and yearly_29_feb_{first,second}.json.
-# The fixtures stop at April 2027 and February 2030 respectively.
+# monthly_31_{first,second,third}.json, yearly_29_feb_{first,second}.json,
+# and twice_a_month_31_{first,second}.json. Only those advances were captured.
 class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
   CAPTURE_DAY = Date.new(2026, 12, 15)
   POSTED = "tr.data-table__row:not(.data-table__row--scheduled)".freeze
@@ -14,6 +14,10 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
 
   test "yearly Enter Now clamps a leap-day schedule on the next two non-leap years" do
     replay_boundary("Yearly", "yearly", %w[2028-02-29 2029-02-28 2030-02-28], "yearly")
+  end
+
+  test "twice-monthly Enter Now preserves the January 31 anchor through both February advances" do
+    replay_boundary("Twice a month", "twiceAMonth", %w[2027-01-31 2027-02-16 2027-02-28], "twice-monthly")
   end
 
   private
