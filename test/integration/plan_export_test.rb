@@ -98,6 +98,27 @@ class PlanExportTest < ActionDispatch::IntegrationTest
     assert_not_includes plan, "Inflow: Ready to Assign"
   end
 
+  test "Plan.csv follows group and sibling reorders while Register.csv and amounts stay unchanged" do
+    @groceries.update!(name: "Order groceries")
+    needs = @groceries.category_group
+    other = @plan.category_groups.create!(name: "Order fixture")
+    other.categories.create!(budget: @plan, name: "Last by creation")
+    fruit = needs.categories.create!(budget: @plan, name: "Fruit")
+    initial = download
+    assert PlanOrder.move(@plan, kind: "group", source: other.public_id, before: needs.public_id, direction: nil)
+    assert PlanOrder.move(@plan, kind: "category", source: fruit.public_id, before: @groceries.public_id, direction: nil)
+    reordered = download
+    initial.each_key do |name|
+      if name.end_with?("Register.csv")
+        assert_equal initial.fetch(name), reordered.fetch(name)
+      else
+        assert_equal initial.fetch(name).split("\r\n").sort, reordered.fetch(name).split("\r\n").sort
+        names = reordered.fetch(name).split("\r\n").filter_map { |line| line[/\A"Dec 2026","(?:Needs|Order fixture): [^"]*","[^"]*","(Last by creation|Fruit|Order groceries)",/, 1] }
+        assert_equal [ "Last by creation", "Fruit", "Order groceries" ], names
+      end
+    end
+  end
+
   test "[reference] a scheduled transaction is included, dated at its next occurrence" do
     st = @plan.scheduled_transactions.create!(account: @checking, date_first: Date.new(2026, 12, 25), date_next: Date.new(2026, 12, 25), frequency: "never", amount: -5_000, category: @groceries)
     assert st.persisted?
