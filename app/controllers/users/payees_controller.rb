@@ -51,6 +51,15 @@ module Users
                   notice: "Category suggestions for new manual transactions are #{mode} for #{payee.name}."
     end
 
+    def delete_unused
+      count = UnusedPayeeCleanup.call!(@budget, params[:payee_ids])
+      redirect_to users_budget_payees_path(@budget.public_id), notice: "Deleted #{helpers.pluralize(count, 'unused payee')}."
+    rescue UnusedPayeeCleanup::Invalid => e
+      load_payees
+      @cleanup_error = e.message
+      render :index, status: :unprocessable_entity
+    end
+
     def combine
       ids = Array(params[:payee_ids])
       name = params[:name].to_s
@@ -89,6 +98,7 @@ module Users
       def load_payees
         all = payees.order(Arel.sql("LOWER(name)"), :id).to_a
         @payees, @hidden_payees = all.partition { |payee| !payee.hidden }
+        @unused_ids = UnusedPayeeCleanup.eligible(@budget).ids.to_set
         # Rows on the payee: transactions and the split lines of transactions
         # that are not deleted. It shows that hiding and combining keep them.
         live = @budget.transactions.not_deleted
