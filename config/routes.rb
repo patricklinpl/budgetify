@@ -71,6 +71,7 @@ Rails.application.routes.draw do
         collection { patch :move }
       end
       resources :categories, only: %i[edit update destroy], param: :public_id do
+        resource :group_move, only: %i[new update], controller: "category_group_moves"
         member do
           patch :assign
           get :cover
