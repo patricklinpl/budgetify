@@ -80,6 +80,9 @@ class PlanOrderSystemTest < ApplicationSystemTestCase
         assert_equal false, page.evaluate_script("document.documentElement.scrollWidth > document.documentElement.clientWidth")
         assert_operator control.native.rect.width, :>=, 44
         assert_operator control.native.rect.height, :>=, 44
+        row = control.ancestor("tr")
+        links = row.find(".budget-grid__actions").native.rect
+        assert_operator control.native.rect.y, :>=, links.y + links.height
         control.click
         assert_text "Plan order saved."
         assert_grid(%w[Bills Needs Wants], [ "Transportation", "Groceries", "Health & Personal Care", "Emergency fund" ])
