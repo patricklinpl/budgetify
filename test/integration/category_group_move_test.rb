@@ -113,4 +113,4 @@ class CategoryGroupMoveTest < ActionDispatch::IntegrationTest
       assert_equal group.name, categories.sole.fetch("category_group_name")
       data.fetch("server_knowledge")
     end
-    end
+end
