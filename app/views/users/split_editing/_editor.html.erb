@@ -9,7 +9,7 @@
     <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
       <% @errors.each do |message| %><p><%= message %></p><% end %>
       <% if @mismatch %>
-        <p>The split rows do not add up to the total.</p>
+        <p><%= creating ? "The submitted split rows did not add up to the total." : "The split rows do not add up to the total." %></p>
         <dl class="split-editor__mismatch">
           <dt>Total</dt><dd><%= milliunits_text(@mismatch[:total]) %></dd>
           <dt>Split rows</dt><dd><%= milliunits_text(@mismatch[:children]) %></dd>
@@ -23,7 +23,7 @@
     <p class="plan-settings__notice" role="status"><%= @notice %></p>
   <% end %>
   <%= form_with url: url, method: (creating ? :post : :patch), scope: :split, class: "plan-settings__form",
-        data: { turbo: false, controller: [ "form", ("dialog reconcile-guard" if reconciled_edit), ("split-distribute" if allow_distribute) ].compact.join(" "), "reconcile-guard-initial-value": (reconciled_edit ? { "split[outflow]" => stored_total[:outflow], "split[inflow]" => stored_total[:inflow] } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}#{"input->split-distribute#clearMessage " if allow_distribute}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+        data: { turbo: false, controller: [ "form", ("dialog reconcile-guard" if reconciled_edit), ("split-distribute" if allow_distribute) ].compact.join(" "), "split-distribute-save-label-value": ("Save" if creating && allow_distribute), "reconcile-guard-initial-value": (reconciled_edit ? { "split[outflow]" => stored_total[:outflow], "split[inflow]" => stored_total[:inflow] } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}#{"input->split-distribute#clearMessage " if allow_distribute}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
     <%= hidden_field_tag :fingerprint, @fingerprint, id: nil unless @fingerprint.nil? %>
     <%= render "users/new_posted_splits/parent" if creating %>
     <h2>Total</h2>

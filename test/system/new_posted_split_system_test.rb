@@ -50,4 +50,98 @@ class NewPostedSplitSystemTest < ApplicationSystemTestCase
     browser_errors = page.driver.browser.logs.get(:browser).select { |entry| entry.level == "SEVERE" }
     assert_empty browser_errors.map(&:message), "The split flow logged a browser console error"
   end
+  test "new split mismatch offers the captured Auto-Distribute step before saving" do
+    user = users(:one)
+    plan = PlanLifecycle.create_plan(user, name: "New split distribution proof")
+    account = Account.open!(budget: plan, attributes: { "name" => "AUD Checking", "type" => "checking", "balance" => 989_000 })
+    group = plan.category_groups.create!(name: "Spending examples")
+    groceries = group.categories.create!(budget: plan, name: "Groceries")
+    vacation = group.categories.create!(budget: plan, name: "Vacation")
+    snapshot = -> { [ account.reload.balance, plan.reload.server_knowledge, plan.transactions.count, SubTransaction.where(transaction_id: plan.transactions.select(:id)).count, UndoStep.where(budget: plan).count ] }
+    original = snapshot.call
+    visit users_sign_in_path
+    fill_in "Email", with: user.email_address
+    fill_in "Password", with: "password"
+    click_button "Log in"
+    assert_no_current_path users_sign_in_path
+    path = users_budget_account_transactions_path(plan.public_id, account.public_id)
+    visit path
+    click_link "Add Transaction", exact: true
+    assert_selector "[data-controller~=field][data-field-ready=true]", minimum: 2
+    fill_in "Payee", with: "AUD Store"
+    fill_in "Memo", with: "AUD split auto"
+    fill_in "Outflow", with: "30.00"
+    select "Split (Multiple Categories)", from: "Category"
+    assert_text "Add split transaction"
+    assert_no_button "Auto-Distribute"
+    assert_field "Total outflow", with: "30.00"
+    find("#split_rows_0_category_id option[value='#{groceries.public_id}']").select_option
+    find("#split_rows_1_category_id option[value='#{vacation.public_id}']").select_option
+    fill_in "split_rows_0_outflow", with: "20.00"
+    fill_in "split_rows_1_outflow", with: "5.00"
+    settled_click_button "Save", exact: true
+    assert_text(/split rows (?:do|did) not add up to the total/)
+    assert_field "Total outflow", with: "30.00"
+    assert_field "split_rows_0_outflow", with: "20.00"
+    assert_field "split_rows_1_outflow", with: "5.00"
+    assert_equal original, snapshot.call
+    capture_split("mismatch")
+    assert_button "Auto-Distribute", disabled: false
+    unhide = -> { page.document.has_no_selector?("html[data-hide-amounts]", visible: :all, wait: 0) }
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Hide Amounts") { page.document.has_selector?("#hide-amounts-dialog[open]", wait: 0) }
+    end
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_button "Auto-Distribute", disabled: true
+    assert_selector ".split-editor__mismatch dd", exact_text: "•••••", count: 3
+    assert_equal original, snapshot.call
+    open_plan_menu
+    within("#plan-menu") { settled_click_button_until("Unhide Amounts", &unhide) }
+    assert_button "Auto-Distribute", disabled: false
+    assert_field "split_rows_0_outflow", with: "20.00"
+    assert_field "split_rows_1_outflow", with: "5.00"
+    page.execute_script("window.newSplitPreviewDocument = true")
+    settled_click_button "Auto-Distribute"
+    assert_text "Split amounts distributed. Nothing is saved until you press Save."
+    assert page.evaluate_script("window.newSplitPreviewDocument")
+    assert_field "split_rows_0_outflow", with: "24.00"
+    assert_field "split_rows_1_outflow", with: "6.00"
+    assert_field "Total outflow", with: "30.00"
+    assert_field "Payee", with: "AUD Store"
+    assert_field "Memo", with: "AUD split auto"
+    assert_equal original, snapshot.call
+    capture_split("preview")
+    settled_click_button "Save", exact: true
+    assert_text "Split saved."
+    assert_equal 959_000, account.reload.balance
+    posted = plan.transactions.not_deleted.find_by!(memo: "AUD split auto")
+    assert_equal(-30_000, posted.amount)
+    assert_equal [ [ -24_000, groceries.id ], [ -6_000, vacation.id ] ], posted.sub_transactions.not_deleted.order(:id).pluck(:amount, :category_id)
+    assert_equal 1, plan.transactions.not_deleted.where(memo: "AUD split auto").count
+    assert_equal original[4] + 1, UndoStep.where(budget: plan, undone: false).count
+    capture_split("saved", editor: false)
+    settled_click_button "Undo", exact: true
+    assert_no_text "AUD split auto"
+    assert_predicate posted.reload, :deleted?
+    assert_equal 0, posted.sub_transactions.not_deleted.count
+    assert_equal 989_000, account.reload.balance
+    assert_equal 0, UndoStep.where(budget: plan, undone: false).count
+  end
+
+  private
+    def open_plan_menu
+      settled_click_button_until("plan-menu-trigger") { page.has_selector?("#plan-menu:not([hidden])", wait: 0) }
+    end
+
+    def capture_split(name, editor: true)
+      dir = ENV["SPLIT_CREATE_PROOF"]
+      return unless dir
+
+      find(".plan-settings__actions").execute_script("this.scrollIntoView({block: 'end'})") if editor
+      FileUtils.mkdir_p(dir)
+      page.save_screenshot(File.join(dir, "#{name}.png"))
+    end
 end

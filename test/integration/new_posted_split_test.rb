@@ -35,6 +35,7 @@ class NewPostedSplitTest < ActionDispatch::IntegrationTest
     assert_select "input[name='transaction[memo]'][value='Three-way proof']"
     assert_select "input#split_outflow[value='30.00']"
     assert_select "fieldset.split-editor__row", count: 2
+    assert_select "button", text: "Auto-Distribute", count: 0
     assert_equal start, ledger
 
     post @editor, params: editor_params("add_row", @lines.first(2))
@@ -45,7 +46,10 @@ class NewPostedSplitTest < ActionDispatch::IntegrationTest
 
     post @editor, params: editor_params("save", @lines.first(2))
     assert_response :unprocessable_entity
-    assert_includes response.body, "The split rows do not add up to the total."
+    assert_select "[role=alert]", text: /split rows (?:do|did) not add up to the total/
+    assert_select "form[data-controller~=split-distribute][data-split-distribute-save-label-value='Save']" do
+      assert_select "button[type=button][hidden][data-amount-privacy-action]", text: "Auto-Distribute"
+    end
     assert_equal start, ledger
 
     post @editor, params: editor_params("save", @lines)
