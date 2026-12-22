@@ -75,6 +75,31 @@ class ReflectTest < ActionDispatch::IntegrationTest
     assert_select "h3", text: "Transactions: Test Needs", count: 0
   end
 
+  test "closing a group drilldown keeps the selected accounts, categories and custom range" do
+    args = { accounts: [ @cash.public_id ], categories: [ @groceries.public_id ], by: "groups", start: "2026-10", end: "2026-11" }
+    snapshot = -> { [ @plan.reload.server_knowledge, @cash.reload.balance, @cash.transactions.order(:id).pluck(:id, :amount, :date, :deleted) ] }
+    original = snapshot.call
+    page(**args, drill: @groceries.category_group.public_id)
+    assert_equal "$53.21", text("#reflect-total")
+    assert_select "table[aria-label='Transactions for Test Needs'] tbody tr", count: 4
+    href = users_budget_reflect_path(@plan.public_id, **args)
+    assert_select "a[aria-label='Close transactions for Test Needs']", text: "Close" do |links|
+      assert_equal href, links.sole["href"]
+    end
+    get href
+    assert_response :success
+    assert_select "a", text: "Close", count: 0
+    assert_select "table[aria-label='Transactions for Test Needs']", count: 0
+    assert_select "table[aria-label='Spending by group'] tbody tr", count: 1, text: /Test Needs.*\$53\.21/
+    assert_select "input#reflect_start[value='2026-10']"
+    assert_select "input#reflect_end[value='2026-11']"
+    assert_select "input[name='accounts[]'][value='#{@cash.public_id}'][checked]"
+    assert_select "select#reflect_categories option[selected]", count: 1
+    assert_select "select#reflect_categories option[value='#{@groceries.public_id}'][selected]"
+    assert_equal "$53.21", text("#reflect-total")
+    assert_equal original, snapshot.call
+  end
+
   test "custom multi-month ranges keep their existing controls and have no month arrows" do
     page(start: "2026-10", end: "2026-11")
     assert_equal "$353.21", text("#reflect-total")
