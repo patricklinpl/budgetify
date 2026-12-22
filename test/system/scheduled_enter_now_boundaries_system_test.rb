@@ -1,12 +1,16 @@
 require "application_system_test_case"
 
 # #61 SCHED-03 [reference]: fixtures/undocumented/scheduled/enter_now/
-# monthly_31_{first,second,third}.json, yearly_29_feb_{first,second}.json,
+# monthly_30_first.json, monthly_31_{first,second,third}.json, yearly_29_feb_{first,second}.json,
 # and twice_a_month_31_{first,second}.json. Only those advances were captured.
 class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
   CAPTURE_DAY = Date.new(2026, 12, 15)
   POSTED = "tr.data-table__row:not(.data-table__row--scheduled)".freeze
   SCHEDULED = "tr.data-table__row--scheduled".freeze
+
+  test "monthly Enter Now clamps a January 30 schedule in February" do
+    replay_boundary("Monthly", "monthly", %w[2027-01-30 2027-02-28], "monthly-30")
+  end
 
   test "monthly Enter Now returns to day 31 after February and clamps in April" do
     replay_boundary("Monthly", "monthly", %w[2027-01-31 2027-02-28 2027-03-31 2027-04-30], "monthly")
