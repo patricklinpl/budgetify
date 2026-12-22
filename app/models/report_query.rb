@@ -130,15 +130,16 @@ class ReportQuery
     end
   end
 
-  # Spending cells as [group, [category, ...]] pairs in plan order (groups and
-  # categories by creation order) [reference, grid CSV ordering]. The empty
-  # Uncategorized group sorts after the first plan-order group, the one
-  # captured position; the full ordering rule is [unverified].
+  # Spending cells as [group, [category, ...]] pairs in saved plan order
+  # [reference, grid CSV ordering]. Match PlanGrid's position, then ID order
+  # (SQLite puts legacy null positions first). Keep the Uncategorized group
+  # after the first ordinary group, the only captured position.
   def spending_grid
     by_category = spending_by_category_month
     ordinary = by_category.keys.reject { |category| category.equal?(UNCATEGORIZED) }
-    rows = ordinary.group_by(&:category_group).sort_by { |group, _| group.id }
-      .map { |group, categories| [ group, categories.sort_by(&:id) ] }
+    order = ->(row) { [ row.position.nil? ? 0 : 1, row.position, row.id ] }
+    rows = ordinary.group_by(&:category_group).sort_by { |group, _| order.call(group) }
+      .map { |group, categories| [ group, categories.sort_by(&order) ] }
     if by_category.key?(UNCATEGORIZED)
       rows.insert([ rows.empty? ? 0 : 1, rows.size ].min, [ nil, [ UNCATEGORIZED ] ])
     end
