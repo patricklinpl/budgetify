@@ -981,8 +981,6 @@ class TransactionWriter
 
       delta = sub.amount.to_i * sign
       month_category = sub.category.month_category_for(sub.parent_transaction.month)
-      month_category.activity = month_category.activity.to_i + delta
-      month_category.credit_activity = month_category.credit_activity.to_i + delta if sub.parent_transaction.account.credit?
-      month_category.save!
+      month_category.apply_activity_delta!(delta, credit: sub.parent_transaction.account.credit?)
     end
 end

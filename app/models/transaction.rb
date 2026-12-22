@@ -83,9 +83,7 @@ class Transaction < ApplicationRecord
     return if category.nil? || sub_transactions.exists?
 
     month_category = category.month_categories.find_or_initialize_by(month: month)
-    month_category.activity = month_category.activity.to_i + delta
-    month_category.credit_activity = month_category.credit_activity.to_i + delta if account.credit?
-    month_category.save!
+    month_category.apply_activity_delta!(delta, credit: account.credit?)
   end
 
   LOAN_ROW_LOCKED = "A loan interest, fee or credit has no category, payee transfer or split; only its amount, date, memo, cleared state and flag can change.".freeze
