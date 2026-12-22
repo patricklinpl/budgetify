@@ -24,20 +24,47 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
     replay_boundary("Twice a month", "twiceAMonth", %w[2027-01-31 2027-02-16 2027-02-28], "twice-monthly")
   end
 
+  # #61 [reference]: fixtures/undocumented/scheduled/edit/amount_and_date.json.
+  test "edit the April 30 monthly schedule to May 15 and change the outflow in one save" do
+    travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
+      setup_register
+      create_schedule(Date.new(2027, 1, 31), "Monthly")
+      %w[2027-02-28 2027-03-31 2027-04-30].each_with_index do |date, index|
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        assert_register(date, index + 1)
+      end
+      posted_rows = all(POSTED, count: 3).map(&:text)
+      posted_records = @account.transactions.not_deleted.order(:id).map(&:attributes)
+      proof("combined-edit-before")
+
+      within(SCHEDULED) { settled_click_link "Edit" }
+      assert_text "Edit scheduled transaction"
+      assert_equal "2027-04-30", find_field("Date").value
+      assert_equal "10.00", find_field("Outflow").value
+      fill_in "Date", with: Date.new(2027, 5, 15)
+      find_field("Date").send_keys(:tab)
+      find_field("Outflow").send_keys([ :control, "a" ], "25")
+      proof("combined-edit-editor")
+      settled_click_button "Save", exact: true
+      assert_text "Scheduled transaction saved."
+      assert_combined_edit(posted_rows, posted_records)
+      proof("combined-edit-after")
+
+      # Budgetify controls. The reference did not re-read the row after reload
+      # or verify the Repeat control after saving.
+      visit @register
+      assert_combined_edit(posted_rows, posted_records)
+      proof("combined-edit-reload")
+    end
+  end
+
   private
     def replay_boundary(repeats, frequency, dates, proof_name)
       travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
         setup_register
         first = Date.iso8601(dates.first)
-        settled_click_link "Add Scheduled"
-        fill_in "Date", with: first
-        fill_in "Payee", with: "Fixture Store"
-        select "Fixture Rent", from: "Category"
-        select repeats, from: "Repeats"
-        find_field("Outflow").send_keys("10")
-        settled_click_button "Save", exact: true
-        assert_text "Scheduled transaction saved."
-        @schedule = @plan.scheduled_transactions.not_deleted.sole
+        create_schedule(first, repeats)
         assert_register(dates.first, 0)
         proof("#{proof_name}-starting")
 
@@ -60,6 +87,32 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
         assert_register(dates.last, dates.size - 1)
         proof("#{proof_name}-reload")
       end
+    end
+
+    def create_schedule(date, repeats)
+      settled_click_link "Add Scheduled"
+      fill_in "Date", with: date
+      fill_in "Payee", with: "Fixture Store"
+      select "Fixture Rent", from: "Category"
+      select repeats, from: "Repeats"
+      find_field("Outflow").send_keys("10")
+      settled_click_button "Save", exact: true
+      assert_text "Scheduled transaction saved."
+      @schedule = @plan.scheduled_transactions.not_deleted.sole
+    end
+
+    def assert_combined_edit(posted_rows, posted_records)
+      assert_selector SCHEDULED, count: 1
+      within(SCHEDULED) do
+        assert_selector "time[datetime='2027-05-15']"
+        assert_selector "td[data-label=Payee]", exact_text: "Fixture Store"
+        assert_selector "td[data-label=Outflow]", exact_text: "$25.00"
+      end
+      assert_equal posted_rows, all(POSTED, count: 3).map(&:text)
+      assert_equal posted_records, @account.transactions.not_deleted.order(:id).map(&:attributes)
+      assert_equal [ @schedule.id ], @plan.scheduled_transactions.not_deleted.ids
+      assert_equal [ Date.new(2027, 5, 15), "monthly", -25_000 ], @schedule.reload.values_at(:date_next, :frequency, :amount)
+      assert_equal [ 0, -30_000, -30_000 ], @account.reload.values_at(:cleared_balance, :uncleared_balance, :balance)
     end
 
     def setup_register
