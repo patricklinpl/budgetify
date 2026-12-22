@@ -85,4 +85,4 @@ module Users
         redirect_to register_path, alert: closed_message, status: :see_other if @account.closed?
       end
   end
-      end
+end
