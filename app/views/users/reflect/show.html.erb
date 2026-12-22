@@ -15,6 +15,17 @@
   <h2>Spending Breakdown</h2>
   <%= render "users/reflect/tabs", current: :breakdown %>
 
+  <%# #64 [reference]: Previous/Next were exercised on a single month, not a custom span. %>
+  <% if @start_month == @end_month %>
+    <% keep = request.query_parameters.slice("accounts", "categories", "by") %>
+    <% month_path = ->(month) { period = month.strftime("%Y-%m"); users_budget_reflect_path(@budget.public_id, keep.merge("start" => period, "end" => period)) } %>
+    <nav class="reflect-range" aria-label="Spending month">
+      <%= link_to "‹", month_path.call(@start_month.prev_month), rel: "prev", "aria-label": "Previous range", class: "reflect-range__arrow" %>
+      <span><%= @start_month.strftime("%b %Y") %></span>
+      <%= link_to "›", month_path.call(@end_month.next_month), rel: "next", "aria-label": "Next range", class: "reflect-range__arrow" %>
+    </nav>
+  <% end %>
+
   <p class="reflect-presets" aria-label="Date range presets">
     <%= link_to "This month", users_budget_reflect_path(@budget.public_id, request.query_parameters.except("drill").merge("start" => @today.strftime("%Y-%m"), "end" => @today.strftime("%Y-%m"))) %>
     <%= link_to "Last 3 months", users_budget_reflect_path(@budget.public_id, request.query_parameters.except("drill").merge("start" => @last3_start.strftime("%Y-%m"), "end" => @today.strftime("%Y-%m"))) %>

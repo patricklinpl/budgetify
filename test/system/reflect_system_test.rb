@@ -89,6 +89,45 @@ class ReflectSystemTest < ApplicationSystemTestCase
     assert_no_selector "h3"
   end
 
+  # #64: the Dec 14 capture used Previous/Next on a single displayed month.
+  test "clicks through the captured December November December spending windows" do
+    travel_to Date.new(2026, 12, 14)
+    plan = PlanLifecycle.create_plan(@user, name: "Breakdown month proof")
+    cash = Account.open!(budget: plan, attributes: { "name" => "AUD Checking", "type" => "checking", "balance" => 1_000_000 })
+    group = plan.category_groups.create!(name: "Spending examples")
+    vacation = group.categories.create!(budget: plan, name: "Vacation")
+    groceries = group.categories.create!(budget: plan, name: "Groceries")
+    writer = TransactionWriter.new(plan)
+    [ [ vacation, 40, 12 ], [ vacation, 60, 12 ], [ groceries, 25, 12 ], [ groceries, 15, 12 ], [ vacation, 30, 11 ] ].each do |cat, amount, month|
+      writer.persist_new!(writer.build("account_id" => cash.public_id, "date" => Date.new(2026, month, 10).iso8601,
+        "amount" => -1_000 * amount, "category_id" => cat.public_id))
+    end
+    knowledge = plan.reload.server_knowledge
+    visit users_budget_reflect_path(plan.public_id)
+    assert_selector "#reflect-total", exact_text: "$140.00"
+    assert_selector "#reflect-daily", exact_text: "$4.52"
+    shot "11-december-start"
+
+    find("a[aria-label='Previous range']").click
+    assert_selector "nav[aria-label='Spending month']", text: "Nov 2026"
+    assert_selector "#reflect-total", exact_text: "$30.00"
+    assert_selector "table[aria-label='Spending by category'] tbody tr", count: 1, text: /Vacation.*100\.0%/
+    assert_no_link "Groceries"
+    visit current_url
+    assert_selector "#reflect-total", exact_text: "$30.00"
+    shot "12-november-after-previous-and-reload"
+
+    find("a[aria-label='Next range']").click
+    assert_selector "nav[aria-label='Spending month']", text: "Dec 2026"
+    assert_selector "#reflect-total", exact_text: "$140.00"
+    assert_selector "table[aria-label='Spending by category'] tbody tr", count: 2
+    assert_selector "tbody tr", text: /Vacation.*\$100\.00/
+    assert_selector "tbody tr", text: /Groceries.*\$40\.00/
+    assert_equal 830_000, cash.reload.balance
+    assert_equal knowledge, plan.reload.server_knowledge
+    shot "13-december-after-next"
+  end
+
   test "the Spending Breakdown drilldown uses the date format saved in Plan Settings" do
     cash = @plan.accounts.find_by!(name: "Cash")
     snapshot = -> { [ cash.reload.balance, cash.transactions.not_deleted.order(:id).pluck(:id, :date, :amount) ] }

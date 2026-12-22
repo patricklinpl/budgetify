@@ -56,6 +56,34 @@ class ReflectTest < ActionDispatch::IntegrationTest
     assert_select "table[aria-label='Spending by category'] tbody tr:last-child", text: /Groceries.*\$33\.21.*10\.0%.*3/m
   end
 
+  test "one-month arrows shift both bounds and keep filters without carrying a drilldown" do
+    args = { accounts: [ @cash.public_id ], categories: [ @groceries.public_id ], by: "groups" }
+    page(**args, start: "2026-11", end: "2026-11", drill: @groceries.category_group.public_id)
+    assert_select "h3", "Transactions: Test Needs"
+    assert_select "nav[aria-label='Spending month'] a[rel=prev][aria-label='Previous range']" do |links|
+      assert_equal users_budget_reflect_path(@plan.public_id, **args, start: "2026-10", end: "2026-10"), links.sole["href"]
+      get links.sole["href"]
+    end
+    assert_equal "$20.00", text("#reflect-total")
+    assert_select "h3", text: "Transactions: Test Needs", count: 0
+    assert_select "table[aria-label='Spending by group']"
+    assert_select "nav[aria-label='Spending month'] a[rel=next][aria-label='Next range']" do |links|
+      assert_equal users_budget_reflect_path(@plan.public_id, **args, start: "2026-11", end: "2026-11"), links.sole["href"]
+      get links.sole["href"]
+    end
+    assert_equal "$33.21", text("#reflect-total")
+    assert_select "h3", text: "Transactions: Test Needs", count: 0
+  end
+
+  test "custom multi-month ranges keep their existing controls and have no month arrows" do
+    page(start: "2026-10", end: "2026-11")
+    assert_equal "$353.21", text("#reflect-total")
+    assert_select "nav[aria-label='Spending month']", count: 0
+    assert_select "input#reflect_start[value='2026-10']"
+    assert_select "input#reflect_end[value='2026-11']"
+    assert_select "a", text: "Last 3 months"
+  end
+
   test "[reference T] custom Oct-Nov: 353.21 total, monthly 176.60, daily 5.79" do
     page(start: "2026-10", end: "2026-11")
     assert_equal "$353.21", text("#reflect-total")
