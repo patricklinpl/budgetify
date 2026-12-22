@@ -20,6 +20,10 @@ module Users
         read_form
         @rows << blank_row if @rows.size < MAX_ROWS
         rerender(:ok)
+      when "adjust"
+        read_form
+        @manual_adjustment = true
+        rerender(:ok)
       when "save"
         read_form
         validate_parent

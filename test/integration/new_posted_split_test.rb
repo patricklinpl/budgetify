@@ -78,6 +78,28 @@ class NewPostedSplitTest < ActionDispatch::IntegrationTest
     assert_equal 1, UndoStep.where(budget: @plan, undone: false).count
   end
 
+  test "Adjust Manually returns the new split draft without saving even if its amounts now balance" do
+    start = ledger
+    draft = [ @lines.first.merge(outflow: "20.00"), @lines.last ]
+    post @editor, params: editor_params("save", draft)
+    assert_response :unprocessable_entity
+    assert_select "button[name=split_action][value=adjust]", text: "Adjust Manually"
+    assert_select "button[name=split_action][value=update_total]", count: 0
+    assert_equal start, ledger
+
+    [ draft, [ draft.first, draft.last.merge(outflow: "10.00") ] ].each do |rows|
+      post @editor, params: editor_params("adjust", rows)
+      assert_response :ok
+      assert_select "[data-new-posted-split-target=remaining]", text: "Amount remaining to assign:"
+      assert_select ".split-editor__mismatch", count: 0
+      assert_select "input[name='transaction[payee]'][value='Synthetic Merchant']"
+      assert_select "input[name='transaction[memo]'][value='Three-way proof']"
+      assert_select "input#split_outflow[value='30.00']"
+      assert_select "input#split_rows_1_outflow[value=?]", rows.last.fetch(:outflow)
+      assert_equal start, ledger
+    end
+  end
+
   test "future-date and out-of-plan split categories leave the register unchanged" do
     get @new_path
     start = ledger
