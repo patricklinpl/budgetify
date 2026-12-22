@@ -59,6 +59,53 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
     end
   end
 
+  # #61 [reference]: fixtures/undocumented/scheduled/enter_now/opt9.json through
+  # opt14.json. Explicit frequency enums come from the requests, not a readback
+  # of the YNAB menu labels. The browser observations follow Save + Enter Now.
+  test "edit and enter the same schedule through the captured longer repeat chain" do
+    posting_day = Date.new(2026, 12, 14)
+    travel_to(Time.zone.local(2026, 12, 14, 12)) do
+      setup_register
+      date = "2027-03-23"
+      create_schedule(Date.iso8601(date), "Monthly")
+      assert_register(date, 0, posting_day: posting_day)
+      proof("long-repeat-starting")
+
+      [
+        [ "Every other month", "everyOtherMonth", "2027-05-23" ],
+        [ "Every 3 months", "every3Months", "2027-08-23" ],
+        [ "Every 4 months", "every4Months", "2027-12-23" ],
+        [ "Twice a year", "twiceAYear", "2028-06-23" ],
+        [ "Yearly", "yearly", "2029-06-23" ],
+        [ "Every other year", "everyOtherYear", "2031-06-23" ]
+      ].each_with_index do |(label, frequency, next_date), index|
+        within(SCHEDULED) { settled_click_link "Edit" }
+        assert_equal date, find_field("Date").value
+        select label, from: "Repeats"
+        settled_click_button "Save", exact: true
+        assert_text "Scheduled transaction saved."
+        # Budgetify check between the two actions; no equivalent reference
+        # browser readback was captured at this point.
+        assert_register(date, index, posting_day: posting_day)
+        assert_equal frequency, @schedule.reload.frequency
+        proof("long-repeat-before-last-entry") if frequency == "everyOtherYear"
+
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        assert_register(next_date, index + 1, posting_day: posting_day)
+        assert_equal frequency, @schedule.reload.frequency
+        date = next_date
+      end
+      proof("long-repeat-after-last-entry")
+
+      # Reload is a Budgetify-only control.
+      visit @register
+      assert_register("2031-06-23", 6, posting_day: posting_day)
+      assert_equal "everyOtherYear", @schedule.reload.frequency
+      proof("long-repeat-reload")
+    end
+  end
+
   private
     def replay_boundary(repeats, frequency, dates, proof_name)
       travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
@@ -130,18 +177,18 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
       visit @register
     end
 
-    def assert_register(next_date, entered)
+    def assert_register(next_date, entered, posting_day: CAPTURE_DAY)
       assert_selector SCHEDULED, count: 1
       within(SCHEDULED) do
         assert_selector "time[datetime='#{next_date}']"
         assert_selector "td[data-label=Payee]", exact_text: "Fixture Store"
         assert_selector "td[data-label=Outflow]", exact_text: "$10.00"
       end
-      assert_selector "#{POSTED} td[data-label=Date] time[datetime='#{CAPTURE_DAY}']", count: entered
+      assert_selector "#{POSTED} td[data-label=Date] time[datetime='#{posting_day}']", count: entered
       assert_selector "#{POSTED} td[data-label=Outflow]", exact_text: "$10.00", count: entered
       assert_equal [ @schedule.id ], @plan.scheduled_transactions.not_deleted.ids
       assert_equal next_date, @schedule.reload.date_next.iso8601
-      assert_equal Array.new(entered, [ CAPTURE_DAY, -10_000 ]), @account.transactions.not_deleted.pluck(:date, :amount)
+      assert_equal Array.new(entered, [ posting_day, -10_000 ]), @account.transactions.not_deleted.pluck(:date, :amount)
       assert_equal [ 0, -10_000 * entered, -10_000 * entered ], @account.reload.values_at(:cleared_balance, :uncleared_balance, :balance)
     end
 
