@@ -24,7 +24,7 @@
   </thead>
 <% end %>
 <%# REPORT-07 [reference T]: a category's month cell opens the exact transactions behind it. A cell with no rows in that month is not a link [engineering]. %>
-<% range_keep = keep.merge("start" => @start_month.strftime("%Y-%m"), "end" => @end_month.strftime("%Y-%m")) %>
+<% range_keep = keep.merge(breakdown_return_context).merge("start" => @start_month.strftime("%Y-%m"), "end" => @end_month.strftime("%Y-%m")) %>
 <% category_label = ->(category) { category.equal?(ReportQuery::UNCATEGORIZED) ? "Uncategorized" : category.name } %>
 <% category_cells = lambda do |category|
      amounts = @months.map { |month| -(@cells.dig(category, month) || 0) }

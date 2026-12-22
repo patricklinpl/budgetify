@@ -1,8 +1,10 @@
-<%# Reflect tabs [reference, issue #64 capture 2026-12-04]: Spending Breakdown, Spending Trends, Net Worth, Income v Expense, Age of Money. Net Worth and Age of Money are not built yet and show as disabled [engineering]. %>
+<% return_context = breakdown_return_context(current: current) %>
+<% return_month = return_context["breakdown_return"]&.split(":", 2)&.last unless current == :breakdown %>
+<% breakdown_range = return_month ? { start: return_month, end: return_month } : {} %>
 <nav class="reflect-tabs" aria-label="Reflect reports">
-  <%= link_to "Spending Breakdown", users_budget_reflect_path(@budget.public_id), aria: { current: (current == :breakdown ? "page" : nil) } %>
-  <%= link_to "Spending Trends", users_budget_reflect_trends_path(@budget.public_id), aria: { current: (current == :trends ? "page" : nil) } %>
-  <%= link_to "Net Worth", users_budget_reflect_net_worth_path(@budget.public_id), aria: { current: (current == :net_worth ? "page" : nil) } %>
-  <%= link_to "Income v Expense", users_budget_reflect_income_expense_path(@budget.public_id), aria: { current: (current == :income_expense ? "page" : nil) } %>
-  <%= link_to "Age of Money", users_budget_reflect_age_of_money_path(@budget.public_id), aria: { current: (current == :age_of_money ? "page" : nil) } %>
+  <%= link_to "Spending Breakdown", users_budget_reflect_path(@budget.public_id, breakdown_range), aria: { current: (current == :breakdown ? "page" : nil) } %>
+  <%= link_to "Spending Trends", users_budget_reflect_trends_path(@budget.public_id, return_context), aria: { current: (current == :trends ? "page" : nil) } %>
+  <%= link_to "Net Worth", users_budget_reflect_net_worth_path(@budget.public_id, return_context), aria: { current: (current == :net_worth ? "page" : nil) } %>
+  <%= link_to "Income v Expense", users_budget_reflect_income_expense_path(@budget.public_id, return_context), aria: { current: (current == :income_expense ? "page" : nil) } %>
+  <%= link_to "Age of Money", users_budget_reflect_age_of_money_path(@budget.public_id, return_context), aria: { current: (current == :age_of_money ? "page" : nil) } %>
 </nav>

@@ -100,6 +100,49 @@ class ReflectTest < ActionDispatch::IntegrationTest
     assert_equal original, snapshot.call
   end
 
+  test "a selected Breakdown month returns through same-plan Reflect tabs without importing other report filters" do
+    month = "2026-10"
+    carry = { breakdown_return: "#{@plan.public_id}:#{month}" }
+    page(start: month, end: month, accounts: [ @cash.public_id ], categories: [ @groceries.public_id ], by: "groups")
+    trends = users_budget_reflect_trends_path(@plan.public_id, **carry)
+    assert_select "nav[aria-label='Reflect reports'] a[href='#{trends}']", text: "Spending Trends"
+    get trends
+    assert_select "nav[aria-label='Reflect reports'] a", text: "Spending Breakdown" do |links|
+      assert_equal users_budget_reflect_path(@plan.public_id, start: month, end: month), links.sole["href"]
+    end
+    assert_select "#trends-categories summary", text: "All Categories"
+    assert_select "#trends-accounts summary", text: "All Accounts"
+    assert_select "#trends-total", text: "$353.21"
+    assert_select "form.reflect-filters input[type=hidden][name=breakdown_return][value='#{carry[:breakdown_return]}']"
+    assert_select "form.reflect-range__custom input[type=hidden][name=breakdown_return][value='#{carry[:breakdown_return]}']"
+    assert_select "a", text: "Export" do |links|
+      refute_includes links.sole["href"], "breakdown_return"
+    end
+  end
+
+  test "default or multi-month Breakdown links and foreign Reflect pages never pick a remembered single month" do
+    other_plan = PlanLifecycle.create_plan(@user, name: "Another plan")
+    foreign_user = users(:two)
+    foreign_plan = PlanLifecycle.create_plan(foreign_user, name: "Foreign owner's plan")
+    value = "#{@plan.public_id}:2026-10"
+    page
+    assert_select "nav[aria-label='Reflect reports'] a[href='#{users_budget_reflect_trends_path(@plan.public_id)}']", text: "Spending Trends"
+    page(start: "2026-10", end: "2026-11")
+    assert_select "nav[aria-label='Reflect reports'] a[href='#{users_budget_reflect_trends_path(@plan.public_id)}']", text: "Spending Trends"
+    get users_budget_reflect_trends_path(other_plan.public_id, breakdown_return: value)
+    assert_response :success
+    assert_select "nav[aria-label='Reflect reports'] a[href='#{users_budget_reflect_path(other_plan.public_id)}']", text: "Spending Breakdown"
+    assert_select "input[name=breakdown_return]", count: 0
+    sign_out
+    sign_in_as foreign_user
+    get users_budget_reflect_trends_path(foreign_plan.public_id, breakdown_return: value)
+    assert_response :success
+    assert_select "nav[aria-label='Reflect reports'] a[href='#{users_budget_reflect_path(foreign_plan.public_id)}']", text: "Spending Breakdown"
+    assert_select "input[name=breakdown_return]", count: 0
+    get users_budget_reflect_trends_path(@plan.public_id, breakdown_return: value)
+    assert_response :not_found
+  end
+
   test "custom multi-month ranges keep their existing controls and have no month arrows" do
     page(start: "2026-10", end: "2026-11")
     assert_equal "$353.21", text("#reflect-total")
