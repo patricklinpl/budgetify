@@ -106,6 +106,45 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
     end
   end
 
+  # #61 [reference]: twice_a_month.json and monthly.json record the results
+  # after Save + Enter Now. Recreate only each vector's incoming saved state.
+  [
+    [ "Every other week", "Twice a month", "twiceAMonth", "2027-01-11", "2027-01-26", "jan-twice-monthly" ],
+    [ "Every 4 weeks", "Monthly", "monthly", "2027-02-23", "2027-03-23", "feb-monthly" ]
+  ].each do |previous_label, label, frequency, before_date, after_date, proof_name|
+    test "edit repeat to #{label} and enter the captured short-chain occurrence" do
+      posting_day = Date.new(2026, 12, 14)
+      travel_to(Time.zone.local(2026, 12, 14, 12)) do
+        setup_register
+        create_schedule(Date.iso8601(before_date), previous_label)
+        assert_register(before_date, 0, posting_day: posting_day)
+        proof("#{proof_name}-before")
+
+        within(SCHEDULED) { settled_click_link "Edit" }
+        assert_equal before_date, find_field("Date").value
+        select label, from: "Repeats"
+        settled_click_button "Save", exact: true
+        assert_text "Scheduled transaction saved."
+        # Budgetify check between actions. The reference did not read back
+        # the browser row at this point or reload after Enter Now.
+        assert_register(before_date, 0, posting_day: posting_day)
+        assert_equal frequency, @schedule.reload.frequency
+
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        assert_register(after_date, 1, posting_day: posting_day)
+        assert_equal frequency, @schedule.reload.frequency
+        proof("#{proof_name}-after")
+
+        posted_id = @account.transactions.not_deleted.sole.id
+        visit @register
+        assert_register(after_date, 1, posting_day: posting_day)
+        assert_equal frequency, @schedule.reload.frequency
+        assert_equal posted_id, @account.transactions.not_deleted.sole.id
+      end
+    end
+  end
+
   private
     def replay_boundary(repeats, frequency, dates, proof_name)
       travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
