@@ -128,6 +128,46 @@ class ReflectSystemTest < ApplicationSystemTestCase
     shot "13-december-after-next"
   end
 
+  test "closes the captured Vacation drilldown without resetting Spending Breakdown" do
+    travel_to Date.new(2026, 12, 14)
+    plan = PlanLifecycle.create_plan(@user, name: "Breakdown drill-close proof")
+    cash = Account.open!(budget: plan, attributes: { "name" => "AUD Checking", "type" => "checking", "balance" => 1_000_000 })
+    group = plan.category_groups.create!(name: "Spending examples")
+    vacation = group.categories.create!(budget: plan, name: "Vacation")
+    groceries = group.categories.create!(budget: plan, name: "Groceries")
+    writer = TransactionWriter.new(plan)
+    [ [ vacation, 40, 12 ], [ vacation, 60, 12 ], [ groceries, 25, 12 ], [ groceries, 15, 12 ], [ vacation, 30, 11 ] ].each do |category, amount, month|
+      writer.persist_new!(writer.build("account_id" => cash.public_id, "date" => Date.new(2026, month, 10).iso8601,
+        "amount" => -1_000 * amount, "category_id" => category.public_id, "payee_name" => category == vacation ? "AUD Store" : "AUD Grocer 2"))
+    end
+    options = { start: "2026-12", end: "2026-12", categories: [ vacation.public_id, groceries.public_id ], accounts: [ cash.public_id ], by: "categories" }
+    path = users_budget_reflect_path(plan.public_id, **options)
+    snapshot = -> { [ plan.reload.server_knowledge, cash.reload.balance, cash.transactions.order(:id).pluck(:id, :amount, :date, :deleted) ] }
+    original = snapshot.call
+    visit path
+    assert_selector "#reflect-total", exact_text: "$140.00"
+    assert_selector "#reflect-monthly", exact_text: "$140.00"
+    assert_selector "#reflect-daily", exact_text: "$4.52"
+    click_link "Vacation"
+    assert_selector "h3", exact_text: "Transactions: Vacation"
+    assert_selector "table[aria-label='Transactions for Vacation'] tbody tr", count: 2, text: "AUD Store"
+    assert_selector "table[aria-label='Transactions for Vacation'] tbody tr", text: "$60.00"
+    assert_no_selector "table[aria-label='Transactions for Vacation'] tbody tr", text: "AUD Grocer 2"
+    find("table[aria-label='Transactions for Vacation']").execute_script("this.scrollIntoView({block: 'center'})")
+    shot "14-vacation-open"
+    find("a[aria-label='Close transactions for Vacation']", exact_text: "Close").click
+    assert_no_selector "h3", exact_text: "Transactions: Vacation"
+    assert_current_path path
+    assert_selector "#reflect-total", exact_text: "$140.00"
+    assert_selector "#reflect-monthly", exact_text: "$140.00"
+    assert_selector "#reflect-daily", exact_text: "$4.52"
+    assert_selector "table[aria-label='Spending by category'] tbody tr", count: 2
+    assert_equal 830_000, cash.reload.balance
+    assert_equal original, snapshot.call
+    find("table[aria-label='Spending by category']").execute_script("this.scrollIntoView({block: 'center'})")
+    shot "15-vacation-closed"
+  end
+
   test "the Spending Breakdown drilldown uses the date format saved in Plan Settings" do
     cash = @plan.accounts.find_by!(name: "Cash")
     snapshot = -> { [ cash.reload.balance, cash.transactions.not_deleted.order(:id).pluck(:id, :date, :amount) ] }

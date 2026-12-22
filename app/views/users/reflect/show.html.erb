@@ -126,7 +126,11 @@
 
   <% if @drill %>
     <% date_format = PlanExport::DATE_FORMATS.fetch(@budget.date_format, "%m/%d/%Y") %>
-    <h3>Transactions: <%= @drill[:name] %></h3>
+    <div class="reflect-drilldown__head">
+      <h3>Transactions: <%= @drill[:name] %></h3>
+      <%= link_to "Close", users_budget_reflect_path(@budget.public_id, request.query_parameters.except("drill")),
+          class: "btn btn--secondary", "aria-label": "Close transactions for #{@drill[:name]}" %>
+    </div>
     <div class="data-table-wrap">
       <table class="data-table" aria-label="Transactions for <%= @drill[:name] %>">
         <thead><tr><th>Date</th><th>Account</th><th>Payee</th><th class="data-table__money">Amount</th></tr></thead>
