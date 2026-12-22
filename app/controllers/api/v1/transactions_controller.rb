@@ -136,6 +136,12 @@ module Api
           transaction: TransactionSerializer.detail_as_json(transaction.reload),
           server_knowledge: plan.reload.server_knowledge
         } }, status: :created
+      rescue MonthCategory::ActivityOutOfRange => error
+        # Bulk uses one write transaction per item; do not turn its existing
+        # partial-success behavior into an apparent atomic refusal.
+        raise if params[:transactions].present?
+
+        render_bad_request(error.message)
       end
 
       # PUT /v1/plans/:plan_id/transactions/:transaction_id - update one
