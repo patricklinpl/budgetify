@@ -3,7 +3,8 @@
     [reference], and an accounts picker grouped Cash, Credit, Tracking (loans
     included) and Closed Accounts [reference]. No categories filter
     [reference]. Locals: path_for (params hash -> path), id_prefix. %>
-<% keep = request.query_parameters.slice("accounts", "filtered") %>
+<% return_context = breakdown_return_context %>
+<% keep = request.query_parameters.slice("accounts", "filtered").merge(return_context) %>
 <div class="reflect-filterbar">
   <%= render "users/reflect/range_picker", path_for: path_for, id_prefix: id_prefix, keep: keep %>
 
@@ -11,11 +12,14 @@
     <input type="hidden" name="start" value="<%= @start_month.strftime('%Y-%m') %>">
     <input type="hidden" name="end" value="<%= @end_month.strftime('%Y-%m') %>">
     <input type="hidden" name="filtered" value="1">
+    <% return_context.each do |key, value| %>
+      <%= hidden_field_tag key, value, id: nil %>
+    <% end %>
     <% closed, open = @accounts.partition(&:closed?) %>
     <% credit, rest = open.partition { |account| Account::CREDIT_TYPES.include?(account.type) } %>
     <% tracking, cash = rest.partition { |account| account.tracking? || account.loan? } %>
     <% account_groups = [ [ "Cash", cash ], [ "Credit", credit ], [ "Tracking", tracking ], [ "Closed Accounts", closed ] ].reject { |_, list| list.empty? }.map { |label, list| [ label, list.map { |a| [ a.public_id, a.name, @account_filter.include?(a) ] } ] } %>
     <%= render "users/reflect/filter_picker", id: "#{id_prefix}-accounts", name: "accounts[]", all_label: "All Accounts", noun: "Accounts", groups: account_groups, all_selected: @account_filter.empty? %>
-    <%= link_to "Reset", path_for.call({}), class: "btn btn--secondary" %>
+    <%= link_to "Reset", path_for.call(return_context), class: "btn btn--secondary" %>
   <% end %>
 </div>
