@@ -46,6 +46,7 @@ class ReconciliationSystemTest < ApplicationSystemTestCase
 
     fill_in "No, my balance is", with: "945"
     settled_click_button "Review difference"
+    settled_click_button "Next"
     settled_click_button "Create Adjustment & Finish"
     assert_text "Reconciled."
     assert_equal [ 945_000, -10_000, 935_000 ], balances
