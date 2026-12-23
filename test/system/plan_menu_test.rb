@@ -67,6 +67,36 @@ class PlanMenuSystemTest < ApplicationSystemTestCase
     assert_selector "#plan-menu[hidden]", visible: :all
   end
 
+  test "PLAN-ID-02 switching and reloading preserves the active, archived and fresh plan identities and balances" do
+    Account.open!(budget: @plan_a, attributes: { "name" => "Card A", "type" => "creditCard", "balance" => 0 })
+    Account.open!(budget: @plan_b, attributes: { "name" => "Card B", "type" => "creditCard", "balance" => -100_000 })
+    archived_id = @plan_b.public_id
+    fresh = PlanLifecycle.fresh_start(@plan_b)
+    @plan_b.reload
+    assert_equal archived_id, @plan_b.public_id
+    assert_match(/\ATEST Plan B \(archived \d{4}-\d{2}-\d{2}\)\z/, @plan_b.name)
+    assert_equal "TEST Plan B", fresh.name
+    assert_equal 3, [ @plan_a.public_id, archived_id, fresh.public_id ].uniq.length
+
+    visit users_budget_path(@plan_a.public_id)
+    states = [
+      [ @plan_b, [ /Cash\s*\$935\.00/, /Card A\s*-\$100\.00/, /Card B\s*-\$100\.00/ ], "$935.00", "archived" ],
+      [ fresh, [ /Cash\s*\$0\.00/, /Card A\s*\$0\.00/, /Card B\s*\$0\.00/ ], "$0.00", "fresh" ],
+      [ @plan_a, [ /Cash\s*-\$278\.21/, /Savings\s*\$45\.00/, /Card A\s*\$0\.00/ ], "-$233.21", "active" ]
+    ]
+    states.each do |plan, balances, ready_to_assign, label|
+      path = users_budget_path(plan.public_id)
+      open_plan_menu
+      within("#plan-menu") { settled_click_link plan.name, exact: true }
+      assert_plan_identity_and_balances(plan, path, balances, ready_to_assign)
+      page.refresh
+      assert_plan_identity_and_balances(plan, path, balances, ready_to_assign)
+      if ENV["PLAN_ID_PROOF"]
+        save_screenshot(File.join(ENV.fetch("PLAN_ID_PROOF"), "plan-id-#{label}.png"))
+      end
+    end
+  end
+
   test "PLAN-CANCEL-01 View All Plans lists the plans and choosing the current plan returns its own budget" do
     visit users_budget_path(@plan_a.public_id)
     open_plan_menu
@@ -154,4 +184,16 @@ class PlanMenuSystemTest < ApplicationSystemTestCase
   ensure
     page.driver.browser.manage.window.resize_to(*DESKTOP_WINDOW)
   end
+
+  private
+    def assert_plan_identity_and_balances(plan, path, balances, ready_to_assign)
+      assert_current_path path
+      assert_selector ".app-shell-plan-name", exact_text: plan.name
+      assert_selector "#plan-menu a[aria-current=true][href='#{path}']", visible: :all
+      within(".app-shell-sidebar") do
+        assert_selector ".app-shell-account", count: balances.length
+        balances.each { |balance| assert_selector ".app-shell-account", text: balance }
+      end
+      assert_selector ".shell-pill-amount", exact_text: ready_to_assign
+    end
 end
