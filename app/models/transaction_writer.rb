@@ -11,6 +11,9 @@ class TransactionWriter
   # An Invalid, so a caller that shows Invalid as a message shows this one.
   class Gone < Invalid; end
 
+  # #442 A stored total would leave the amount range (AmountRange.check!).
+  class OutOfRange < Invalid; end
+
   GONE = "This transaction was already deleted.".freeze
 
   FUTURE_DATE = "The transaction date cannot be in the future.".freeze
