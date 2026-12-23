@@ -100,12 +100,12 @@ class AmountRangeOverflowTest < ActionDispatch::IntegrationTest
     assert_equal before, ledger
   end
 
-  test "bulk POST keeps its earlier answer for other refused entries" do
-    entries = [ row(@checking, -1_000, @groceries).merge(memo: "Kept"), row(@checking, -1, @groceries).merge(date: Date.current.next_day.iso8601) ]
+  test "bulk POST rolls back earlier entries for any refused entry" do
+    entries = [ row(@checking, -1_000, @groceries).merge(memo: "First"), row(@checking, -1, @groceries).merge(date: Date.current.next_day.iso8601) ]
     post "#{@api}/transactions", params: { transactions: entries }, headers: @headers, as: :json
     assert_response :bad_request
     assert_equal TransactionWriter::FUTURE_DATE, response.parsed_body.dig("error", "detail")
-    assert_equal [ "Kept" ], @plan.transactions.pluck(:memo)
+    assert_empty @plan.transactions
   end
 
   # PUT /transactions/:id and PATCH /transactions
