@@ -1,8 +1,8 @@
 module Users
   # Reconcile an account (#63 REC-01 to REC-03). The page asks whether the
   # account balance matches the cleared balance. Yes marks the cleared rows
-  # reconciled. No takes the statement balance, shows the difference and, on the
-  # second step, records one adjustment and marks the rows. Invalid text is kept
+  # reconciled. No takes the statement balance, shows the difference and, after
+  # confirmation, records one adjustment and marks the rows. Invalid text is kept
   # with an error and nothing changes. Every lookup is scoped to the current
   # user's plan; other ids are a 404. A reconciliation is one Undo step (REC-05);
   # the reconciled-row edit and delete warnings (REC-04, REC-05) live in the
@@ -37,6 +37,7 @@ module Users
       @review = { entered: parsed.milliunits, difference: parsed.milliunits - @account.cleared_balance }
       return finish { @account.reconcile!(entered: parsed.milliunits, history: undo_history, expected_stamp: expected_stamp) } if params[:step] == "finish"
 
+      @confirm_adjustment = params[:step] == "confirm_adjustment"
       @errors = []
       render :show
     end
