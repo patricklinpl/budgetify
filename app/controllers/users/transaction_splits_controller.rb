@@ -38,6 +38,12 @@ module Users
         begin
           Transaction.transaction do
             @transaction.lock!
+            if @transaction.transfer_account_id
+              raise TransactionWriter::Invalid, stale_message unless editable_split_transfer?
+              if entries.any? { |row| row[:transfer_account] }
+                raise TransactionWriter::Invalid, TransactionWriter::NESTED_TRACKING_TRANSFER
+              end
+            end
             raise TransactionWriter::Invalid, stale_message if stale?(@transaction.sub_transactions.not_deleted.includes(:payee, :transfer_account).reorder(:id).to_a)
 
             writer.update!(@transaction, attributes_for(total, entries), rebuild_subs: true)
@@ -78,9 +84,17 @@ module Users
         @transaction = @budget.transactions.not_deleted.find_by!(public_id: params[:transaction_public_id], account_id: @account.id)
         return unless @transaction.transfer_account_id.present?
 
-        # A transfer row itself (or the other side of a split transfer) is not
-        # split; a split's rows can transfer instead.
+        return if editable_split_transfer?
+
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), alert: "A transfer cannot be split here. To split money into a transfer, split an ordinary transaction and choose To/From an account as a row's payee. Nothing was changed."
+      end
+
+      # Existing category splits belong to the budget side of a tracking or
+      # loan transfer. Keep ordinary transfers and counterparts out of this editor.
+      def editable_split_transfer?
+        target = @transaction.transfer_account
+        @account.on_budget? && !@account.loan? && (target.tracking? || target.loan?) &&
+          @transaction.sub_transactions.not_deleted.exists?
       end
 
       def writer
