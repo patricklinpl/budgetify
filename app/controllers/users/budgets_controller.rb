@@ -14,6 +14,7 @@ module Users
     def index
       @budgets = Current.user.budgets.order(:name)
       @focus_new_plan = params[:new] == "1"
+      load_new_plan_origin if @focus_new_plan
     end
 
     def show
@@ -55,6 +56,7 @@ module Users
         @budgets = Current.user.budgets.order(:name)
         @new_plan_name = budget_params[:name].to_s.strip
         @new_plan_error = name_error(@new_plan_name)
+        load_new_plan_origin
         render :index, status: :unprocessable_entity
       end
     end
@@ -94,6 +96,13 @@ module Users
     end
 
     private
+      # The menu passes a plan ID, never a return URL. Only an owned plan can
+      # be the destination, including after a rejected form submission.
+      def load_new_plan_origin
+        id = params[:from_plan]
+        @new_plan_origin = @budgets.find_by(public_id: id) if id.is_a?(String) && id.present?
+      end
+
       # #59 VIEW-06 [reference]: month navigation includes the immediate next
       # month (fixtures/undocumented/views/month_navigation). [engineering]
       # Only the bare path opens the editable current month.
