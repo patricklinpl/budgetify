@@ -48,6 +48,8 @@ class PayeesCleanupSystemTest < ApplicationSystemTestCase
     assert_equal before, account.reload.balance
     assert_equal used.id, plan.transactions.not_deleted.find_by!(amount: 15_000).payee_id
     page.driver.browser.manage.window.resize_to(390, 844)
+    # The phone media query collapses the sidebar asynchronously after resize.
+    assert_selector ".app-shell.app-shell--collapsed"
     assert_operator page.evaluate_script("document.documentElement.scrollWidth"), :<=, page.evaluate_script("document.documentElement.clientWidth")
   ensure
     page.driver.browser.manage.window.resize_to(1400, 1400)
