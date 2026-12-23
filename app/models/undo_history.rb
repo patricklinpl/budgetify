@@ -11,6 +11,7 @@ class UndoHistory
   TARGET_STALE = "Nothing was changed: the target was edited or the category was deleted after that step, so it cannot be applied safely.".freeze
   ASSIGN_STALE = "Nothing was changed: the assigned amount was changed or the category was deleted after that step, so it cannot be applied safely.".freeze
   CATEGORY_STALE = "Nothing was changed: the category was deleted after that step, so it cannot be applied safely.".freeze
+  PAYEE_STALE = "Nothing was changed: the payee was deleted after that step, so it cannot be applied safely.".freeze
   EXPECTED_INCOME_STALE = "Nothing was changed: the expected income was changed after that step, so it cannot be applied safely.".freeze
   CLEARED = "Undo history was cleared because that change cannot be undone.".freeze
 
@@ -73,13 +74,14 @@ class UndoHistory
 
   private
     def label(step)
-      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "bulk_approve" => "approving the transactions", "bulk_reject" => "rejecting the transactions", "match" => "matching the transactions", "unmatch" => "unmatching the transactions", "payee_rule" => "the renaming rule change" }.fetch(step.kind)
+      { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "category_group_move" => "moving the category", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "bulk_approve" => "approving the transactions", "bulk_reject" => "rejecting the transactions", "match" => "matching the transactions", "unmatch" => "unmatching the transactions", "payee_rule" => "the renaming rule change" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
       return apply_combine!(step, undone) if step.kind == "combine_payees"
       return apply_payee_rule!(step, from: from, to: to, undone: undone) if step.kind == "payee_rule"
       return apply_expected_income!(step, from: from, to: to, undone: undone) if step.kind == "expected_income"
+      return apply_category_group_move!(step, from: from, to: to, undone: undone) if step.kind == "category_group_move"
 
       writer = TransactionWriter.new(@budget)
       Transaction.transaction do
@@ -88,7 +90,7 @@ class UndoHistory
         live = @budget.transactions.where(id: tx_ids).lock.index_by(&:id)
         live_subs = SubTransaction.where(id: sub_ids).lock.index_by(&:id)
         live_sched = @budget.scheduled_transactions.where(id: (from["sched"] || {}).keys.map(&:to_i)).lock.index_by(&:id)
-        check_current!(from, live, live_subs)
+        check_current!(from, to, live, live_subs)
         check_scheduled!(from, live_sched)
         check_lines!(from, to, live_sched)
         check_references!(to)
@@ -161,6 +163,13 @@ class UndoHistory
       end
     end
 
+    def apply_category_group_move!(step, from:, to:, undone:)
+      @budget.with_lock do
+        PlanCategoryMove.replay!(@budget, from: from, to: to)
+        step.update!(undone: undone)
+      end
+    end
+
     # Expected Income (#413) belongs to the plan, not to a month, so a step
     # recorded in December still applies in January. It is refused when the
     # value is no longer the one the step left behind.
@@ -177,7 +186,7 @@ class UndoHistory
     # Field-level compare of the live rows against the snapshot the step left
     # behind. Any difference (another path, a second tab, a later reconcile)
     # refuses the whole step and changes nothing.
-    def check_current!(from, live, live_subs)
+    def check_current!(from, to, live, live_subs)
       from["tx"].each do |id, attrs|
         row = live[id.to_i]
         if attrs.nil?
@@ -189,7 +198,10 @@ class UndoHistory
       from["sub"].each do |id, attrs|
         row = live_subs[id.to_i]
         if attrs.nil?
-          raise Refused, STALE if row
+          # A missing child in a legacy snapshot can be a retired row from
+          # the opposite replay. It must still match that row's full image.
+          expected = to["sub"][id]&.merge("deleted" => true)
+          raise Refused, STALE if row && row.attributes.slice(*UndoSnapshot::SUB_FIELDS).as_json != expected
         elsif row.nil? || row.attributes.slice(*UndoSnapshot::SUB_FIELDS).as_json != attrs
           raise Refused, STALE
         end
@@ -232,12 +244,14 @@ class UndoHistory
         lines = (to[UndoSnapshot::LINES_KEY] || UndoSnapshot.lines_image([ id.to_i ])).fetch(id, {}).values
         raise Refused, STALE unless [ attrs, *lines ].all? { |image| references_live?(image) }
       end
-      check_categories_live!(to)
+      check_posted_references!(to)
     end
 
     # A transaction or split line the step brings back live must not point to
-    # a category deleted since [engineering]. One query covers every row.
-    def check_categories_live!(to)
+    # a category or payee deleted since [engineering]. Check the whole replay
+    # before writing anything; removed lines and lines under a removed parent
+    # are not live, and hidden payees are still valid.
+    def check_posted_references!(to)
       live_tx = to["tx"].reject { |_, attrs| attrs.nil? || attrs["deleted"] }
       parents_deleted = @budget.transactions.where(id: to["sub"].values.compact.map { |a| a["transaction_id"] }.uniq - live_tx.keys.map(&:to_i), deleted: true).pluck(:id)
       live_lines = to["sub"].values.select do |attrs|
@@ -246,10 +260,14 @@ class UndoHistory
         parent = to["tx"][attrs["transaction_id"].to_s]
         parent ? (!parent["deleted"]) : parents_deleted.exclude?(attrs["transaction_id"])
       end
-      wanted = (live_tx.values + live_lines).filter_map { |attrs| attrs["category_id"] }.uniq
-      return if wanted.empty?
+      images = live_tx.values + live_lines
+      categories = images.filter_map { |attrs| attrs["category_id"] }.uniq
+      if categories.any? && @budget.categories.not_deleted.where(id: categories).count != categories.size
+        raise Refused, CATEGORY_STALE
+      end
 
-      raise Refused, CATEGORY_STALE unless @budget.categories.not_deleted.where(id: wanted).count == wanted.size
+      payees = images.filter_map { |attrs| attrs["payee_id"] }.uniq
+      raise Refused, PAYEE_STALE if payees.any? && @budget.payees.not_deleted.where(id: payees).count != payees.size
     end
 
     def references_live?(attrs)
@@ -443,7 +461,12 @@ class UndoHistory
       to["sub"].each do |id, attrs|
         row = live_subs[id.to_i]
         if attrs.nil?
-          row&.destroy!
+          next unless row
+
+          # A legacy split edit may omit the child but keep its parent live.
+          # Retire that child for deltas; leave whole-creation Undo unchanged.
+          parent = to["tx"][row.transaction_id.to_s]
+          parent && !parent["deleted"] ? row.update!(deleted: true) : row.destroy!
         elsif row
           row.update!(attrs.except("public_id"))
         else

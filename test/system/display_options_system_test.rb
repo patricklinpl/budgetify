@@ -343,22 +343,66 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     assert_equal [], page.evaluate_script("window.__leaks")
   end
 
+  test "VIEW-05 masks the loan progress percentages and restores their exact values" do
+    loan = Account.open!(budget: @plan, attributes: { "name" => "Proof car loan", "type" => "autoLoan", "balance" => -9_750_000 })
+    loan.update!(interest_rate: 7, minimum_payment: 300_000)
+    loan.record_loan_payment!(from_account: @cash, amount: 400_000, date: Date.current)
+    snapshot = -> { [ loan.reload.balance, @cash.reload.balance, loan.transactions.not_deleted.order(:id).pluck(:id, :date, :amount) ] }
+    original = snapshot.call
+    path = users_budget_account_transactions_path(@plan.public_id, loan.public_id)
+    visit path
+    wait_for_shell
+    assert_selector ".loan-progress__paid", exact_text: "$343 (3.5%) Paid So Far"
+    find(".loan-progress__summary").click
+    assert_selector ".loan-progress__figure", exact_text: "$9,406 (96.5%)"
+    assert_selector ".loan-stat", text: /7%\s+Interest Rate/
+    save_screenshot("loan-progress-percent-shown.png")
+
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_selector ".loan-progress__paid", text: MASK
+    save_screenshot("loan-progress-percent-hidden.png")
+    assert_selector ".loan-progress__paid", exact_text: "#{MASK} (#{MASK}) Paid So Far"
+    assert_selector ".loan-progress__figure", exact_text: "#{MASK} (#{MASK})"
+    assert_no_text "3.5%"
+    assert_no_text "96.5%"
+    assert_selector ".loan-progress__bar[aria-hidden=true] span[style='width: 3.5%']"
+    assert_selector ".loan-stat", text: /7%\s+Interest Rate/
+
+    page.refresh
+    wait_for_shell
+    assert_selector ".loan-progress__paid", exact_text: "#{MASK} (#{MASK}) Paid So Far"
+    find(".loan-progress__summary").click unless has_selector?("details.loan-progress[open]", wait: 0)
+    assert_selector ".loan-progress__figure", exact_text: "#{MASK} (#{MASK})"
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Unhide Amounts") { page.document.has_no_selector?("html[data-hide-amounts]", wait: 0) }
+    end
+    assert_selector ".loan-progress__paid", exact_text: "$343 (3.5%) Paid So Far"
+    assert_selector ".loan-progress__figure", exact_text: "$9,406 (96.5%)"
+    save_screenshot("loan-progress-percent-restored.png")
+    assert_equal original, snapshot.call
+  end
+
   test "VIEW-05 masks amounts in the plan's own currency format and leaves dates readable" do
-    @plan.update!(currency_format: CurrencyFormat.default.storage_json.merge(
+    @plan.update!(date_format: "DD/MM/YYYY", currency_format: CurrencyFormat.default.storage_json.merge(
       "iso_code" => "EUR", "decimal_separator" => ",", "group_separator" => ".", "currency_symbol" => "€", "symbol_first" => false))
     path = users_budget_account_transactions_path(@plan.public_id, @cash.public_id)
     visit path
     wait_for_shell
-    date = Date.current.iso8601
+    iso_date = Date.current.iso8601
+    displayed_date = Date.current.strftime("%d/%m/%Y")
     assert_text "12,34€"
     assert_text "1.234,56€"
-    assert_text date
+    within("tbody tr", text: "Cinema") { assert_selector "time[datetime='#{iso_date}']", exact_text: displayed_date }
     page.execute_script("window.localStorage.setItem('budgetify.hideAmounts', 'on')")
     visit path
     wait_for_shell
     assert_text MASK
     [ "12,34€", "1.234,56€", "$1,222.22", "-$12.34" ].each { |amount| assert_no_text amount }
-    assert_text date
+    within("tbody tr", text: "Cinema") { assert_selector "time[datetime='#{iso_date}']", exact_text: displayed_date }
     assert_text "Cinema"
   end
 
@@ -592,6 +636,42 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
     all("table[aria-label='Net worth by month'] tbody td.data-table__money").each { |cell| assert_includes cell.text, MASK }
   end
 
+  test "VIEW-05 masks Spending Breakdown shares without changing the report" do
+    overspend_category("Plan 9", 37_020)
+    overspend_category("Store return", -5_000)
+    report = users_budget_reflect_path(@plan.public_id)
+    ledger = @plan.transactions.not_deleted.order(:id).pluck(:id, :amount)
+    balance = @cash.reload.balance
+    visit report
+    wait_for_shell
+    assert_selector ".reflect-legend li", text: "Plan 9: $37.02 (75.0%)"
+    assert_selector 'td[data-label="Share"]', exact_text: "25.0%"
+    assert_selector 'td[data-label="Share"]', exact_text: "Refund"
+    chart = find("#reflect-chart")["style"]
+
+    open_hide_warning
+    within("#hide-amounts-dialog") { click_button "Continue" }
+    assert_selector "html[data-hide-amounts='on'][data-amounts-masked]"
+    assert_selector ".reflect-legend li", text: "Plan 9: #{MASK} (#{MASK})"
+    assert_no_selector ".reflect-legend li", text: /25\.0%|75\.0%/
+    assert_selector 'td[data-label="Share"]', exact_text: MASK, count: 2
+    assert_selector 'td[data-label="Share"]', exact_text: "Refund"
+    assert_selector 'td[data-label="Transactions"]', exact_text: "1", count: 3
+    assert_equal chart, find("#reflect-chart")["style"]
+
+    visit report
+    wait_for_shell
+    assert_selector 'td[data-label="Share"]', exact_text: MASK, count: 2
+    open_plan_menu
+    within("#plan-menu") { click_button "Unhide Amounts" }
+    assert_selector ".reflect-legend li", text: "Plan 9: $37.02 (75.0%)"
+    assert_selector 'td[data-label="Share"]', exact_text: "25.0%"
+    assert_selector 'td[data-label="Share"]', exact_text: "Refund"
+    assert_equal chart, find("#reflect-chart")["style"]
+    assert_equal ledger, @plan.transactions.not_deleted.order(:id).pluck(:id, :amount)
+    assert_equal balance, @cash.reload.balance
+  end
+
   # R4 (#348 review): counts and digits in category names are not amounts,
   # even inside a money cell.
   test "VIEW-05 keeps transaction counts and digits in category names readable" do
@@ -752,6 +832,58 @@ class DisplayOptionsSystemTest < ApplicationSystemTestCase
       assert_no_text(/143|0\.210|exact/)
     end
     save_screenshot("cat04_exact_delete_impact_masked.png")
+  end
+
+  test "VIEW-05 masks a symbol-less close account adjustment and restores it on Unhide" do
+    zero_digit_hidden_symbol!
+    account = Account.open!(budget: @plan, attributes: { "name" => "Demo Savings", "type" => "savings", "balance" => 987_000 })
+    path = edit_users_budget_account_path(@plan.public_id, account.public_id)
+    original = [ account.reload.balance, account.closed?, account.transactions.not_deleted.pluck(:id, :amount).sort, @plan.reload.server_knowledge ]
+    dialog = "#dlg-close-account"
+    open_close = -> do
+      settled_click_button_until("Close account") { page.has_selector?("#{dialog}[open]", wait: 0) }
+      assert_selector "#{dialog}[open] button:focus", exact_text: "Cancel"
+    end
+
+    visit path
+    wait_for_shell
+    open_close.call
+    within(dialog) do
+      assert_text "An adjustment transaction will be created for -987."
+      settled_click_button "Cancel"
+    end
+    assert_no_selector "#{dialog}[open]"
+
+    open_hide_warning
+    within("#hide-amounts-dialog") do
+      settled_click_button_until("Continue") { page.document.has_no_selector?("#hide-amounts-dialog[open]", visible: :all, wait: 0) }
+    end
+    assert_equal "on", root_attr("data-hide-amounts")
+    open_close.call
+    save_screenshot "close-account-hide-amounts.png"
+    within(dialog) do
+      assert_text "An adjustment transaction will be created for #{MASK}."
+      assert_no_text "987"
+      assert_text "you can transfer it to another account before closing this one."
+      settled_click_button "Cancel"
+    end
+    assert_no_selector "#{dialog}[open]"
+    assert_selector "button[data-dialog-id='dlg-close-account']:focus"
+
+    open_plan_menu
+    within("#plan-menu") do
+      settled_click_button_until("Unhide Amounts") { page.document.has_no_selector?("html[data-hide-amounts]", wait: 0) }
+    end
+    open_close.call
+    within(dialog) do
+      assert_text "An adjustment transaction will be created for -987."
+      assert_no_text MASK
+    end
+    save_screenshot "close-account-unhide-amounts.png"
+    within(dialog) { settled_click_button "Cancel" }
+    assert_no_selector "#{dialog}[open]"
+    assert_current_path path
+    assert_equal original, [ account.reload.balance, account.closed?, account.transactions.not_deleted.pluck(:id, :amount).sort, @plan.reload.server_knowledge ]
   end
 
   test "VIEW-05 masks the amount in the Cover refusal" do

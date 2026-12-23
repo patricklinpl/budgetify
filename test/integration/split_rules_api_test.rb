@@ -69,6 +69,12 @@ class SplitRulesApiTest < ActionDispatch::IntegrationTest
   def balances = @plan.accounts.reload.order(:id).pluck(:id, :balance, :cleared_balance, :uncleared_balance)
   def error_detail = response.parsed_body.dig("error", "detail")
 
+  def nested_split_state
+    [ @plan.transactions.order(:id).map(&:attributes), SubTransaction.where(parent_transaction: @plan.transactions).order(:id).map(&:attributes),
+      balances, @plan.payees.order(:id).map(&:attributes), MonthCategory.where(category: @plan.categories).order(:id).map(&:attributes),
+      Budget.find(@plan.id).server_knowledge, @user.reload.server_knowledge, UndoStep.where(budget: @plan).count ]
+  end
+
   # ---- an existing split: date, amount, category ----
 
   test "PUT on an existing split ignores another date and amount, saves the other fields and answers with the stored values" do
@@ -180,6 +186,64 @@ class SplitRulesApiTest < ActionDispatch::IntegrationTest
       assert_response :bad_request
       assert_equal before, [ balances, @plan.transactions.count ]
     end
+  end
+
+  test "a new tracking transfer rejects a split line with its own transfer" do
+    before = nested_split_state
+    entry = { account_id: @checking.public_id, date: @today.iso8601, amount: -10_000,
+      payee_id: @house.transfer_payee.public_id }
+    category_line = lines(-4_000).sole.merge("payee_name" => "Synthetic unused merchant")
+    by_payee = entry.merge(subtransactions: [ category_line, { amount: -6_000, payee_id: @savings.transfer_payee.public_id } ])
+    by_account = entry.merge(subtransactions: [ { amount: -6_000, transfer_account_id: @savings.public_id }, *lines(-4_000) ])
+    [ { transaction: by_payee }, { transactions: [ by_payee ] }, { transactions: [ by_account ] } ].each do |body|
+      post base, params: body, headers: headers, as: :json
+      assert_response :bad_request
+      assert_match(/tracking.*split.*transfer line/i, error_detail)
+      assert_equal before, nested_split_state
+    end
+  end
+
+  test "an existing cash split transfer line prevents attaching a tracking transfer to its parent" do
+    row = stored_split(@checking, -10_000, [ { "amount" => -6_000, "transfer_account_id" => @savings.public_id }, *lines(-4_000) ])
+    assert_equal @savings, row.sub_transactions.find_by!(transfer_account: @savings).transfer_transaction.account
+    assert_ledger_consistent(@plan)
+    before = nested_split_state
+
+    put_row(row, payee_id: @house.transfer_payee.public_id)
+    assert_response :bad_request
+    assert_match(/tracking.*split.*transfer line/i, error_detail)
+    assert_equal before, nested_split_state
+
+    patch_rows(id: row.public_id, transfer_account_id: @house.public_id)
+    assert_response :bad_request
+    assert_match(/tracking.*split.*transfer line/i, error_detail)
+    assert_equal before, nested_split_state
+  end
+
+  test "replacing an existing tracking transfer with a split containing a transfer line is atomic on refusal" do
+    row = Transaction.transaction do
+      writer.persist_new!(writer.build("account_id" => @checking.public_id, "date" => @today.iso8601,
+        "amount" => -10_000, "transfer_account_id" => @house.public_id, "category_id" => @groceries.public_id))
+    end
+    before = nested_split_state
+    put_row(row, subtransactions: [ { amount: -6_000, payee_id: @savings.transfer_payee.public_id }, *lines(-4_000) ])
+    assert_response :bad_request
+    assert_match(/tracking.*split.*transfer line/i, error_detail)
+    assert_equal before, nested_split_state
+  end
+
+  test "an atomic editor replacement can remove the transfer line and attach a tracking transfer" do
+    row = stored_split(@checking, -10_000, [ { "amount" => -6_000, "transfer_account_id" => @savings.public_id }, *lines(-4_000) ])
+    old_pair = row.sub_transactions.find_by!(transfer_account: @savings).transfer_transaction
+    Transaction.transaction do
+      writer.update!(row, { "transfer_account_id" => @house.public_id, "subtransactions" => lines(-10_000) }, rebuild_subs: true)
+    end
+
+    assert old_pair.reload.deleted?
+    assert_equal @house, row.reload.transfer_transaction.account
+    assert_equal [ 990_000, 500_000, 310_000 ], [ @checking, @savings, @house ].map { |account| account.reload.balance }
+    assert_equal(-10_000, activity(@groceries))
+    assert_ledger_consistent(@plan)
   end
 
   test "a split on a transfer from an on-budget account to a tracking account is allowed, single and bulk" do

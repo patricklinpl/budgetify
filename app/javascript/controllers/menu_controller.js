@@ -64,7 +64,9 @@ export default class extends Controller {
     else if (event.key === "Home") { event.preventDefault(); items[0]?.focus() }
     else if (event.key === "End") { event.preventDefault(); items[items.length - 1]?.focus() }
     else if (event.key === "Escape") { event.preventDefault(); this.close(true) }
-    else if (event.key === "Tab") this.close(false)
+    // Resume normal Tab or Shift+Tab from the trigger, not from an item
+    // about to become hidden. Do not cancel the browser's focus movement.
+    else if (event.key === "Tab") this.close(true)
   }
 
   triggerKey(event) {

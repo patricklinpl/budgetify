@@ -73,4 +73,72 @@ class AccountCloseReopenTrackingSystemTest < ApplicationSystemTestCase
       assert_equal 2, account.transactions.not_deleted.count
     end
   end
+
+  test "Close Account describes its consequence without exposing a masked balance" do
+    user = users(:one)
+    plan = PlanLifecycle.create_plan(user, name: "Close confirmation")
+    accounts = [
+      Account.open!(budget: plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 450_000 }),
+      Account.open!(budget: plan, attributes: { "name" => "Tracking", "type" => "otherAsset", "balance" => 450_000 })
+    ]
+    snapshot = -> { [ accounts.map { |account| [ account.reload.attributes, account.transactions.order(:id).map(&:attributes) ] }, plan.reload.knowledge ] }
+    before = snapshot.call
+    visit users_sign_in_path
+    fill_in "Email", with: user.email_address
+    fill_in "Password", with: "password"
+    click_button "Log in"
+    assert_no_current_path users_sign_in_path
+
+    descriptions = accounts.flat_map do |account|
+      visit edit_users_budget_account_path(plan.public_id, account.public_id)
+      assert_selector "[data-controller~=dialog][data-dialog-ready]"
+      [ false, true ].map do |masked|
+        set_close_confirmation_masking(masked)
+        settled_click_button "Close account"
+        assert_selector "#dlg-close-account[open] button:focus", exact_text: "Cancel"
+        within("#dlg-close-account") do
+          assert_selector ".money", exact_text: masked ? "•••••" : "-$450.00"
+          assert_no_text "$450.00" if masked
+        end
+        node = close_confirmation_accessibility_node
+        assert_equal "dialog", node.dig("role", "value")
+        assert_includes node.dig("name", "value"), "Close account"
+        if ENV["CLOSE_ACCOUNT_DESCRIPTION_PROOF"] && account.on_budget?
+          save_screenshot("close-account-description-#{masked ? 'masked' : 'visible'}.png")
+        end
+        within("#dlg-close-account") { settled_click_button "Cancel" }
+        assert_no_selector "#dlg-close-account[open]"
+        assert_selector "button[data-dialog-id=dlg-close-account]:focus"
+        assert_equal before, snapshot.call
+        [ account.on_budget?, node.dig("description", "value") ]
+      end.tap { set_close_confirmation_masking(false) }
+    end
+
+    adjustment = "Before you can close this account, the balance will have to be zeroed out."
+    on_budget = "The money in this account will be removed from your plan. If you would like to keep it in your plan, you can transfer it to another account before closing this one."
+    descriptions.each do |budgeted, description|
+      assert_equal budgeted ? "#{adjustment} #{on_budget}" : adjustment, description
+    end
+  end
+
+  private
+    def set_close_confirmation_masking(masked)
+      return if page.has_selector?("html[data-hide-amounts=on]", wait: 0) == masked
+
+      settled_click_button_until("plan-menu-trigger", name: "plan menu trigger") { page.has_selector?("#plan-menu:not([hidden])", wait: 0) }
+      within("#plan-menu") { settled_click_button(masked ? "Hide Amounts" : "Unhide Amounts") }
+      if masked
+        within("#hide-amounts-dialog[open]") { settled_click_button "Continue" }
+        assert_selector "html[data-hide-amounts=on][data-amounts-masked]"
+      else
+        assert_no_selector "html[data-hide-amounts=on]"
+      end
+    end
+
+    def close_confirmation_accessibility_node
+      browser = page.driver.browser
+      root = browser.execute_cdp("DOM.getDocument").fetch("root").fetch("nodeId")
+      dialog = browser.execute_cdp("DOM.querySelector", nodeId: root, selector: "#dlg-close-account").fetch("nodeId")
+      browser.execute_cdp("Accessibility.getPartialAXTree", nodeId: dialog, fetchRelatives: false).fetch("nodes").first
+    end
 end

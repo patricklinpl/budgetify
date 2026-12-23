@@ -1,0 +1,4 @@
+<%# The refusal may already end with this reassurance. Keep it once. %>
+<% unless errors.any? { |message| message.strip.downcase.end_with?("nothing was changed.") } %>
+  <p>Nothing was changed.</p>
+<% end %>

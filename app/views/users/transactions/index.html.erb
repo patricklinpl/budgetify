@@ -1,5 +1,6 @@
 <% content_for :title, "#{@account.name} register" %>
 <% fmt = @budget.currency_format %>
+<% date_format = PlanExport::DATE_FORMATS.fetch(@budget.date_format, "%m/%d/%Y") %>
 <% filter_params = { q: @search.presence, period: (@period == "all" ? nil : @period), running_balance: ("1" if @show_running_balance), flags: ("0" unless @show_flags) }.compact %>
 <% register_params = filter_params.merge(reconciled: ("1" if @show_reconciled)).compact %>
 <% content_for :shell_header do %>
@@ -8,16 +9,16 @@
     <h1 class="app-shell-page-title"><%= @account.name %></h1>
     <%= render "users/reconciliations/status", account: @account %>
   </div>
-  <div class="shell-toolbar">
+  <div class="shell-toolbar" data-controller="register-display" data-register-display-path-value="<%= users_budget_account_transactions_path(@budget.public_id, @account.public_id) %>" data-action="turbo:click@document->register-display#follow">
     <%= link_to "Add Transaction", new_users_budget_account_transaction_path(@budget.public_id, @account.public_id), class: "shell-button shell-button--primary" unless @account.closed? %>
     <%= link_to "Add Scheduled", new_users_budget_account_scheduled_transaction_path(@budget.public_id, @account.public_id), class: "shell-button" unless @account.closed? %>
     <%= render "users/reconciliations/prompt", account: @account, budget: @budget unless @account.closed? %>
-    <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button") %>
+    <%= link_to(@show_reconciled ? "Hide Reconciled" : "Show Reconciled", users_budget_account_transactions_path(@budget.public_id, @account.public_id, filter_params.merge(reconciled: (@show_reconciled ? nil : "1"))), class: "shell-button", data: { register_display_param: "reconciled" }) %>
     <% if @running_balance_available %>
-      <%= link_to(@show_running_balance ? "Hide Running Balance" : "Show Running Balance", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(running_balance: (@show_running_balance ? nil : "1"))), class: "shell-button") %>
+      <%= link_to(@show_running_balance ? "Hide Running Balance" : "Show Running Balance", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(running_balance: (@show_running_balance ? nil : "1"))), class: "shell-button", data: { register_display_param: "running_balance" }) %>
     <% end %>
     <%# #65 NAV-01: the flag column is a view choice; it never edits flags. %>
-    <%= link_to(@show_flags ? "Hide Flags" : "Show Flags", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(flags: (@show_flags ? "0" : nil))), class: "shell-button") %>
+    <%= link_to(@show_flags ? "Hide Flags" : "Show Flags", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(flags: (@show_flags ? "0" : nil))), class: "shell-button", data: { register_display_param: "flags" }) %>
     <%= render "layouts/app_shell/undo_controls" %>
     <%= link_to "Back to the plan", users_budget_path(@budget.public_id, account: @account.public_id), class: "shell-button" %>
   </div></div></div>
@@ -53,7 +54,7 @@
   <% end %>
   <nav class="register-page__periods" aria-label="Dates">
         <% Users::TransactionsController::PERIODS.each do |key, label| %>
-      <%= link_to label, users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(period: (key == "all" ? nil : key))), class: "shell-button", "aria-current": (@period == key ? "true" : nil) %>
+      <%= link_to label, users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(period: (key == "all" ? nil : key))), class: "shell-button", data: { register_display_param: "period" }, "aria-current": (@period == key ? "true" : nil) %>
     <% end %>
   </nav>
   </div>
@@ -67,7 +68,7 @@
       <%= @hidden_by_filters %> <%= "transaction".pluralize(@hidden_by_filters) %> hidden by filters.
       <% if @period != "all" && @search.blank? %>
         <%# #62 REG-DATE-01: View All is offered for the date-only case; the link keeps other display choices. %>
-        <%= link_to "View All", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:period)), class: "budget-back-link" %>
+        <%= link_to "View All", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:period)), class: "budget-back-link", data: { register_display_param: "period" } %>
       <% else %>
         Clear the search or choose All dates to see <%= @hidden_by_filters == 1 ? "it" : "them" %>.
       <% end %>
@@ -98,11 +99,11 @@
             <tr class="data-table__row data-table__row--scheduled">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="scheduled_ids[]" value="<%= sched.public_id %>" form="register-selection-form" aria-label="Select scheduled transaction <%= sched.date_next.iso8601 %> <%= register_payee_name(sched) %>" data-selection-target="row" data-action="selection#change"></td>
               <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= sched.flag_color.present? ? flag_icon(sched.flag_color, label: row_flag_label(@budget, sched)) : flag_icon(nil) %></td><% end %>
-              <td data-label="Date"><%= sched.date_next.iso8601 %> (<%= sched_frequency %>)</td>
+              <td data-label="Date"><time datetime="<%= sched.date_next.iso8601 %>"><%= sched.date_next.strftime(date_format) %></time> (<%= sched_frequency %>)</td>
               <td data-label="Status" class="register-cleared"><span role="img" aria-label="Scheduled">&#9719;</span>Scheduled</td>
               <td data-label="Approval" class="register-approval"></td>
               <td data-label="Payee"><%= register_payee_name(sched) %></td>
-              <td data-label="Category"><%= sched.scheduled_sub_transactions.not_deleted.any? ? "Split" : sched.category&.name %></td>
+              <td data-label="Category"><%= sched.scheduled_sub_transactions.not_deleted.any? ? "Split" : (sched.category&.name || register_payment_category(sched)) %></td>
               <td data-label="Memo"><%= sched.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -sched_amount) if sched_amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, sched_amount) if sched_amount.positive? %></td>
@@ -119,11 +120,11 @@
             <tr class="data-table__row">
               <td data-label="Select" class="register-select-cell"><input type="checkbox" name="transaction_ids[]" value="<%= transaction.public_id %>" data-approved="<%= transaction.approved? %>" data-matched="<%= transaction.matched_transaction_id.present? %>" data-flagged="<%= transaction.flag_color.present? %>" data-flag-color="<%= transaction.flag_color %>"<% if selectable_outflow %> data-selection-outflow="<%= amount %>"<% end %> form="register-selection-form" aria-label="Select transaction <%= transaction.date.iso8601 %> <%= register_payee_name(transaction) %>" data-selection-target="row" data-action="selection#change"></td>
               <% if @show_flags %><td data-label="Flag" class="register-flag-cell"><%= transaction.flag_color.present? ? flag_icon(transaction.flag_color, label: row_flag_label(@budget, transaction)) : flag_icon(nil) %></td><% end %>
-              <td data-label="Date"><%= transaction.date.iso8601 %></td>
+              <td data-label="Date"><time datetime="<%= transaction.date.iso8601 %>"><%= transaction.date.strftime(date_format) %></time></td>
               <td data-label="Status" class="register-cleared"><span class="register-cleared__icon register-cleared__icon--<%= transaction.cleared %>" aria-hidden="true"></span><%= transaction.cleared.capitalize %></td>
               <td data-label="Approval" class="register-approval"><% unless transaction.approved? %><span class="register-chip register-chip--attention">Unapproved</span><% end %><% if transaction.matched_transaction_id.present? %><span class="register-chip register-chip--matched">Matched</span><% end %></td>
               <td data-label="Payee"><%= register_payee_name(transaction) %></td>
-              <td data-label="Category"><%= split ? "Split" : (transaction.category&.name || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
+              <td data-label="Category"><%= split ? "Split" : (transaction.category&.name || register_payment_category(transaction) || (@account.on_budget? && transaction.transfer_account_id.nil? && transaction.amount.to_i <= 0 ? tag.span("Needs a category", class: "register-chip register-chip--attention") : nil)) %></td>
               <td data-label="Memo"><%= transaction.memo %></td>
               <td class="data-table__money" data-label="Outflow"><%= money_with_exact(fmt, -amount) if amount.negative? %></td>
               <td class="data-table__money" data-label="Inflow"><%= money_with_exact(fmt, amount) if amount.positive? %></td>
@@ -172,10 +173,10 @@
         <% flag_path = bulk_path %>
         <div class="register-flag-menu menu" data-controller="menu" data-menu-prefer-above-value="true">
           <button type="button" class="shell-button" aria-haspopup="menu" aria-expanded="false" title="Flag" data-menu-target="trigger" data-action="menu#toggle keydown->menu#triggerKey">Flag</button>
-          <ul class="menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown" hidden>
-            <li role="none" data-selection-target="clearFlag" hidden><button type="submit" role="menuitem" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:none" class="menu__item"><%= flag_icon(nil) %><span class="register-flag-menu__name">Clear</span><kbd class="register-flag-menu__key">0</kbd></button></li>
+          <ul class="menu__list" role="menu" aria-label="Flag" data-menu-target="list" data-action="keydown->menu#keydown keydown->selection#flagShortcut" hidden>
+            <li role="none" data-selection-target="clearFlag" hidden><button type="submit" role="menuitem" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:none" class="menu__item" aria-keyshortcuts="0"><%= flag_icon(nil) %><span class="register-flag-menu__name">Clear</span><kbd class="register-flag-menu__key">0</kbd></button></li>
             <% Transaction::FLAG_COLORS.each_with_index do |color, i| %>
-              <li role="none"><button type="submit" role="menuitemradio" aria-checked="false" data-selection-target="flagItem" data-flag-color="<%= color %>" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:<%= color %>" class="menu__item"><%= flag_icon(color) %><span class="register-flag-menu__name"><%= @budget.flag_label(color) %></span><kbd class="register-flag-menu__key"><%= i + 1 %></kbd></button></li>
+              <li role="none"><button type="submit" role="menuitemradio" aria-checked="false" data-selection-target="flagItem" data-flag-color="<%= color %>" form="register-selection-form" formaction="<%= flag_path %>" name="operation" value="flag:<%= color %>" class="menu__item" aria-keyshortcuts="<%= i + 1 %>"><%= flag_icon(color) %><span class="register-flag-menu__name"><%= @budget.flag_label(color) %></span><kbd class="register-flag-menu__key"><%= i + 1 %></kbd></button></li>
             <% end %>
             <li role="none"><button type="button" role="menuitem" class="menu__item register-flag-menu__edit" data-dialog-id="dlg-edit-flags" data-action="dialog#open menu#choose">Edit Flags</button></li>
           </ul>

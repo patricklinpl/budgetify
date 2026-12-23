@@ -72,6 +72,65 @@ class TransactionsApiTest < ActionDispatch::IntegrationTest
     assert_equal 0, month.fetch("to_be_budgeted")
   end
 
+  test "single POST refuses category activity overflow without writing any part of the transaction" do
+    second = @plan.accounts.create!(name: "Savings", type: "savings")
+    url = "/v1/plans/#{@plan.public_id}/transactions"
+    post url, params: { transaction: { account_id: @account.public_id, date: @current.iso8601, amount: -1, category_id: @groceries.public_id } },
+      headers: auth_headers, as: :json
+    assert_response :created
+    ledger = -> {
+      [ @plan.reload.server_knowledge, @plan.accounts.order(:id).pluck(:id, :cleared_balance, :uncleared_balance),
+        @plan.transactions.order(:id).pluck(:id, :amount, :knowledge), @plan.payees.order(:id).pluck(:id, :knowledge),
+        @groceries.reload.knowledge, @groceries.month_categories.pluck(:activity, :credit_activity) ]
+    }
+    before = ledger.call
+    payload = { account_id: second.public_id, date: @current.iso8601, amount: Account::AMOUNT_RANGE.begin, category_id: @groceries.public_id, payee_name: "No partial payee" }
+    post url, params: { transaction: payload }, headers: auth_headers, as: :json
+
+    assert_response :bad_request
+    assert_equal "application/json", response.media_type
+    assert_equal({ "id" => "400", "name" => "bad_request", "detail" => "The transaction would put monthly category activity outside the supported amount range." }, response.parsed_body.fetch("error"))
+    assert_equal before, ledger.call
+
+    post url, params: { transaction: payload.merge(amount: Account::AMOUNT_RANGE.begin + 1) }, headers: auth_headers, as: :json
+    assert_response :created
+    assert_equal Account::AMOUNT_RANGE.begin, @groceries.month_categories.find_by!(month: @current).activity
+    assert_equal Account::AMOUNT_RANGE.begin + 1, second.reload.balance
+  end
+
+  test "single POST rolls back earlier split rows when a later category activity overflows" do
+    dining = @group.categories.create!(budget: @plan, name: "Dining")
+    @groceries.month_categories.create!(month: @current, activity: Account::AMOUNT_RANGE.end)
+    url = "/v1/plans/#{@plan.public_id}/transactions"
+    ledger = -> {
+      [ @plan.reload.server_knowledge, @account.reload.balance, @plan.transactions.count,
+        SubTransaction.where(parent_transaction: @plan.transactions).count, dining.reload.knowledge,
+        dining.month_categories.count, @groceries.reload.knowledge, @groceries.month_categories.pluck(:activity) ]
+    }
+    before = ledger.call
+    post url, params: { transaction: { account_id: @account.public_id, date: @current.iso8601, amount: 2,
+      subtransactions: [ { category_id: dining.public_id, amount: 1 }, { category_id: @groceries.public_id, amount: 1 } ] } }, headers: auth_headers, as: :json
+
+    assert_response :bad_request
+    assert_equal "bad_request", response.parsed_body.dig("error", "name")
+    assert_equal before, ledger.call
+  end
+
+  test "single POST checks credit activity even when net category activity fits" do
+    card = @plan.accounts.create!(name: "Card", type: "creditCard")
+    month = @groceries.month_categories.create!(month: @current, activity: 0, credit_activity: Account::AMOUNT_RANGE.end)
+    original = @plan.reload.server_knowledge
+    payload = { account_id: card.public_id, date: @current.iso8601, amount: 1, category_id: @groceries.public_id }
+    post "/v1/plans/#{@plan.public_id}/transactions", params: { transaction: payload }, headers: auth_headers, as: :json
+
+    assert_response :bad_request
+    assert_equal "bad_request", response.parsed_body.dig("error", "name")
+    assert_equal [ 0, Account::AMOUNT_RANGE.end ], [ month.reload.activity, month.credit_activity ]
+    assert_equal 0, card.reload.balance
+    assert_empty card.transactions
+    assert_equal original, @plan.reload.server_knowledge
+  end
+
   test "POST with payee_name resolves or creates the payee" do
     post "/v1/plans/#{@plan.public_id}/transactions",
       params: { transaction: { account_id: @account.public_id, date: @current.iso8601, amount: -1000, payee_name: "Corner Store" } },

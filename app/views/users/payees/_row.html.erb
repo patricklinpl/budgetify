@@ -6,7 +6,7 @@
 <% count = @counts.fetch(payee.id, 0) %>
 <% checked = @combine_error && @combine_error[:ids].include?(payee.public_id) %>
 <li class="payee-list__row" id="payee-<%= payee.public_id %>">
-  <input type="checkbox" class="payee-list__select" name="payee_ids[]" value="<%= payee.public_id %>" form="payee-combine-form" aria-label="Select <%= payee.name %>" data-name="<%= payee.name %>" data-payee-selection-target="box" data-action="payee-selection#change"<%= " checked" if checked %>>
+  <input type="checkbox" class="payee-list__select" name="payee_ids[]" value="<%= payee.public_id %>" form="payee-combine-form" aria-label="Select <%= payee.name %>" data-name="<%= payee.name %>" data-unused="<%= @unused_ids.include?(payee.id) %>" data-payee-selection-target="box" data-action="payee-selection#change"<%= " checked" if checked %>>
   <%= form_with url: users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, scope: :payee, class: "payee-list__form" do %>
     <div class="field<%= ' field--invalid' if err %>">
       <label class="field__label" for="<%= input_id %>">Name of payee <%= payee.name %></label>

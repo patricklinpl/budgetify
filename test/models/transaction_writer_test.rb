@@ -82,6 +82,47 @@ class TransactionWriterTest < ActiveSupport::TestCase
     assert_equal(-15_000, activity(@dining))
   end
 
+  test "a regular edit cannot convert a row another editor already split to an on-budget transfer" do
+    row = @writer.persist_new!(@writer.build(attrs("category_id" => @groceries.public_id)))
+    stale_row = @plan.transactions.find(row.id)
+    assert_empty stale_row.sub_transactions.to_a
+
+    Transaction.transaction do
+      @writer.update!(row, { "category_id" => nil, "subtransactions" => [
+        { "amount" => -10_000, "category_id" => @groceries.public_id },
+        { "amount" => -15_000, "category_id" => @dining.public_id }
+      ] }, rebuild_subs: true)
+    end
+    preserved = row.sub_transactions.not_deleted.order(:id).pluck(:public_id, :amount, :category_id)
+    assert_equal [ @groceries.id, @dining.id ], preserved.map(&:last)
+    knowledge = @plan.reload.server_knowledge
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "register", token: "other-editor")
+
+    error = assert_raises(TransactionWriter::Invalid) do
+      Transaction.transaction do
+        TransactionWriter.new(@plan, history: history).update!(stale_row,
+          { "amount" => -25_000, "memo" => "Not saved", "transfer_account_id" => @savings.public_id }, rebuild_subs: false)
+      end
+    end
+    assert_match(/now a split.*open the split editor/i, error.message)
+    assert_equal preserved, row.reload.sub_transactions.not_deleted.order(:id).pluck(:public_id, :amount, :category_id)
+    assert_nil row.transfer_account_id
+    assert_nil row.memo
+    assert_empty @savings.transactions.not_deleted
+    assert_equal [ -25_000, 0, -10_000, -15_000 ], [ @checking.reload.balance, @savings.reload.balance, activity(@groceries), activity(@dining) ]
+    assert_equal knowledge, @plan.reload.server_knowledge
+    assert_empty history.steps
+  end
+
+  test "a regular edit can still change an ordinary row into an on-budget transfer" do
+    row = @writer.persist_new!(@writer.build(attrs("category_id" => @groceries.public_id)))
+    Transaction.transaction { @writer.update!(row, { "transfer_account_id" => @savings.public_id }, rebuild_subs: false) }
+    assert_equal @savings.id, row.reload.transfer_account_id
+    assert_equal 25_000, row.transfer_transaction.amount
+    assert_nil row.category_id
+    assert_equal [ -25_000, 25_000, 0 ], [ @checking.reload.balance, @savings.reload.balance, activity(@groceries) ]
+  end
+
   test "dates in the future, bad dates and other plans' accounts are rejected" do
     assert_equal TransactionWriter::FUTURE_DATE, assert_raises(TransactionWriter::Invalid) { @writer.build(attrs("date" => (@today + 1).iso8601)) }.message
     assert_equal TransactionWriter::BAD_DATE, assert_raises(TransactionWriter::Invalid) { @writer.build(attrs("date" => "2026-13-45")) }.message

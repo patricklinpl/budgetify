@@ -25,9 +25,9 @@
     <%= form_with url: users_budget_account_transaction_path(@budget.public_id, @account.public_id, @transaction.public_id), method: :delete, data: (reconciled ? { controller: "dialog" } : {}) do %>
       <% if reconciled %>
         <button type="button" class="btn btn--destructive" data-dialog-id="dlg-reconciled-delete" data-action="dialog#open">Delete transaction</button>
-        <dialog id="dlg-reconciled-delete" class="dialog dialog--destructive" role="alertdialog" aria-labelledby="dlg-reconciled-delete-t" data-dialog-name="Delete reconciled transaction" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
-          <div class="dialog__header"><h2 class="dialog__title" id="dlg-reconciled-delete-t"><%= reconciled_counterpart ? "Delete Reconciled Transfer?" : "Delete Reconciled Transaction?" %></h2></div>
-          <div class="dialog__body">
+        <dialog id="dlg-reconciled-delete" class="dialog dialog--destructive" role="alertdialog" aria-labelledby="dlg-reconciled-delete-t" aria-describedby="dlg-reconciled-delete-description" data-dialog-name="Delete reconciled transaction" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+          <div class="dialog__header"><h2 class="dialog__title"><span id="dlg-reconciled-delete-t"><%= reconciled_counterpart ? "Delete Reconciled Transfer?" : "Delete Reconciled Transaction?" %></span></h2></div>
+          <div class="dialog__body" id="dlg-reconciled-delete-description">
             <% if reconciled_counterpart %>
               <p>Deleting a transfer transaction will delete the transfer in both accounts.</p>
               <p>Some matching transfers in other accounts have been reconciled. Deleting these transactions could bring those account's reconciliations out of balance.</p>

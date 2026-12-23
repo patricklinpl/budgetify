@@ -80,7 +80,7 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     within("tr.data-table__row--scheduled") { settled_click_button "Enter Now" }
     with_input_diagnostics("Enter Now") do
       assert_text "Entered the scheduled transaction."
-      assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Date]", text: Date.current.iso8601
+      assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Date] time[datetime='#{Date.current.iso8601}']"
       assert_selector "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Outflow]", text: "$10.00"
     end
     assert_equal 1, @account.transactions.count
@@ -114,7 +114,7 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     within("tr.data-table__row--scheduled", text: "Savings") { settled_click_button "Enter Now" }
     with_input_diagnostics("Enter Now (transfer)") do
       assert_text "Entered the scheduled transaction."
-      assert_selector "tr.data-table__row--scheduled td[data-label=Date]", text: ScheduledTransaction.next_twice_a_month(date).iso8601
+      assert_selector "tr.data-table__row--scheduled td[data-label=Date] time[datetime='#{ScheduledTransaction.next_twice_a_month(date).iso8601}']"
     end
     assert_equal ScheduledTransaction.next_twice_a_month(date), transfer.reload.date_next
     assert_equal(-20_000, @account.reload.balance)
@@ -123,7 +123,7 @@ class ScheduledTransactionsSystemTest < ApplicationSystemTestCase
     settled_click_button "Undo"
     with_input_diagnostics("Undo") do
       assert_text "Undid entering the scheduled transaction."
-      assert_selector "tr.data-table__row--scheduled td[data-label=Date]", text: date.iso8601
+      assert_selector "tr.data-table__row--scheduled td[data-label=Date] time[datetime='#{date.iso8601}']"
     end
     assert_equal date, transfer.reload.date_next
     assert_equal 0, savings.reload.balance

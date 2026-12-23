@@ -1,0 +1,8 @@
+<% content_for :title, "Add split transaction" %>
+<% content_for :shell_header do %>
+  <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
+    <p class="shell-eyebrow"><%= @account.name %></p>
+    <h1 class="app-shell-page-title">Add split transaction</h1>
+  </div></div></div>
+<% end %>
+<%= render "users/split_editing/editor", url: new_posted_split_users_budget_account_transactions_path(@budget.public_id, @account.public_id), creating: true, reconciled_edit: false, allow_distribute: @mismatch.present? %>

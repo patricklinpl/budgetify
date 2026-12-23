@@ -148,6 +148,82 @@ class PostedTransactionDeltaTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "split edit, Undo and Redo report replaced child IDs only to waiting delta clients" do
+    parent, original = create_split!
+    other = @category.category_group.categories.create!(budget: @plan, name: "Dining")
+    other_payee = @plan.payees.create!(name: "Second Store")
+    cursors = @paths.to_h { |path| [ path, list(path).fetch("server_knowledge") ] }
+    balance = @account.reload.balance
+
+    sign_in_as(@user)
+    patch users_budget_account_transaction_split_path(@plan.public_id, @account.public_id, parent),
+      params: { split_action: "save", split: { outflow: "3.00", rows: {
+        "0" => { outflow: "1.50", category_id: other.public_id, payee: other_payee.name },
+        "1" => { outflow: "1.50" }
+      } } }
+    assert_redirected_to users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    saved = list(@paths.first)
+    active = children_from(saved, @paths.first).map { |row| row.fetch("id") }
+    assert_equal 2, active.size
+    assert_empty original & active
+    assert_operator saved.fetch("server_knowledge"), :>, cursors.fetch(@paths.first)
+    assert_equal balance, @account.reload.balance
+    assert_equal [ 0, -1500 ], [ posted_activity(@category), posted_activity(other) ]
+
+    old_scope_ids = @paths.each_with_index.to_h { |path, i| [ path, ([ 2, 3 ].include?(i) ? [ original.first ] : original).sort ] }
+    new_scope_ids = @paths.each_with_index.to_h { |path, i| [ path, ([ 2, 3 ].include?(i) ? [] : active).sort ] }
+    after_edit = assert_child_delta(cursors, removed: old_scope_ids, active: new_scope_ids)
+
+    post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "undo-replace-split" }
+    assert_equal "Undid the transaction edit.", flash[:undo_status]
+    assert_equal balance, @account.reload.balance
+    assert_equal [ -1000, 0 ], [ posted_activity(@category), posted_activity(other) ]
+    after_undo = assert_child_delta(after_edit, removed: new_scope_ids, active: old_scope_ids)
+
+    post users_budget_redo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "redo-replace-split" }
+    assert_equal "Redid the transaction edit.", flash[:undo_status]
+    assert_equal balance, @account.reload.balance
+    assert_equal [ 0, -1500 ], [ posted_activity(@category), posted_activity(other) ]
+    assert_child_delta(after_undo, removed: old_scope_ids, active: new_scope_ids)
+  end
+
+  test "a legacy split edit with nil snapshot sides can still replay without losing future deltas" do
+    parent, original = create_split!
+    sign_in_as(@user)
+    patch users_budget_account_transaction_split_path(@plan.public_id, @account.public_id, parent),
+      params: { split_action: "save", split: { outflow: "3.00", rows: {
+        "0" => { outflow: "1.50", category_id: @category.public_id }, "1" => { outflow: "1.50" }
+      } } }
+    assert_response :redirect
+    after_edit = list(@paths.first)
+    active = children_from(after_edit, @paths.first).map { |row| row.fetch("id") }
+
+    # Reconstruct the old edit representation: the removed rows were hard
+    # deleted and an absent child in either side of the Undo image was nil.
+    step = UndoStep.where(budget: @plan).sole
+    old_rows = SubTransaction.where(public_id: original)
+    old_ids = old_rows.pluck(:id).map(&:to_s)
+    new_ids = SubTransaction.where(public_id: active).pluck(:id).map(&:to_s)
+    before = step.before
+    after = step.after
+    old_ids.each { |id| after.fetch("sub")[id] = nil }
+    new_ids.each { |id| before.fetch("sub")[id] = nil }
+    old_rows.delete_all
+    step.update!(before_json: before.to_json, after_json: after.to_json)
+
+    post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "undo-legacy-split" }
+    assert_equal "Undid the transaction edit.", flash[:undo_status]
+    undo = list(@paths.first, last_knowledge_of_server: after_edit.fetch("server_knowledge"))
+    assert_equal (original.map { |id| [ id, false ] } + active.map { |id| [ id, true ] }).sort,
+      children_from(undo, @paths.first).map { |row| row.values_at("id", "deleted") }.sort
+
+    post users_budget_redo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "redo-legacy-split" }
+    assert_equal "Redid the transaction edit.", flash[:undo_status]
+    redo_delta = list(@paths.first, last_knowledge_of_server: undo.fetch("server_knowledge"))
+    assert_equal (active.map { |id| [ id, false ] } + original.map { |id| [ id, true ] }).sort,
+      children_from(redo_delta, @paths.first).map { |row| row.values_at("id", "deleted") }.sort
+  end
+
   test "delta contracts retain 401, 404.2 and 429 error envelopes" do
     get @paths.first, params: { last_knowledge_of_server: 0 }
     assert_response :unauthorized
@@ -194,6 +270,33 @@ class PostedTransactionDeltaTest < ActionDispatch::IntegrationTest
     def child_ids(data, deleted:)
       data.fetch("transactions").select { |row| row["type"] == "subtransaction" && row.fetch("deleted") == deleted }.map { |row| row.fetch("id") }.sort
     end
+
+    def assert_child_delta(cursors, removed:, active:)
+      changes = {}
+      newest = @paths.to_h do |path|
+        snapshot = list(path)
+        before = list(path, last_knowledge_of_server: cursors.fetch(path))
+        after = list(path, last_knowledge_of_server: snapshot.fetch("server_knowledge"))
+        assert_equal active.fetch(path).map { |id| [ id, false ] }, children_from(snapshot, path).map { |row| row.values_at("id", "deleted") }.sort, path
+        changes[path] = children_from(before, path).map { |row| row.values_at("id", "deleted") }.sort
+        assert_empty children_from(after, path), path
+        [ path, snapshot.fetch("server_knowledge") ]
+      end
+      expected = @paths.to_h do |path|
+        [ path, (removed.fetch(path).map { |id| [ id, true ] } + active.fetch(path).map { |id| [ id, false ] }).sort ]
+      end
+      assert_equal expected, changes
+      newest
+    end
+
+    def children_from(data, path)
+      rows = data.fetch("transactions")
+      return rows.flat_map { |row| row.fetch("subtransactions") } if path == @paths.first
+
+      rows.select { |row| row["type"] == "subtransaction" }
+    end
+
+    def posted_activity(category) = category.month_categories.find_by(month: @month)&.activity.to_i
 
     def rows(data) = data.fetch("transactions").map { |row| row.values_at("id", "deleted") }
 end

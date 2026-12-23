@@ -15,8 +15,8 @@ class User < ApplicationRecord
   # The next value of the user's global knowledge counter. YNAB delta
   # requests (last_knowledge_of_server) on the plans list are evaluated
   # against this counter.
-  def next_server_knowledge!
-    increment_server_knowledge!
+  def next_server_knowledge!(by: 1)
+    increment_server_knowledge!(by: by)
   end
 
   private

@@ -21,8 +21,8 @@
 # the flag color ([unverified]). Same-date order is newest entry first
 # ([unverified] in the reference). Dollar sign and two decimals are fixed; other
 # currency settings are [unverified]. A parent memo is kept after the split
-# label ("Split (1/2) memo") [unverified]. Plan.csv lists categories in creation
-# order, skips deleted and internal ones, and runs from the earliest month with
+# label ("Split (1/2) memo") [unverified]. Plan.csv follows the saved plan
+# order [engineering], skips deleted and internal categories, and runs from the earliest month with
 # activity or an assignment to this month; hidden categories are included
 # [unverified].
 class PlanExport
@@ -55,7 +55,7 @@ class PlanExport
   end
 
   def plan_csv
-    categories = @budget.categories.not_deleted.includes(:category_group).where(internal: false).order(:id).to_a
+    categories = PlanOrder.categories(@budget.categories.not_deleted.where(internal: false)).includes(:category_group).to_a
     return quote_row(PLAN_HEADER) if categories.empty?
     rows = [ quote_row(PLAN_HEADER) ]
     funding = CreditCardFunding.new(@budget)

@@ -43,6 +43,16 @@ Requires a browser session and lists only the signed-in user's budgets. Select a
 
 `DELETE /v1/session` revokes a session token.
 
+### Keeping display names current in v1 delta caches
+
+Budgetify does not resend posted or scheduled transactions, or their split lines, for a rename alone. The changed name is in the account, payee, or category delta. A fresh transaction read uses current names, but a cached `account_name`, `payee_name`, or `category_name` may still be from the previous read. This is Budgetify's sync rule; rename-only behavior in YNAB's public API has not been verified.
+
+- Fetch `GET /v1/plans/{plan_id}/accounts`, `/payees`, and `/categories` (all under the same plan path). Index `data.accounts`, `data.payees`, and the categories inside `data.category_groups` by their `id`. Apply reference deltas by ID, honoring deleted entries. A card rename can also update its transfer payee and payment category, so sync all three lists.
+- Display names by resolving the row's `account_id`, `payee_id`, and `category_id` against those indexes. Use a split line's own payee and category IDs and its parent account where the line has no account ID. Keep the `Split` label on the parent. A missing ID is not a rename.
+- Keep a cursor for each list and filter combination. Request its next delta with `last_knowledge_of_server` and save its returned `data.server_knowledge` after applying the response. Save it even if the list is empty. Do not use the cursor from a different feed or write response to skip changes in this list.
+
+A rename alone needs no transaction-cache rebuild. Applying the reference deltas is enough; subsequent actual transaction edits still arrive in their usual deltas.
+
 ## Development
 
 ```sh

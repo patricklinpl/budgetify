@@ -32,9 +32,10 @@
     <% end %>
     <div class="field">
       <label class="field__label" for="simulator_payment">Monthly Payment</label>
-      <input class="field__input field__input--money" id="simulator_payment" inputmode="decimal"
+      <input class="field__input field__input--money" id="simulator_payment" inputmode="decimal" aria-describedby="simulator_payment_error"
              value="<%= shell_money(sim[:payment]) %>"
              data-loan-simulator-target="payment" data-action="keydown->loan-simulator#enter change->loan-simulator#recalculate">
+      <p class="field__error" id="simulator_payment_error" data-loan-simulator-target="paymentError" role="alert" hidden>Enter a nonnegative amount, like 400.00. The estimate still uses the last valid amounts.</p>
       <% if sim[:target] %>
         <%# [reference, captured 2026-12-01] a paying payment shows
             "$400.00 is your current monthly target."; a never-paying one
@@ -45,8 +46,9 @@
     </div>
     <div class="field">
       <label class="field__label" for="simulator_extra">One time extra in <%= sim[:extra_month_label] %></label>
-      <input class="field__input field__input--money" id="simulator_extra" inputmode="decimal" placeholder="$0.00"
+      <input class="field__input field__input--money" id="simulator_extra" inputmode="decimal" aria-describedby="simulator_extra_error" placeholder="$0.00"
              data-loan-simulator-target="extra" data-action="keydown->loan-simulator#enter change->loan-simulator#recalculate">
+      <p class="field__error" id="simulator_extra_error" data-loan-simulator-target="extraError" role="alert" hidden>Enter a nonnegative amount, like 100.00, or leave this blank. The estimate still uses the last valid amounts.</p>
       <p class="field__hint">Extra one-off payments can have a large impact on your loan.</p>
     </div>
 

@@ -24,6 +24,15 @@ export default class extends Controller {
     this.renderYear()
   }
 
+  // Browsing a year does not select a plan month. When the picker is next
+  // opened, restore the displayed month before the menu moves focus inside.
+  prepare() {
+    const displayedYear = Number(this.selectedValue.slice(0, 4))
+    if (!this.panelTarget.hidden || this.year === displayedYear) return
+    this.year = displayedYear
+    this.renderYear()
+  }
+
   stepYear(offset) {
     this.year += offset
     this.renderYear()

@@ -1,0 +1,17 @@
+<% content_for :title, "Move category to another group" %>
+<section class="plan-settings" aria-labelledby="move-category-heading">
+  <h1 id="move-category-heading">Move <%= @category.name %> to another group</h1>
+  <p>It will go at the bottom of that group. Its transactions, target and assigned money stay with it.</p>
+  <%= form_with url: users_budget_category_group_move_path(@budget.public_id, @category.public_id), method: :patch, class: "plan-settings__form" do %>
+    <%= hidden_field_tag :source_group, @category.category_group.public_id %>
+    <%= hidden_field_tag :keyboard, "1" %>
+    <div class="field">
+      <%= label_tag :destination, "Destination group", class: "field__label" %>
+      <%= select_tag :destination, options_from_collection_for_select(@groups, :public_id, :name), include_blank: "Choose a group", required: true, autofocus: true, class: "field__input" %>
+    </div>
+    <div class="plan-settings__actions">
+      <%= submit_tag "Move category", class: "btn btn--primary" %>
+      <%= link_to "Cancel", users_budget_path(@budget.public_id, reorder_focus: @category.public_id, reorder_keyboard: "1", reorder_move_link: "1"), class: "btn btn--secondary" %>
+    </div>
+  <% end %>
+</section>

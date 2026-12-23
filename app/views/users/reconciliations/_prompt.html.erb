@@ -5,7 +5,7 @@
     reopening returns to the question. Without JavaScript the link goes to the full Reconcile page.
     Expects locals `account` and `budget`. %>
 <% path = users_budget_account_reconciliation_path(budget.public_id, account.public_id) %>
-<span class="popover" data-controller="popover reconcile-prompt" data-action="keydown->popover#keydown popover:dismiss->reconcile-prompt#reset">
+<span class="popover" data-controller="popover reconcile-prompt" data-action="keydown->popover#keydown popover:dismiss->reconcile-prompt#discard">
   <%= link_to "Reconcile", path, class: "shell-button shell-button--primary", aria: { haspopup: "dialog", expanded: "false" }, data: { popover_target: "trigger", action: "popover#toggle keydown->popover#triggerKey" } %>
   <div id="reconcile-popover" class="popover__panel reconcile-prompt" role="dialog" aria-labelledby="reconcile-prompt-title" data-popover-name="Reconcile" data-popover-target="panel" hidden>
     <div data-reconcile-prompt-target="ask">
@@ -27,7 +27,7 @@
       <input type="hidden" name="answer" value="no">
       <input type="hidden" name="step" value="review">
       <input type="hidden" name="reconciled_stamp" value="<%= account.reconciled_stamp %>">
-      <div class="field" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
+      <div class="field" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true" data-action="reconcile-prompt:discard->field#preview">
         <label class="field__label" for="reconcile_prompt_balance">What is your current account balance?</label>
         <input class="field__input field__input--money" id="reconcile_prompt_balance" name="balance" inputmode="decimal" autocomplete="off" data-reconcile-prompt-target="input" data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
         <span class="field__error" data-field-target="error" role="alert" hidden></span>
