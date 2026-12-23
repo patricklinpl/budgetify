@@ -295,11 +295,11 @@ class CategoryRemoval
         touched[month] ||= !budgeted.zero? || !activity.zero? || !credit.zero?
       end
       existing_months = {}
-      MonthCategory.where(category_id: @replacement.id, month: sums.keys).pluck(:month, :budgeted, :activity, :credit_activity).each do |month, budgeted, activity, credit|
+      MonthCategory.where(category_id: @replacement.id, month: sums.keys).pluck(:month, :budgeted, :activity, :credit_activity, :updated_at).each do |month, budgeted, activity, credit, updated_at|
         total = sums[month]
         next unless total
 
-        existing_months[month] = true
+        existing_months[month] = updated_at
         total[0] += budgeted
         total[1] += activity
         total[2] += credit
@@ -310,12 +310,13 @@ class CategoryRemoval
         budgeted = excluded.budgeted,
         activity = excluded.activity,
         credit_activity = excluded.credit_activity,
-        updated_at = COALESCE(excluded.updated_at, month_categories.updated_at)
+        updated_at = excluded.updated_at
       SQL
       sums.each_slice(500) do |slice|
         values = slice.map do |month, (budgeted, activity, credit)|
+          existing_updated_at = existing_months[month]
           { category_id: @replacement.id, month: month, budgeted: budgeted, activity: activity, credit_activity: credit,
-            created_at: now, updated_at: (existing_months[month] && !touched[month]) ? nil : now }
+            created_at: now, updated_at: (existing_updated_at && !touched[month]) ? existing_updated_at : now }
         end
         MonthCategory.upsert_all(values, unique_by: %i[category_id month], on_duplicate: merge, record_timestamps: false)
       end

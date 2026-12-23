@@ -216,6 +216,45 @@ class CategoryRemovalApiTest < ActionDispatch::IntegrationTest
     assert_not group.reload.deleted
   end
 
+
+  test "replacing into a category that already has a month row keeps its timestamp when the deleted row is zeroed" do
+    group = @plan.category_groups.create!(name: "Needs")
+    source = group.categories.create!(budget: @plan, name: "Source")
+    replacement = group.categories.create!(budget: @plan, name: "Replacement")
+    MonthAssignment.set!(budget: @plan, category: replacement, month: @month, amount: 5_000, user: @user)
+    replacement_row = MonthCategory.find_by!(category: replacement, month: @month)
+    original_updated_at = 2.days.ago.change(usec: 0)
+    replacement_row.update_columns(updated_at: original_updated_at, created_at: original_updated_at)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 1_000, user: @user)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 0, user: @user)
+
+    delete "#{@path}/categories/#{source.public_id}", params: { replacement_category_id: replacement.public_id }, headers: @headers
+    assert_response :ok
+    assert source.reload.deleted
+    replacement_row.reload
+    assert_equal 5_000, replacement_row.budgeted
+    assert_equal original_updated_at, replacement_row.updated_at
+  end
+
+  test "group delete keeps a replacement month's timestamp when the deleted row is zeroed" do
+    group = @plan.category_groups.create!(name: "Gone")
+    source = group.categories.create!(budget: @plan, name: "Source")
+    keep = @plan.category_groups.create!(name: "Keep")
+    replacement = keep.categories.create!(budget: @plan, name: "Replacement")
+    MonthAssignment.set!(budget: @plan, category: replacement, month: @month, amount: 5_000, user: @user)
+    replacement_row = MonthCategory.find_by!(category: replacement, month: @month)
+    original_updated_at = 2.days.ago.change(usec: 0)
+    replacement_row.update_columns(updated_at: original_updated_at, created_at: original_updated_at)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 1_000, user: @user)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 0, user: @user)
+
+    delete "#{@path}/category_groups/#{group.public_id}", params: { replacement_category_id: replacement.public_id }, headers: @headers
+    assert_response :ok
+    assert group.reload.deleted
+    replacement_row.reload
+    assert_equal 5_000, replacement_row.budgeted
+    assert_equal original_updated_at, replacement_row.updated_at
+  end
   private
     def assign(category, amount)
       row = MonthCategory.find_or_initialize_by(category: category, month: @month)

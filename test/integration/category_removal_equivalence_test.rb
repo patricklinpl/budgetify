@@ -103,6 +103,12 @@ class CategoryRemovalEquivalenceTest < ActionDispatch::IntegrationTest
           MonthAssignment.set!(budget: plan, category: category, month: month, amount: amount, user: user)
         end
       end
+      # A source month that was assigned then cleared collides with an existing
+      # replacement row; the replacement row must keep its values/timestamp.
+      collision_month = months.first
+      MonthAssignment.set!(budget: plan, category: replacement, month: collision_month, amount: 5_000, user: user)
+      MonthAssignment.set!(budget: plan, category: sources.first, month: collision_month, amount: 1_000, user: user)
+      MonthAssignment.set!(budget: plan, category: sources.first, month: collision_month, amount: 0, user: user)
       if history
         writer = TransactionWriter.new(plan)
         accounts = [ cash, *cards ]
