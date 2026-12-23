@@ -227,7 +227,8 @@ class ImportConfirmTest < ActionDispatch::IntegrationTest
   test "a reconciled transaction is never matched" do
     @manual.update!(cleared: "reconciled")
     preview
-    assert_select "tr[data-status=matched]", false
+    assert_select "tr[data-status=matched]", text: /Matches a transaction you entered/, count: 0
+    assert_select "tr[data-status=matched]", text: /already imported/, count: 1
     assert_select "tr[data-status=new]", 2
   end
 

@@ -91,15 +91,21 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal [ near, far ], result.rows.first(2).map(&:matched_transaction)
   end
 
-  test "[reference] a row with the same date and amount as one already imported is skipped" do
+  test "[reference] a row with the same date and amount as one already imported is matched once" do
     enter!(-4_500, @day, import_id: "CSV:-4500:2026-10-15:1")
     result = plan("Date,Payee,Outflow,Inflow\n2026-10-15,Cafe,4.50,\n2026-10-15,Cafe again,4.50,\n")
-    assert_equal %i[skipped new], result.rows.map(&:status)
+    assert_equal %i[matched new], result.rows.map(&:status)
   end
 
-  test "[reference] a row that was imported and then deleted is skipped too" do
+  test "[reference] CSV reimports a deleted occurrence and matches the surviving occurrence" do
     enter!(-4_500, @day, import_id: "CSV:-4500:2026-10-15:1", deleted: true)
-    assert_equal %i[skipped], plan("Date,Payee,Outflow,Inflow\n2026-10-15,Cafe,4.50,\n").rows.map(&:status)
+    survivor = enter!(-4_500, @day, import_id: "CSV:-4500:2026-10-15:2")
+    csv = "Date,Payee,Outflow,Inflow\n2026-10-15,Cafe,4.50,\n2026-10-15,Shop,4.50,\n"
+    first, second = plan(csv).rows
+    assert first.writes?
+    assert_equal survivor, second.matched_transaction
+    assert_not second.writes?
+    assert_equal %i[skipped skipped], plan(csv, bank_file: true).rows.map(&:status)
   end
 
   test "[engineering] a manual entry on the same day and amount is a match, not a skip" do
@@ -221,7 +227,7 @@ class CsvImportTest < ActiveSupport::TestCase
     enter!(-4_500, @day)
     enter!(-9_000, @day, import_id: "CSV:-9000:2026-10-15:1")
     rows = plan("Date,Payee,Outflow,Inflow\n2026-10-15,A,4.50,\n2026-10-15,B,9.00,\n2026-10-15,C,1.00,\n").rows
-    assert_equal [ :matched, :skipped, :new ], rows.map(&:status)
+    assert_equal [ :matched, :matched, :new ], rows.map(&:status)
     assert rows.all? { |r| r.reason.present? }
   end
 
@@ -475,8 +481,37 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal [ "AUD Store", "Aud Import Store", two_categories.first.id ], [ saved.payee.name, saved.import_payee_name_original, saved.category_id ]
     saved.payee.update!(name: "Renamed Store")
     again = plan(csv)
-    assert_equal({ skipped: 1 }, again.counts)
+    assert_equal({ already_imported: 1 }, again.counts)
     assert_equal 1, @plan.transactions.where(import_id: "CSV:-4500:2026-10-15:1").count
+  end
+
+  # [reference: fixtures/undocumented/payees/renaming_rule/import_applies_rule.json,
+  # register/file_import/csv_reimport_duplicates.json] Dates moved to this test's month.
+  test "[reference] reimporting after deleting one imported row adds only that row, with the rule" do
+    ruled_store!
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-14,AUD Import Store,AUD import 1,12.50,\n" \
+          "2026-10-15,AUD Import Cafe,AUD import 2,4.25,\n2026-10-15,AUD Import Refund,AUD import 3,,7.00\n"
+    commit = lambda do
+      settings = { date_format: "iso", amount_format: "point" }
+      draft = ImportDraft.create!(user: @user, budget: @plan, account: @account, filename: "aud_g1.csv", data: csv, settings_json: settings.to_json)
+      digest = CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+      history = UndoHistory.new(user: @user, budget: @plan, session_key: "s", token: "t")
+      CsvImportCommit.new(budget: @plan, account: @account, draft: draft, user: @user, history: history, digest: digest).call
+    end
+    commit.call
+    assert_equal({ already_imported: 3 }, plan(csv).counts)
+    live = -> { @plan.transactions.not_deleted.where(account: @account).where("import_id LIKE 'CSV:%'") }
+    live.call.find_by!(amount: -12_500).update!(deleted: true)
+
+    again = plan(csv)
+    assert_equal [ [ :new, false ], [ :matched, true ], [ :matched, true ] ], again.rows.map { |r| [ r.status, !!r.already_imported ] }
+    assert_equal [ "AUD Store", two_categories.first.id ], [ again.rows.first.payee, again.rows.first.category&.id ]
+    commit.call
+    store = live.call.find_by!(amount: -12_500)
+    assert_equal [ "AUD Store", "AUD Import Store", two_categories.first.id, "CSV:-12500:2026-10-14:1" ], [ store.payee.name, store.import_payee_name_original, store.category_id, store.import_id ]
+    assert_equal 3, live.call.count
+
+    assert_equal({ already_imported: 3 }, plan(csv).counts)
   end
 
   test "legacy exact names preserve rule owner" do

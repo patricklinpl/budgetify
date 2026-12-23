@@ -30,9 +30,9 @@ class ImportPreviewTest < ActionDispatch::IntegrationTest
     assert_equal before, counts
     assert_select ".dialog__survives", text: /Nothing was imported/
     assert_select "tr[data-status=matched]", text: /Matches a transaction you entered: same amount, 0 day/
-    assert_select "tr[data-status=skipped]", text: /Already imported: same date and amount/
+    assert_select "tr[data-status=matched]", text: /already imported with the same date and amount/
     assert_select "tr[data-status=new]", text: /No matching transaction/
-    assert_select ".import-preview__counts", text: /1 new, 1 matched to a transaction you entered, 1 skipped, 0 with problems/
+    assert_select ".import-preview__counts", text: /1 new, 1 matched to a transaction you entered, 1 matched to a transaction already imported, 0 skipped, 0 with problems/
     assert_select ".import-preview__mapping dd", text: "Column 1 (Date)"
   end
 
