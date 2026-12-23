@@ -87,9 +87,9 @@
         <label class="field__label" for="account_pair_category">Existing category</label>
         <select class="field__input" id="account_pair_category" name="account[pair_category]" aria-describedby="account_pair_category-err"<%= account_field_invalid("account_pair_category") %> data-field-target="input" data-action="field#typing">
           <option value="">Choose a category</option>
-          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+          <% @budget.category_groups.not_deleted.where(internal: false).order(:position, :id).each do |group| %>
             <optgroup label="<%= group.name %>">
-              <% @budget.categories.not_deleted.where(category_group_id: group.id, internal: false, payment_account_id: nil).order(:id).each do |category| %>
+              <% @budget.categories.not_deleted.where(category_group_id: group.id, internal: false, payment_account_id: nil).order(:position, :id).each do |category| %>
                 <option value="<%= category.public_id %>" <%= "selected" if category.public_id == @form[:pair_category] %>><%= category.name %></option>
               <% end %>
             </optgroup>
@@ -106,7 +106,7 @@
         <label class="field__label" for="account_pair_group">New category group</label>
         <select class="field__input" id="account_pair_group" name="account[pair_group]" aria-describedby="account_pair_group-err"<%= account_field_invalid("account_pair_group") %> data-field-target="input" data-action="field#typing">
           <option value="">Choose a group</option>
-          <% @budget.category_groups.not_deleted.where(internal: false).order(:id).each do |group| %>
+          <% @budget.category_groups.not_deleted.where(internal: false).order(:position, :id).each do |group| %>
             <option value="<%= group.public_id %>" <%= "selected" if group.public_id == @form[:pair_group] %>><%= group.name %></option>
           <% end %>
         </select>

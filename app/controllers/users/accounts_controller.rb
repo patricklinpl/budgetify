@@ -439,7 +439,7 @@ module Users
       end
 
       def pair_categories
-        @pair_categories ||= @budget.categories.not_deleted.where(internal: false, payment_account_id: nil).order(:name)
+        @pair_categories ||= PlanOrder.categories(@budget.categories.not_deleted.where(internal: false, payment_account_id: nil))
       end
       helper_method :pair_categories
 

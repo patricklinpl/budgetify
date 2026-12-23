@@ -198,8 +198,9 @@ class Account < ApplicationRecord
   # "Entered automatically by YNAB", brand substituted].
   WIZARD_ADJUSTMENT_MEMO = "Entered automatically by Budgetify".freeze
 
-  # What a signed 64-bit amount column holds.
-  AMOUNT_RANGE = (-(2**63)..(2**63 - 1))
+  # What a signed 64-bit amount column holds (#442: AmountRange).
+  AMOUNT_RANGE = AmountRange::RANGE
+  ADJUSTMENT_TOO_LARGE = "The difference between the new balance and the current balance is too large to record.".freeze
 
   # Milliunits rounded to a whole cent, halves away from zero. The adjust
   # form's prefilled amount and the server's "unchanged" check share it.
@@ -238,9 +239,8 @@ class Account < ApplicationRecord
 
       delta = target - balance
       next nil if delta.zero?
-      unless AMOUNT_RANGE.cover?(delta) && AMOUNT_RANGE.cover?(cleared_balance + delta)
-        raise Blocked, "The difference between the new balance and the current balance is too large to record."
-      end
+      # #442 The shared range check; its refusal leaves as Blocked below.
+      AmountRange.check!(delta, cleared_balance + delta, message: ADJUSTMENT_TOO_LARGE)
 
       payee = budget.payees.not_deleted.find_or_create_named!(ADJUSTMENT_PAYEE_NAME)
       entry = budget.transactions.new(account: self, payee: payee, date: Date.current,
@@ -353,6 +353,7 @@ class Account < ApplicationRecord
       raise AlreadyReconciled if !expected_stamp.nil? && expected_stamp != current.reconciled_stamp
 
       difference = entered.nil? ? 0 : entered - current.cleared_balance
+      AmountRange.check!(difference, message: ADJUSTMENT_TOO_LARGE)
       if current.credit? && !difference.zero? &&
           [ current.cleared_balance, entered, current.balance, current.balance + difference ].any?(&:positive?)
         raise Blocked, "Adjusting a credit card with a positive or mixed balance is not supported yet. Reconciling when your balance matches is still available."
@@ -376,6 +377,9 @@ class Account < ApplicationRecord
       reload
       Reconciliation.new(rows.size, adjustment, difference)
     end
+  rescue TransactionWriter::OutOfRange => e
+    # #442 The adjustment would leave the amount range; nothing was written.
+    raise Blocked, e.message
   end
 
   # [reference] REC-05: Undo steps back out of a reconciliation. One step covers
