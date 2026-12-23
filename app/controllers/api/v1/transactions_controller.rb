@@ -225,11 +225,7 @@ module Api
           seen = []
           created = []
           duplicate_import_ids = []
-          refused = nil
-          # #442 [engineering] An entry that would put a stored total outside the
-          # amount range (TransactionWriter::OutOfRange) rolls back the whole request,
-          # earlier entries included, and answers 400. Any other refused entry
-          # keeps the earlier behavior: the entries before it stay written.
+          # A refusal rolls back the entire batch. Duplicate imports are skipped.
           Transaction.transaction do
             attributes_list.each do |attributes|
               import_id = attributes["import_id"]
@@ -258,14 +254,8 @@ module Api
 
               seen << [ transaction.account_id, import_id ] if import_id.present?
               created << transaction
-            rescue TransactionWriter::Invalid => error
-              raise if error.is_a?(TransactionWriter::OutOfRange)
-
-              refused = error
-              break
             end
           end
-          raise refused if refused
 
           render json: { data: {
             transaction_ids: created.map(&:public_id),
