@@ -15,8 +15,9 @@ module Users
       @last3_start = last_three_months_start
       @by = params[:by] == "groups" ? "groups" : "categories"
       @accounts = @budget.accounts.not_deleted.where(on_budget: true).order(:name)
-      @category_options = @budget.categories.not_deleted.joins(:category_group)
-        .where(internal: false, payment_account_id: nil).order("category_groups.name", :name)
+      @category_options = PlanOrder.categories(
+        @budget.categories.not_deleted.where(internal: false, payment_account_id: nil)
+      )
       @account_filter = @accounts.where(public_id: Array(params[:accounts])).to_a
       @category_filter = @category_options.where(public_id: Array(params[:categories])).to_a
       @report = ReportQuery.new(@budget, start_month: @start_month, end_month: @end_month,

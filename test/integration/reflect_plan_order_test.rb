@@ -26,6 +26,39 @@ class ReflectPlanOrderTest < ActionDispatch::IntegrationTest
     assert_equal [ second.id, first.id ], @plan.category_groups.where(id: [ first.id, second.id ]).order(:position, :id).ids
     assert_equal [ second_sibling.id, first_sibling.id ], second.categories.order(:position, :id).ids
     @knowledge = @plan.reload.server_knowledge
+    @groups = { first: first, second: second }
+    @categories = { first_sibling: first_sibling, second_sibling: second_sibling, other: other }
+  end
+
+  # #411 audit: the Reflect, Spending Trends and Income v Expense category pickers
+  # follow the saved plan order, keep the submitted selection and the report money,
+  # and pick up a later reorder saved through the plan.
+  test "category pickers follow the saved plan order through a second reorder" do
+    selected = @categories[:first_sibling]
+    ours = @categories.values.index_by(&:public_id)
+    names = ->(ids) { ids.filter_map { |id| ours[id]&.name } }
+    pickers = {
+      users_budget_reflect_path(@plan.public_id) => [ "#reflect_categories option", "#reflect_categories option[selected]", "#reflect-total", "$10.00" ],
+      users_budget_reflect_trends_path(@plan.public_id) => [ "details[id$='-categories'] input[type=checkbox][name='categories[]']", "details[id$='-categories'] input[type=checkbox][name='categories[]'][checked]", "#trends-total", "$10.00" ],
+      users_budget_reflect_income_expense_path(@plan.public_id) => [ "details[id$='-categories'] input[type=checkbox][name='categories[]']", "details[id$='-categories'] input[type=checkbox][name='categories[]'][checked]", "#ive-total-expenses td:last-child", "−$10.00" ]
+    }
+    check = lambda do |expected|
+      pickers.each do |path, (options, checked, total, amount)|
+        get path, params: { categories: [ selected.public_id ] }
+        assert_response :ok
+        assert_equal expected, names.call(css_select(options).map { |node| node["value"] }), path
+        assert_equal [ selected.public_id ], css_select(checked).map { |node| node["value"] }, path
+        assert_equal amount, css_select(total).first.text.strip, path
+      end
+    end
+
+    check.call([ "Second sibling", "First sibling", "Other sibling" ])
+
+    patch users_budget_plan_order_path(@plan.public_id), params: { kind: "group", source: @groups[:first].public_id, direction: "up" }
+    assert_response :see_other
+
+    # Neither saved order matches the old group-then-name sort (Other, First, Second).
+    check.call([ "Other sibling", "Second sibling", "First sibling" ])
   end
 
   test "Income v Expense reads saved order in the table without changing totals" do

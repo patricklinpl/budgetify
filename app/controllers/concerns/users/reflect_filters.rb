@@ -24,8 +24,9 @@ module Users
         @span = (@end_month.year * 12 + @end_month.month) - (@start_month.year * 12 + @start_month.month) + 1
         @months = (0...@span).map { |offset| @start_month.next_month(offset) }
         @accounts = @budget.accounts.not_deleted.where(on_budget: true, closed: false).order(:name)
-        @category_options = @budget.categories.not_deleted.joins(:category_group)
-          .where(internal: false, payment_account_id: nil).order("category_groups.name", :name)
+        @category_options = PlanOrder.categories(
+          @budget.categories.not_deleted.where(internal: false, payment_account_id: nil)
+        )
         @account_filter = @accounts.where(public_id: Array(params[:accounts])).to_a
         # [reference, capture 2026-12-04] "Uncategorized Transactions" is checked by
         # default under All Categories. A submitted picker carries filtered=1 so an
