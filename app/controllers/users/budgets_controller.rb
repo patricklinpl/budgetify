@@ -12,7 +12,7 @@ module Users
     # View All Plans. ?new=1 (the plan menu's Create New Plan) puts focus in
     # the new plan name field.
     def index
-      @budgets = Current.user.budgets.order(:name)
+      @budgets = Current.user.budgets.not_deleted.order(:name)
       @focus_new_plan = params[:new] == "1"
       load_new_plan_origin if @focus_new_plan
     end
@@ -53,7 +53,7 @@ module Users
         created = PlanLifecycle.create_plan(Current.user, name: name)
         redirect_to users_budget_path(created.public_id), notice: "Plan created."
       else
-        @budgets = Current.user.budgets.order(:name)
+        @budgets = Current.user.budgets.not_deleted.order(:name)
         @new_plan_name = budget_params[:name].to_s.strip
         @new_plan_error = name_error(@new_plan_name)
         load_new_plan_origin
@@ -158,7 +158,7 @@ module Users
       end
 
       def set_budget
-        @budget = Current.user.budgets.find_by!(public_id: params[:public_id])
+        @budget = Current.user.budgets.not_deleted.find_by!(public_id: params[:public_id])
       end
 
       def budget_params
