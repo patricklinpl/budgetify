@@ -398,7 +398,7 @@ class YnabContractTest < ActionDispatch::IntegrationTest
 
     post "/v1/plans/#{plan.public_id}/transactions/import", headers: { "Authorization" => "Bearer #{token}" }, as: :json
 
-    assert_response :created
+    assert_response :ok
     assert_json_conforms_to_schema response.parsed_body, "TransactionsImportResponse"
   end
 

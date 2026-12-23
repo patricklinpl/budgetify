@@ -213,9 +213,9 @@ module Api
       end
 
       # POST /v1/plans/:plan_id/transactions/import - YNAB deprecated
-      # import; returns an empty id list (issue #33: optional stub).
+      # Backwards-compatible no-op. No transactions are imported.
       def import
-        render_data({ transaction_ids: [], duplicate_import_ids: [], server_knowledge: plan.reload.server_knowledge }, status: :created)
+        render_data({ transaction_ids: [], duplicate_import_ids: [], server_knowledge: plan.reload.server_knowledge })
       end
 
       private

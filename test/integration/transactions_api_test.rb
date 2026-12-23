@@ -365,13 +365,24 @@ class TransactionsApiTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "POST transactions/import returns empty ids" do
-    post "/v1/plans/#{@plan.public_id}/transactions/import", headers: auth_headers, as: :json
+  test "deprecated import is a no-op on an empty plan, including retries" do
+    assert_import_no_op
+  end
 
-    assert_response :created
-    data = response.parsed_body.fetch("data")
-    assert_equal [], data.fetch("transaction_ids")
-    assert data.key?("server_knowledge")
+  test "deprecated import preserves existing transactions and balances on retry" do
+    create_transaction(amount: -45000, date: @current)
+    assert_import_no_op
+  end
+
+  test "deprecated import requires authentication and a known plan" do
+    post "/v1/plans/#{@plan.public_id}/transactions/import"
+    assert_response :unauthorized
+    assert_equal "not_authorized", response.parsed_body.dig("error", "name")
+
+    post "/v1/plans/does-not-exist/transactions/import", headers: auth_headers
+    assert_response :not_found
+    assert_equal "404.2", response.parsed_body.dig("error", "id")
+    assert_equal "resource_not_found", response.parsed_body.dig("error", "name")
   end
 
   test "GET transactions supports last_knowledge_of_server delta" do
@@ -385,6 +396,25 @@ class TransactionsApiTest < ActionDispatch::IntegrationTest
   end
 
   private
+    def assert_import_no_op
+      knowledge = @plan.reload.server_knowledge
+      transactions = @plan.transactions.order(:id).map(&:attributes)
+      schedules = @plan.scheduled_transactions.order(:id).map(&:attributes)
+      accounts = @plan.accounts.order(:id).map(&:attributes)
+
+      2.times do
+        post "/v1/plans/#{@plan.public_id}/transactions/import", headers: auth_headers
+
+        assert_response :ok
+        assert_equal({ "transaction_ids" => [], "duplicate_import_ids" => [], "server_knowledge" => knowledge },
+          response.parsed_body.fetch("data"))
+        assert_equal knowledge, @plan.reload.server_knowledge
+        assert_equal transactions, @plan.transactions.order(:id).map(&:attributes)
+        assert_equal schedules, @plan.scheduled_transactions.order(:id).map(&:attributes)
+        assert_equal accounts, @plan.accounts.order(:id).map(&:attributes)
+      end
+    end
+
     def create_transaction(amount:, date:, approved: true, category: nil, payee_name: nil)
       post "/v1/plans/#{@plan.public_id}/transactions",
         params: { transaction: { account_id: @account.public_id, date: date.iso8601, amount: amount, approved: approved, category_id: category&.public_id, payee_name: payee_name } },
