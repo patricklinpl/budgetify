@@ -106,6 +106,44 @@ class PlanOrderTest < ActionDispatch::IntegrationTest
     assert_equal({ "plans" => [], "default_plan" => nil, "server_knowledge" => initial_plans.fetch("server_knowledge") }, response.parsed_body.fetch("data"))
   end
 
+  test "saved views and loan pickers follow repeated plan moves without changing selections" do
+    loan = Account.open!(budget: @plan, attributes: { "name" => "Car", "type" => "autoLoan", "balance" => -9_750_000 })
+    loan.update!(paired_category: @groceries)
+    view = @plan.saved_views.create!(name: "Food", categories: [ @groceries ])
+    hidden = @needs.categories.create!(budget: @plan, name: "Reserve", hidden: true)
+    @needs.categories.create!(budget: @plan, name: "Retired", deleted: true)
+
+    [ [ @wants, @bills, @groceries, @health ], [ @needs, @wants, @health, @transport ] ].each do |group, before_group, category, before_category|
+      patch order_path, params: { kind: "group", source: group.public_id, before: before_group.public_id }
+      assert_response :see_other
+      patch order_path, params: { kind: "category", source: category.public_id, before: before_category.public_id }
+      assert_response :see_other
+
+      groups = @plan.category_groups.not_deleted.where(internal: false).order(:position, :id)
+      categories = groups.flat_map { |g| g.categories.not_deleted.where(internal: false).order(:position, :id) }
+      get users_budget_path(@plan.public_id)
+      %w[dlg-new-view dlg-manage-views].each do |dialog|
+        options = css_select("##{dialog} .budget-views__option input")
+        assert_equal categories.map(&:public_id), options.map { |input| input["value"] }
+        assert_select "##{dialog} label", text: "#{hidden.name} (hidden)"
+      end
+      assert_select "#dlg-manage-views .budget-views__option input[checked][value='#{@groceries.public_id}']"
+
+      eligible = categories.reject(&:payment_account_id)
+      get new_users_budget_account_path(@plan.public_id)
+      assert_equal groups.map(&:name), css_select("#account_pair_category optgroup").map { |node| node["label"] }
+      assert_equal groups.map(&:public_id), css_select("#account_pair_group option").drop(1).map { |node| node["value"] }
+      assert_equal eligible.map(&:public_id), css_select("#account_pair_category option").drop(1).map { |node| node["value"] }
+
+      get edit_users_budget_account_path(@plan.public_id, loan.public_id)
+      assert_equal eligible.map(&:public_id), css_select("#account_pair_category option").drop(1).map { |node| node["value"] }
+      assert_select "#account_pair_category option[selected][value='#{@groceries.public_id}']", text: "Groceries"
+      assert_equal @groceries.id, loan.reload.paired_category_id
+      assert_equal(-9_750_000, loan.balance)
+      assert_equal [ @groceries.id ], view.reload.category_ids
+    end
+  end
+
   private
     def order_path = users_budget_plan_order_path(@plan.public_id)
     def ordered(scope) = scope.order(:position, :id).ids
