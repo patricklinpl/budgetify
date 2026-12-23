@@ -129,4 +129,101 @@ class CategoryRemovalBulkMigrationTest < ActionDispatch::IntegrationTest
     assert_empty response.parsed_body.dig("data", "transactions")
     assert_operator queries, :<, 750, "category replacement issued #{queries} SQL queries for #{size} rows"
   end
+
+  # Five years of month rows across ten categories and three cards. Each month
+  # row used to cost a save, its knowledge stamps (the replacement and every
+  # card payment category) and one movement group plus movement: 15,163 SQL
+  # statements and 5.6 seconds locally, past SQLite's 5-second busy wait.
+  test "replacement merges many months of rows and movements in bulk" do
+    plan, headers, user = many_month_plan("category-month-migration@example.com")
+    group = plan.category_groups.find_by!(name: "Outgoing group")
+    keep = plan.categories.find_by!(name: "Replacement")
+    sources = group.categories.order(:id).to_a
+    months = MonthCategory.where(category: sources).distinct.order(:month).pluck(:month)
+    expected = months.index_with do |month|
+      rows = MonthCategory.where(category: sources + [ keep ], month: month)
+      [ rows.sum(:budgeted), rows.sum(:activity), rows.sum(:credit_activity) ]
+    end
+    moves = MonthCategory.where(category: sources).where.not(budgeted: 0).order(:id).pluck(:category_id, :month, :budgeted)
+    cursor = plan.reload.server_knowledge
+    before_user = user.reload.server_knowledge
+
+    queries = count_queries do
+      delete "/v1/plans/#{plan.public_id}/category_groups/#{group.public_id}", params: { replacement_category_id: keep.public_id }, headers: headers
+      assert_response :ok
+    end
+    assert_operator queries, :<, 250, "category replacement issued #{queries} SQL queries for #{moves.size} month rows"
+    assert_equal expected, MonthCategory.where(category: keep, month: months).order(:month).to_h { |row| [ row.month, [ row.budgeted, row.activity, row.credit_activity ] ] }
+    assert_empty MonthCategory.where(category: sources)
+    assert_equal plan.reload.server_knowledge - cursor, user.reload.server_knowledge - before_user
+
+    get "/v1/plans/#{plan.public_id}/money_movements", params: { last_knowledge_of_server: cursor }, headers: headers
+    movements = response.parsed_body.dig("data", "money_movements")
+    public_ids = Category.where(id: moves.map(&:first)).pluck(:id, :public_id).to_h
+    assert_equal moves.map { |id, month, budgeted| [ month.iso8601, *(budgeted.positive? ? [ public_ids[id], keep.public_id ] : [ keep.public_id, public_ids[id] ]), budgeted.abs ] },
+      movements.map { |row| row.values_at("month", "from_category_id", "to_category_id", "amount") }
+    assert movements.all? { |row| row["performed_by_user_id"] == user.public_id } if user.respond_to?(:public_id)
+    get "/v1/plans/#{plan.public_id}/money_movement_groups", params: { last_knowledge_of_server: cursor }, headers: headers
+    assert_equal movements.pluck("money_movement_group_id"), response.parsed_body.dig("data", "money_movement_groups").pluck("id")
+    stamps = plan.money_movements.where("knowledge > ?", cursor).pluck(:knowledge) + plan.money_movement_groups.where("knowledge > ?", cursor).pluck(:knowledge)
+    assert_equal stamps.uniq.size, stamps.size
+    get "/v1/plans/#{plan.public_id}/categories", params: { last_knowledge_of_server: cursor }, headers: headers
+    changed = response.parsed_body.dig("data", "category_groups").flat_map { |row| row["categories"] }.pluck("id")
+    assert_equal (sources.map(&:public_id) + [ keep.public_id ] + plan.categories.where.not(payment_account_id: nil).pluck(:public_id)).sort, changed.sort
+  end
+
+  test "returning assigned money records many months of movements in bulk" do
+    plan, headers, user = many_month_plan("category-month-refund@example.com", activity: false)
+    group = plan.category_groups.find_by!(name: "Outgoing group")
+    sources = group.categories.order(:id).to_a
+    moves = MonthCategory.where(category: sources).where.not(budgeted: 0).order(:category_id, :month).pluck(:category_id, :month, :budgeted)
+    cursor = plan.reload.server_knowledge
+
+    queries = count_queries do
+      delete "/v1/plans/#{plan.public_id}/category_groups/#{group.public_id}", params: { return_assigned: "true" }, headers: headers
+      assert_response :ok
+    end
+    assert_operator queries, :<, 250, "returning assigned money issued #{queries} SQL queries for #{moves.size} month rows"
+    get "/v1/plans/#{plan.public_id}/money_movements", params: { last_knowledge_of_server: cursor }, headers: headers
+    public_ids = Category.where(id: moves.map(&:first)).pluck(:id, :public_id).to_h
+    assert_equal moves.map { |id, month, budgeted| [ month.iso8601, *(budgeted.positive? ? [ public_ids[id], nil ] : [ nil, public_ids[id] ]), budgeted.abs ] },
+      response.parsed_body.dig("data", "money_movements").map { |row| row.values_at("month", "from_category_id", "to_category_id", "amount") }
+    assert_equal 0, MonthCategory.where(category: sources).count
+    assert_operator plan.reload.server_knowledge, :>=, cursor + moves.size * 2
+  end
+
+  private
+    def count_queries(&block)
+      queries = 0
+      count_sql = ->(*, payload) { queries += 1 unless payload[:cached] || %w[SCHEMA TRANSACTION].include?(payload[:name]) }
+      start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      ActiveSupport::Notifications.subscribed(count_sql, "sql.active_record", &block)
+      warn format("CAT484-MONTHS SQL=%d seconds=%.3f", queries, Process.clock_gettime(Process::CLOCK_MONOTONIC) - start) if ENV["BUDGETIFY_484_MEASURE"] == "1"
+      queries
+    end
+
+    # Month rows are inserted directly: positive, negative and zero amounts,
+    # some months the replacement already has, card spending in credit_activity.
+    def many_month_plan(email, activity: true)
+      user = User.create!(email_address: email, password: "password123")
+      session = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test")
+      headers = { "Authorization" => "Bearer #{session.generate_api_token!}" }
+      plan = user.budgets.create!(name: "Many months plan")
+      Account.open!(budget: plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 2_000_000 })
+      3.times { |index| Account.open!(budget: plan, attributes: { "name" => "Card #{index + 1}", "type" => "creditCard", "balance" => 0 }) }
+      group = plan.category_groups.create!(name: "Outgoing group")
+      keep = plan.category_groups.create!(name: "Kept group").categories.create!(budget: plan, name: "Replacement")
+      sources = Array.new(10) { |index| group.categories.create!(budget: plan, name: "Source #{index + 1}") }
+      first = Date.current.beginning_of_month << 59
+      now = Time.current
+      rows = sources.each_with_index.flat_map do |source, index|
+        Array.new(60) do |offset|
+          { category_id: source.id, month: first >> offset, budgeted: [ 10_000, -2_500, 0 ][(index + offset) % 3],
+            activity: activity ? -4_000 - index : 0, credit_activity: activity && offset.even? ? -1_000 : 0, created_at: now, updated_at: now }
+        end
+      end
+      rows += Array.new(30) { |offset| { category_id: keep.id, month: first >> (offset * 2), budgeted: 1_000, activity: -500, credit_activity: 0, created_at: now, updated_at: now } }
+      MonthCategory.insert_all!(rows)
+      [ plan, headers, user ]
+    end
 end
