@@ -228,6 +228,9 @@ class YearlyCustomTargetsTest < ActionDispatch::IntegrationTest
         make_to.call
         assert_response :redirect, "#{from} -> #{to}"
         second = stored
+        if %w[weekly monthly].include?(to) && !(from == "monthly_refill" && to == "monthly")
+          assert_nil second["goal_needs_whole_amount"], "#{from} -> #{to}"
+        end
         refute_equal first, second, "#{from} -> #{to} changed the target"
         undo
         assert_equal first, stored, "undo #{from} -> #{to}"
@@ -309,6 +312,33 @@ class YearlyCustomTargetsTest < ActionDispatch::IntegrationTest
     custom("balance", date: nil)
     seed_assigned_and_spent
     assert_equal [ 56_790, 153_210, 23, 0 ], api_category.values_at("goal_overall_funded", "goal_overall_left", "goal_percentage_complete", "goal_under_funded")
+  end
+
+  test "[engineering] a shown-only weekly target reports its snoozed state" do
+    @cat.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: 200_000, goal_day: nil)
+    @cat.month_category_for(DEC).update!(snoozed: true)
+    get path(:target)
+    assert_select "p", text: /Snoozed this month\./
+  end
+
+  test "[engineering] v1 omits progress after fully funding a yearly target or passing a repeat date" do
+    yearly(date: "2026-12-20")
+    MonthAssignment.set!(budget: @budget, category: @cat, month: DEC, amount: 200_000, user: @user)
+    assert_equal 100, api_category.fetch("goal_percentage_complete")
+    assert_unavailable_progress
+    custom("fill_up", date: "2026-12-20", repeat: 2)
+    assert_response :redirect
+    assert_unavailable_progress
+  end
+
+  def assert_unavailable_progress
+    travel_to(Date.new(2026, 12, 21)) do
+      row = api_category
+      assert_equal 0, row.fetch("goal_under_funded")
+      %w[goal_percentage_complete goal_months_to_budget goal_overall_funded goal_overall_left].each do |key|
+        assert_nil row.fetch(key), key
+      end
+    end
   end
 
   test "[inferred] a yearly target whose date has passed is treated like a repeating one: nothing needed, no figures" do

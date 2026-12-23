@@ -170,10 +170,12 @@ class MonthlyTarget
   def self.api_figures(category, month)
     empty = { goal_percentage_complete: nil, goal_months_to_budget: nil, goal_under_funded: nil, goal_overall_funded: nil, goal_overall_left: nil }
     return empty unless have_balance?(category) || dated_kind?(category)
-   return empty.merge(goal_under_funded: 0) if dated_unavailable?(category, month)
+    return empty.merge(goal_under_funded: 0) if dated_unavailable?(category, month)
+
     empty.merge(goal_percentage_complete: percent(category, month), goal_months_to_budget: months_left(category, month),
       goal_under_funded: auto_need(category, month), goal_overall_funded: overall_funded(category, month), goal_overall_left: to_go(category, month))
   end
+
   # #58 TARGET-02 [reference, captured 2026-12-14]: snoozing is per month and
   # current-month only (the control is disabled in a future month). A snoozed
   # category is treated as if it had no target: no grid target pill and no
@@ -319,10 +321,11 @@ class MonthlyTarget
     dated_installment_shortfall(category.goal_target.to_i, 1, carried, assigned)
   end
 
-  # [inferred] "every 2 months by Dec 31" viewed in January shows the next
-  # due date Feb 28 2027 and 100.00 this month: the 200.00 over January and
-  # February, money carried in not counted, per
-  # edit_target/custom_repeat_interval_2.json conflicting calculation entity.
+  # [reference, view_target/custom_dated_future_month] January shows Feb 28
+  # 2027 and 100.00 for a 200.00 target every two months by Dec 31.
+  # [inferred] Split the amount over January and February without carry-in.
+  # The calculation entity in edit_target/custom_repeat_interval_2.json
+  # conflicts with this interpretation.
   # Display only, and only for the first repeat after the saved date, in next
   # month's preview; nothing is written. Returns { need:, due: } or nil.
   def self.repeat_preview(category, month:, assigned:)
@@ -469,15 +472,14 @@ class MonthlyTarget
     raise Refused, POSITIVE_AMOUNT_MESSAGE unless amount.to_i.positive?
     check_replaceable!(category)
 
-    # goal_needs_whole_amount: false marks Refill. Only a deliberate mode
-    # switch writes it, so re-saving an older Set aside target keeps its
-    # stored nil in the API serialization (no observed contract for rewriting
-    # it); switching out of Refill writes true. A target replacing a Have a
-    # balance one starts from its cleared nil.
+    # [engineering] Start other cadences with a fresh Monthly flag. Within
+    # Monthly, preserve Set aside and write true when leaving Refill.
     attrs = { goal_type: "NEED", goal_cadence: 1, goal_cadence_frequency: 1, goal_target: amount,
       goal_target_date: nil, goal_day: nil, goal_creation_month: category.goal_creation_month || month }
     if refill
       attrs[:goal_needs_whole_amount] = false
+    elsif !monthly?(category)
+      attrs[:goal_needs_whole_amount] = nil
     elsif category.goal_needs_whole_amount == false
       attrs[:goal_needs_whole_amount] = true
     end
@@ -490,7 +492,7 @@ class MonthlyTarget
     check_replaceable!(category)
 
     save_target!(category, goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: amount,
-      goal_target_date: nil, goal_day: weekday, goal_creation_month: category.goal_creation_month || month)
+      goal_target_date: nil, goal_day: weekday, goal_needs_whole_amount: nil, goal_creation_month: category.goal_creation_month || month)
   end
 
   # Yearly: an amount by a due date, set aside another or refilled up to.
