@@ -69,6 +69,19 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
     assert_select "select#cf_dec option[selected]", ","
   end
 
+  test "blank settings name has an associated inline error without saving the other settings" do
+    original_format = @plan.currency_format.as_json
+    patch users_budget_path(@plan.public_id), params: { budget: { name: "  ", date_format: "YYYY-MM-DD" } }
+
+    assert_response :unprocessable_entity
+    assert_select ".field.field--invalid" do
+      assert_select "#budget_name[aria-invalid=true][aria-describedby=plan_settings_name_error]"
+      assert_select "#plan_settings_name_error", "The plan name is required."
+    end
+    @plan.reload
+    assert_equal [ "Household", "MM/DD/YYYY", original_format ], [ @plan.name, @plan.date_format, @plan.currency_format.as_json ]
+  end
+
   test "invalid settings save nothing and keep what was typed" do
     patch users_budget_path(@plan.public_id), params: { budget: { name: "Typed name", date_format: "YY-M-D",
       currency_format: { iso_code: "usd", decimal_digits: "9" } } }

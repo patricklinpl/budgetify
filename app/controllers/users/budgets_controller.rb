@@ -72,7 +72,11 @@ module Users
       attrs = budget_params.permit(:name, :date_format, currency_format: {})
       @form = form_from_params(attrs)
       @errors = []
-      @errors << name_error(@form[:name]) unless PlanLifecycle.clean_name(@form[:name])
+      unless PlanLifecycle.clean_name(@form[:name])
+        error = name_error(@form[:name])
+        @errors << error
+        @blank_plan_name_error = error if @form[:name].blank?
+      end
       @errors << "Choose a supported date format." unless PlanLifecycle::DATE_FORMATS.include?(@form[:date_format])
       format, format_errors = CurrencyFormat.build(typed_currency_values(@form[:currency_format]), base: @budget.currency_format)
       @errors.concat(format_errors)

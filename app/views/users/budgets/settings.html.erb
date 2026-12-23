@@ -21,10 +21,14 @@
     </div>
   <% end %>
 
-  <%= form_with url: users_budget_path(@budget.public_id), method: :patch, scope: :budget, class: "plan-settings__form" do |f| %>
-    <div class="field">
+  <%# Let the server return the inline required-name error for an empty submission. %>
+  <%= form_with url: users_budget_path(@budget.public_id), method: :patch, scope: :budget, class: "plan-settings__form", html: { novalidate: true } do |f| %>
+    <div class="field<%= ' field--invalid' if @blank_plan_name_error %>">
       <label class="field__label" for="budget_name">Plan name</label>
-      <input class="field__input" id="budget_name" name="budget[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>">
+      <input class="field__input" id="budget_name" name="budget[name]" value="<%= @form[:name] %>" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>"<% if @blank_plan_name_error %> aria-invalid="true" aria-describedby="plan_settings_name_error"<% end %>>
+      <% if @blank_plan_name_error %>
+        <span class="field__error" id="plan_settings_name_error"><%= @blank_plan_name_error %></span>
+      <% end %>
     </div>
 
     <div class="field">

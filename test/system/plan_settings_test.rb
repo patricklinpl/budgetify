@@ -26,6 +26,34 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     assert_selector ".budget-selection-name", text: "Household"
   end
 
+  test "PLAN-02 empty name shows an inline error and leaves all settings unchanged on Cancel and reload" do
+    visit settings_users_budget_path(@plan.public_id)
+    saved_date_format = @plan.date_format
+    select "YYYY-MM-DD", from: "Date format"
+    fill_in "Plan name", with: ""
+    settled_click_button "Save settings"
+    assert_selector ".field--invalid #plan_settings_name_error", exact_text: "The plan name is required."
+    assert_selector '.field--invalid #budget_name[aria-invalid="true"][aria-describedby="plan_settings_name_error"]'
+    assert_field "Plan name", with: ""
+    assert_equal "YYYY-MM-DD", find_field("Date format").value
+    assert_equal [ "Household", saved_date_format ], [ @plan.reload.name, @plan.date_format ]
+    if ENV["PLAN_NAME_ERROR_PROOF"]
+      save_screenshot(File.join(ENV.fetch("PLAN_NAME_ERROR_PROOF"), "plan-name-error-inline.png"))
+    end
+
+    settled_click_link "Cancel"
+    assert_current_path users_budget_path(@plan.public_id)
+    page.refresh
+    assert_selector ".app-shell-plan-name", exact_text: "Household"
+    if ENV["PLAN_NAME_ERROR_PROOF"]
+      save_screenshot(File.join(ENV.fetch("PLAN_NAME_ERROR_PROOF"), "plan-name-error-cancel.png"))
+    end
+    visit settings_users_budget_path(@plan.public_id)
+    assert_field "Plan name", with: "Household"
+    assert_equal saved_date_format, find_field("Date format").value
+    assert_no_selector "#plan_settings_name_error"
+  end
+
   # Records clicks and dialog open/close with timestamps from page start, so a
   # failed Cancel leaves an event log instead of only "dialog still open".
   EVENT_LOG_JS = <<~JS
