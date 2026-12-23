@@ -28,7 +28,7 @@
         <button type="button" class="btn btn--secondary" data-payee-selection-target="selectUnused" data-action="payee-selection#selectUnused" disabled>Select <%= pluralize(@unused_ids.size, "unused payee") %></button>
       <% end %>
       <button type="submit" class="btn btn--secondary" data-payee-selection-target="deleteButton" disabled>Delete Selected</button>
-      <span class="field__hint">Only unused payees can be deleted. Deleting them cannot be undone here.</span>
+      <span class="field__hint">Only unused payees can be deleted. Undo restores the selected payees together.</span>
     <% end %>
 
     <h2 class="payee-list__heading">Payees</h2>

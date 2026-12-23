@@ -96,4 +96,27 @@ class UnusedPayeeCleanupTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_not foreign.reload.deleted?
   end
+
+  test "Undo refuses a reused name without partially restoring the selection" do
+    other = @plan.payees.create!(name: "Other")
+    headers = { "X-Turbo-Request-Id" => "cleanup" }
+    post @path, params: { payee_ids: [ @unused.public_id, other.public_id ] }, headers: headers
+    @plan.payees.create!(name: "OTHER")
+    before = guarded_snapshot
+    post users_budget_undo_path(@plan.public_id), headers: headers
+    assert_match(/name is now in use/, flash[:undo_status])
+    assert_equal before, guarded_snapshot
+  end
+
+  test "Redo rechecks eligibility and refuses a newly scheduled payee" do
+    headers = { "X-Turbo-Request-Id" => "cleanup" }
+    post @path, params: { payee_ids: [ @unused.public_id ] }, headers: headers
+    post users_budget_undo_path(@plan.public_id), headers: headers
+    assert_not @unused.reload.deleted?
+    schedule(payee: @unused)
+    before = guarded_snapshot
+    post users_budget_redo_path(@plan.public_id), headers: headers
+    assert_match(/in use/, flash[:undo_status])
+    assert_equal before, guarded_snapshot
+  end
 end
