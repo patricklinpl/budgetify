@@ -16,6 +16,14 @@
 # when the payees or the moved rows were changed after the step. The step also
 # stores the ids of the other payees that already shared a name with a combined
 # one (duplicates from before #459), so they do not block Undo or Redo.
+#
+# [engineering] #417 The renaming rules of the combined payees move to the kept
+# payee. [reference] fixtures/undocumented/payees/combine/combine_two_payees.json
+# says combining also combines the renaming rules. A rule that would repeat one
+# the kept payee already has (same operator and text, ignoring case) is dropped.
+# The step stores the ids of the moved rules and the images of the dropped ones
+# under "rules", so Undo puts every rule back on its own payee, dropped ones
+# included, and Redo moves and drops them again.
 class PayeeCombine
   class Invalid < StandardError; end
 
@@ -64,11 +72,12 @@ class PayeeCombine
     raise Invalid, TOO_FEW if sources.empty?
 
     touched = [ @kept, *sources ]
-    @before = { "payees" => images(touched), "kept" => @kept.id, "moved" => moved_ids(sources.map(&:id)), "twins" => twin_ids(touched) }
+    @before = { "payees" => images(touched), "kept" => @kept.id, "moved" => moved_ids(sources.map(&:id)), "twins" => twin_ids(touched), "rules" => rules_plan(sources) }
     sources.each { |payee| payee.update!(deleted: true) }
     @kept.restored_with = @before["twins"]
     @kept.update!(name: @name) unless @kept.name == @name
     move!(@before["moved"], to: ->(_source) { @kept.id })
+    move_rules!(@before["rules"], @kept.id)
     @combined = sources
     @after = { "payees" => images(touched) }
     self
@@ -88,13 +97,17 @@ class PayeeCombine
     payees = budget.payees.where(id: from["payees"].keys.map(&:to_i)).lock.index_by(&:id)
     check_payees!(payees, from["payees"])
     check_rows!(budget, moved, kept, before["payees"].keys.map(&:to_i) - [ kept ], direction)
+    rules = before.fetch("rules", { "moved" => {}, "dropped" => {} })
+    check_rules!(rules, kept, before["payees"].keys.map(&:to_i) - [ kept ], direction)
 
     if direction == :undo
       restore_payees!(payees, to["payees"], order: :kept_first, kept: kept, twins: twins)
       move_rows!(budget, moved) { |source| source.to_i }
+      restore_rules!(rules)
     else
       restore_payees!(payees, to["payees"], order: :sources_first, kept: kept, twins: twins)
       move_rows!(budget, moved) { |_source| kept }
+      move_rules!(rules, kept)
     end
   rescue ActiveRecord::RecordInvalid => e
     raise UndoHistory::Refused, "Nothing was changed: #{e.record.errors.full_messages.to_sentence.downcase_first}."
@@ -127,6 +140,37 @@ class PayeeCombine
           ids = moved.fetch(key, {}).values.flatten
           raise UndoHistory::Refused, UndoHistory::STALE if rows.call(budget).where(payee_id: sources).where.not(id: ids).exists?
         end
+      end
+
+      # Undo: moved rules are on the kept payee and dropped ones are gone. Redo:
+      # moved rules are back on their source, dropped ones exist as recorded, and
+      # no other rule sits on a source.
+      def check_rules!(rules, kept, sources, direction)
+        moved = rules.fetch("moved")
+        dropped = rules.fetch("dropped")
+        stale = UndoHistory::STALE
+        if direction == :undo
+          raise UndoHistory::Refused, stale if PayeeRenameRule.where(id: moved.keys, payee_id: kept).count != moved.size
+          raise UndoHistory::Refused, stale if PayeeRenameRule.where(id: dropped.keys).exists?
+        else
+          raise UndoHistory::Refused, stale unless moved.all? { |id, source| PayeeRenameRule.where(id: id, payee_id: source).exists? }
+          raise UndoHistory::Refused, stale unless dropped.all? { |id, image| PayeeRenameRule.where(id: id).first&.attributes&.slice(*UndoPayeeRule::FIELDS) == image }
+          raise UndoHistory::Refused, stale if PayeeRenameRule.where(payee_id: sources).where.not(id: moved.keys + dropped.keys).exists?
+        end
+      end
+
+      # Redo: the moved rules go to the kept payee and the duplicates are removed.
+      def move_rules!(rules, kept)
+        PayeeRenameRule.where(id: rules.fetch("moved").keys).update_all(payee_id: kept, updated_at: Time.current)
+        PayeeRenameRule.where(id: rules.fetch("dropped").keys).delete_all
+      end
+
+      # Undo: each moved rule goes back to its source, each dropped rule is recreated.
+      def restore_rules!(rules)
+        rules.fetch("moved").group_by { |_id, source| source }.each do |source, pairs|
+          PayeeRenameRule.where(id: pairs.map(&:first)).update_all(payee_id: source, updated_at: Time.current)
+        end
+        rules.fetch("dropped").each { |id, image| PayeeRenameRule.new(image.merge("id" => id.to_i)).save!(validate: false) }
       end
 
       # A name is unique among payees that are not deleted, so the order frees a
@@ -183,6 +227,21 @@ class PayeeCombine
         [ key, pairs.group_by(&:first).to_h { |source, rows| [ source.to_s, rows.map(&:last) ] } ]
       end
     end
+
+    def rules_plan(sources)
+      seen = @kept.rename_rules.reload.to_set { |rule| [ rule.operator, rule.key ] }
+      plan = { "moved" => {}, "dropped" => {} }
+      PayeeRenameRule.where(payee_id: sources.map(&:id)).order(:id).each do |rule|
+        if seen.add?([ rule.operator, rule.key ])
+          plan["moved"][rule.id.to_s] = rule.payee_id
+        else
+          plan["dropped"][rule.id.to_s] = rule.attributes.slice(*UndoPayeeRule::FIELDS)
+        end
+      end
+      plan
+    end
+
+    def move_rules!(rules, kept) = self.class.send(:move_rules!, rules, kept)
 
     def move!(moved, to:)
       self.class.send(:move_rows!, @budget, moved) { |source| to.call(source) }

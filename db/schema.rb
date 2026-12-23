@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -192,6 +192,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_090000) do
     t.index ["knowledge"], name: "index_payee_locations_on_knowledge"
     t.index ["payee_id"], name: "index_payee_locations_on_payee_id"
     t.index ["public_id"], name: "index_payee_locations_on_public_id", unique: true
+  end
+
+  create_table "payee_rename_rules", force: :cascade do |t|
+    t.integer "payee_id", null: false
+    t.string "operator", null: false
+    t.string "text", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["payee_id"], name: "index_payee_rename_rules_on_payee_id"
   end
 
   create_table "payees", force: :cascade do |t|
@@ -405,6 +414,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_090000) do
   add_foreign_key "money_movements", "users", column: "performed_by_user_id"
   add_foreign_key "month_categories", "categories"
   add_foreign_key "payee_locations", "payees"
+  add_foreign_key "payee_rename_rules", "payees"
   add_foreign_key "payees", "accounts", column: "transfer_account_id"
   add_foreign_key "payees", "budgets"
   add_foreign_key "plan_month_notes", "budgets"

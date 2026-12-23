@@ -51,7 +51,7 @@ class CsvImport
 
   # already_imported: a :matched row whose match is the transaction imported before with
   # the same FITID. It is shown as matched and writes nothing.
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, :fitid, :already_imported, keyword_init: true) do
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, :fitid, :already_imported, :rule_payee_id, keyword_init: true) do
     # True when confirming writes this row: a new row, or a match to a transaction the user entered.
     def writes? = status == :new || (status == :matched && !already_imported)
   end
@@ -361,18 +361,25 @@ class CsvImport
       first_by_key = named.group_by { |row| NameCheck.key(row.payee) }.transform_values(&:first)
       originals = first_by_key.keys
       remembered = remembered_payees(budget, originals)
-      names = originals.to_h { |key| [ key, remembered[key] || clean_payee(first_by_key[key].payee) ] }
+      # [engineering] #417 A renaming rule picks the payee before the remembered
+      # and the cleaned name. row.payee_original keeps the bank text, so a re-import
+      # still matches by FITID or date and amount, never by the payee name.
+      matcher = PayeeRenameRule::Matcher.new(budget)
+      ruled = originals.to_h { |key| [ key, matcher.payee_for(first_by_key[key].payee) ] }.compact
+      names = originals.to_h { |key| [ key, ruled[key]&.name || remembered[key] || clean_payee(first_by_key[key].payee) ] }
       payees_by_key = budget.payees.not_deleted.where(transfer_account_id: nil).order(:id).to_a.group_by { |p| NameCheck.key(p.name) }
       # The same choice as Payee.named: the exact spelling, then the lowest id.
       payees = names.values.uniq.to_h do |name|
         candidates = payees_by_key.fetch(NameCheck.key(name), [])
         [ name, candidates.find { |p| p.name == name } || candidates.first ]
       end
-      categories, inflow_categories = usual_categories(budget, payees.values.compact.uniq, inflow_category)
+      categories, inflow_categories = usual_categories(budget, (payees.values + ruled.values).compact.uniq, inflow_category)
       named.each do |row|
         row.payee_original = row.payee
-        name = names.fetch(NameCheck.key(row.payee))
-        payee = payees[name]
+        key = NameCheck.key(row.payee)
+        name = names.fetch(key)
+        payee = ruled[key] || payees[name]
+        row.rule_payee_id = ruled[key]&.public_id
         row.payee = payee ? payee.name : name
         row.category = payee && (row.amount.to_i.positive? ? inflow_categories : categories)[payee.id]
       end

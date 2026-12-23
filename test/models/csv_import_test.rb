@@ -426,4 +426,76 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal "line one\nline two", rows.first.memo
     assert_empty plan(text).problems
   end
+
+  # #417 payee renaming rules on import. [reference] fixtures/undocumented/payees/renaming_rule/import_applies_rule.json
+  def ruled_store!
+    store = categorized!("AUD Store", two_categories.first, count: 2)
+    store.rename_rules.create!(operator: "contains", text: "AUD Import Store")
+    store
+  end
+
+  test "[reference] a renaming rule gives the new row its payee and that payee's usual category" do
+    store = ruled_store!
+    row = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n").rows.first
+    assert_equal [ "AUD Store", two_categories.first.id, "Aud Import Store" ], [ row.payee, row.category&.id, row.payee_original ]
+    assert_equal store.name, row.payee
+  end
+
+  test "[engineering] a rule beats the remembered payee and the cleaned name" do
+    ruled_store!
+    other = @plan.payees.create!(name: "Remembered")
+    enter!(-1_000, @day - 5, payee: other, import_id: "CSV:old", import_payee_name_original: "Aud Import Store")
+    assert_equal "AUD Store", plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n").rows.first.payee
+  end
+
+  test "[engineering] without a rule the payee is unchanged" do
+    categorized!("AUD Store", two_categories.first)
+    row = plan("Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n").rows.first
+    assert_equal "Aud Import Store", row.payee
+    assert_nil row.category
+  end
+
+  test "[engineering] a bank file goes through the same rule" do
+    ruled_store!
+    qif = "!Type:Bank\nD10/15/2026\nT-4.50\nPAud Import Store\n^\n"
+    converted = BankFileImport.convert(qif, filename: "a.qif", date_format: :us)
+    row = CsvImport.plan(converted.csv, account: @account, date_format: :iso, bank_file: true).rows.first
+    assert_equal [ "AUD Store", two_categories.first.id ], [ row.payee, row.category&.id ]
+  end
+
+  test "[engineering] a re-import matches by import id, not by the payee name, and adds no duplicates" do
+    ruled_store!
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n"
+    settings = { date_format: "iso", amount_format: "point" }
+    draft = ImportDraft.create!(user: @user, budget: @plan, account: @account, filename: "a.csv", data: csv, settings_json: settings.to_json)
+    digest = CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "s", token: "t")
+    CsvImportCommit.new(budget: @plan, account: @account, draft: draft, user: @user, history: history, digest: digest).call
+    saved = @plan.transactions.find_by!(import_id: "CSV:-4500:2026-10-15:1")
+    assert_equal [ "AUD Store", "Aud Import Store", two_categories.first.id ], [ saved.payee.name, saved.import_payee_name_original, saved.category_id ]
+    saved.payee.update!(name: "Renamed Store")
+    again = plan(csv)
+    assert_equal({ skipped: 1 }, again.counts)
+    assert_equal 1, @plan.transactions.where(import_id: "CSV:-4500:2026-10-15:1").count
+  end
+
+  test "legacy exact names preserve rule owner" do
+    first = @plan.payees.create!(name: "AUD Store")
+    second = @plan.payees.create!(name: "AUD Store 2")
+    second.update_column(:name, first.name)
+    rule = second.rename_rules.create!(operator: "contains", text: "Import")
+    assert_equal second.id, PayeeRenameRule::Matcher.new(@plan).payee_for("Aud Import Store").id
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n"
+    settings = { date_format: "iso", amount_format: "point" }
+    draft = ImportDraft.create!(user: @user, budget: @plan, account: @account, filename: "a.csv", data: csv, settings_json: settings.to_json)
+    digest = CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+    rule.update!(payee: first)
+    assert_not_equal digest, CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+    rule.update!(payee: second)
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "s", token: "t")
+    CsvImportCommit.new(budget: @plan, account: @account, draft: draft, user: @user, history: history, digest: digest).call
+    saved = @plan.transactions.find_by!(import_id: "CSV:-4500:2026-10-15:1")
+    assert_equal second.id, saved.payee_id
+    assert_equal "Aud Import Store", saved.import_payee_name_original
+  end
 end

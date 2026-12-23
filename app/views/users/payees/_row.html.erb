@@ -21,6 +21,30 @@
   <% else %>
     <%= button_to "Hide", hide_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, class: "btn btn--secondary", form_class: "payee-list__action", aria: { label: "Hide #{payee.name}" } %>
   <% end %>
+  <% rule_error = flash[:rule_error] if flash[:rule_error] && flash[:rule_error]["payee"] == payee.public_id %>
+  <section class="payee-rules" aria-label="Renaming rules for <%= payee.name %>">
+    <h3 class="payee-rules__title">Renaming</h3>
+    <p class="field__hint">Imported payees that match these rules will be renamed.</p>
+    <ul class="payee-rules__list" aria-label="Renaming rules for <%= payee.name %>">
+      <% payee.rename_rules.each do |rule| %>
+        <li class="payee-rules__rule">
+          <%= form_with url: users_budget_payee_rename_rule_path(@budget.public_id, payee.public_id, rule.id), method: :patch, scope: :rename_rule, class: "payee-rules__form", data: { controller: "auto-submit" } do |f| %>
+            <%= f.select :operator, PayeeRenameRule::LABELS.map { |value, label| [ label, value ] }, { selected: rule.operator }, class: "field__input", aria: { label: "Rule type for #{rule.text}" }, data: { action: "change->auto-submit#submit" } %>
+            <span class="payee-rules__text"><%= rule.text %></span>
+          <% end %>
+          <%= button_to "Remove renaming rule", users_budget_payee_rename_rule_path(@budget.public_id, payee.public_id, rule.id), method: :delete, class: "btn btn--secondary", form_class: "payee-list__action", aria: { label: "Remove renaming rule #{rule.operator} #{rule.text} from #{payee.name}" } %>
+        </li>
+      <% end %>
+    </ul>
+    <%= form_with url: users_budget_payee_rename_rules_path(@budget.public_id, payee.public_id), method: :post, scope: :rename_rule, class: "payee-rules__form payee-rules__add" do |f| %>
+      <%= f.select :operator, PayeeRenameRule::LABELS.map { |value, label| [ label, value ] }, { selected: rule_error ? rule_error["operator"] : "contains" }, class: "field__input", aria: { label: "New rule type for #{payee.name}" } %>
+      <div class="field<%= ' field--invalid' if rule_error %>">
+        <%= f.text_field :text, value: rule_error&.dig("text"), class: "field__input", maxlength: PayeeRenameRule::MAX_TEXT_LENGTH, autocomplete: "off", aria: { label: "New renaming rule text for #{payee.name}", invalid: (rule_error ? "true" : nil) } %>
+        <% if rule_error %><span class="field__error" role="alert"><%= rule_error["message"] %></span><% end %>
+      </div>
+      <button type="submit" class="btn btn--secondary" aria-label="Add a renaming rule to <%= payee.name %>">Add a renaming rule</button>
+    <% end %>
+  </section>
   <details class="payee-list__suggestions">
     <summary>Category suggestions for manual transactions: <%= payee.manual_category_suggestions? ? "On" : "Off" %></summary>
     <p class="field__hint">This setting affects new manual transactions only. You can always choose a category yourself.</p>

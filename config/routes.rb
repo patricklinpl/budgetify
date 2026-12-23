@@ -58,6 +58,7 @@ Rails.application.routes.draw do
           patch :unhide
           patch :manual_category_suggestions
         end
+        resources :rename_rules, only: %i[create update destroy], controller: "payee_rename_rules"
         collection do
           post :combine
           post :delete_unused
