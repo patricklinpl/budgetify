@@ -29,6 +29,7 @@ Rails.application.routes.draw do
   end
   root "landing_pages#show"
   namespace :users do
+    resource :time_zone, only: :update
     resources :budgets, only: %i[index show create update], param: :public_id do
       post "undo", to: "undo#undo", as: :undo
       post "redo", to: "undo#redo", as: :redo

@@ -271,3 +271,19 @@
   content: attr(data-initial);
   font-size: var(--font-size-lg);
 }
+
+.account-time-zone {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.account-time-zone .field {
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 0;
+}
+
+.account-time-zone .field__hint { margin: var(--space-1) 0 0; }
+.account-time-zone .btn, .account-time-zone .field__input { min-height: 44px; }

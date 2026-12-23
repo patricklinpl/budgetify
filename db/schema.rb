@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_023500) do
   create_table "accounts", force: :cascade do |t|
     t.integer "budget_id", null: false
     t.string "public_id", null: false
@@ -393,6 +393,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
     t.string "password_digest"
     t.integer "sign_in_count", default: 0, null: false
     t.integer "server_knowledge", default: 0, null: false
+    t.string "time_zone"
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
     t.index ["public_id"], name: "index_users_on_public_id", unique: true
   end
