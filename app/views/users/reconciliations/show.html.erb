@@ -18,7 +18,8 @@
     (uncleared <%= milliunits_text(@account.uncleared_balance) %>, working <%= milliunits_text(@account.balance) %>)
   </p>
   <% if @review %>
-    <h2>Difference</h2>
+    <% review_only = !@review[:difference].zero? && !@confirm_adjustment %>
+    <h2><%= @confirm_adjustment && !@review[:difference].zero? ? "Confirm adjustment" : "Difference" %></h2>
     <dl class="reconcile-page__difference">
       <dt>Your balance</dt><dd><%= milliunits_text(@review[:entered]) %></dd>
       <dt>Cleared balance</dt><dd><%= milliunits_text(@account.cleared_balance) %></dd>
@@ -26,12 +27,15 @@
     </dl>
     <%= form_with url: users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form", data: { turbo: false } do %>
       <input type="hidden" name="answer" value="no">
-      <input type="hidden" name="step" value="finish">
+      <input type="hidden" name="step" value="<%= review_only ? "confirm_adjustment" : "finish" %>">
       <input type="hidden" name="balance" value="<%= @entered %>">
       <input type="hidden" name="reconciled_stamp" value="<%= @stamp %>">
       <% if @review[:difference].zero? %>
         <p>The balances match. No adjustment is needed.</p>
         <button class="btn btn--primary" type="submit">Finish reconciling</button>
+      <% elsif review_only %>
+        <p>Compare the cleared transactions in your register with your bank statement before adding an adjustment.</p>
+        <button class="btn btn--primary" type="submit">Next</button>
       <% else %>
         <p>One adjustment for the difference is recorded as reconciled<%= @account.reconciliation_moves_ready_to_assign? ? " in Ready to Assign" : " with no category" %>.</p>
         <button class="btn btn--primary" type="submit">Create Adjustment &amp; Finish</button>

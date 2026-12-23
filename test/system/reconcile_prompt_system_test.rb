@@ -78,10 +78,78 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
       settled_click_button "Review difference"
     end
     assert_text "-$5.00"
+    assert_no_button "Create Adjustment & Finish"
+    settled_click_button "Next"
+    assert_selector "h2", exact_text: "Confirm adjustment"
     settled_click_button "Create Adjustment & Finish"
     assert_text "Reconciled. One adjustment of -$5.00 was recorded."
     assert_text "Reconciled a few seconds ago"
     assert_equal [ 95_000, -55_000, 40_000 ], balances
+  end
+
+  test "REC-02 compare and Next do not write; Cancel preserves the ledger and final confirmation writes once" do
+    @account = @plan.accounts.create!(name: "Checking", type: "checking")
+    writer = TransactionWriter.new(@plan)
+    [ [ 995_000, "cleared" ], [ -20_000, "uncleared" ] ].each do |amount, cleared|
+      writer.persist_new!(writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601,
+        "amount" => amount, "payee_name" => "Synthetic #{cleared}", "cleared" => cleared))
+    end
+    register = users_budget_account_transactions_path(@plan.public_id, @account.public_id)
+    baseline = @account.transactions.order(:id).map(&:attributes)
+    undo_count = UndoStep.where(budget: @plan).count
+
+    2.times do |attempt|
+      visit register
+      open_prompt
+      within("#reconcile-popover") do
+        settled_click_button "No"
+        fill_in "What is your current account balance?", with: "990"
+        settled_click_button "Review difference"
+      end
+      assert_current_path users_budget_account_reconciliation_path(@plan.public_id, @account.public_id)
+      assert_selector "h2", exact_text: "Difference"
+      assert_text "-$5.00"
+      assert_text "Compare the cleared transactions"
+      assert_no_button "Create Adjustment & Finish"
+      save_rec02_proof("comparison") if attempt.zero?
+      settled_click_button "Next"
+      assert_selector "h2", exact_text: "Confirm adjustment"
+      assert_text "-$5.00"
+      assert_button "Create Adjustment & Finish"
+      save_rec02_proof("confirmation") if attempt.zero?
+      assert_equal baseline, @account.transactions.order(:id).map(&:attributes)
+      assert_nil @account.reload.last_reconciled_at
+      assert_equal [ 995_000, -20_000, 975_000 ], balances
+
+      if attempt.zero?
+        settled_click_link "Cancel"
+        visit register
+        assert_text "Not Yet Reconciled"
+        assert_equal baseline, @account.transactions.order(:id).map(&:attributes)
+        assert_equal [ 995_000, -20_000, 975_000 ], balances
+        assert_equal undo_count, UndoStep.where(budget: @plan).count
+        save_rec02_proof("cancelled")
+      else
+        assert_difference -> { UndoStep.where(budget: @plan).count }, 1 do
+          settled_click_button "Create Adjustment & Finish"
+          assert_text "Reconciled. One adjustment of -$5.00 was recorded."
+        end
+        assert_equal [ 990_000, -20_000, 970_000 ], balances
+        assert_equal(-5_000, @account.transactions.not_deleted.where(memo: Account::RECONCILIATION_MEMO).sole.amount)
+        settled_click_link "Show Reconciled"
+        assert_text "Reconciliation Balance Adjustment"
+        save_rec02_proof("finished")
+        settled_click_button "Undo"
+        assert_text "Undid reconciling the account."
+        assert_equal [ 995_000, -20_000, 975_000 ], balances
+        assert_empty @account.transactions.not_deleted.where(memo: Account::RECONCILIATION_MEMO)
+      end
+    end
+  end
+
+  def save_rec02_proof(name)
+    dir = ENV["REC02_PROOF"]
+    save_screenshot(File.join(dir, "rec02-#{name}.png")) if dir
   end
 
   test "[reference] the prompt is an anchored popover with a pointer over the register, not a modal" do
