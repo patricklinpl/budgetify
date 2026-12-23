@@ -60,12 +60,11 @@ class Transaction < ApplicationRecord
   # MonthSummary.income via the internal Inflow category).
   def apply_amounts!(sign)
     delta = amount.to_i * sign
+    part = cleared == "uncleared" ? :uncleared_balance : :cleared_balance
+    # #442 the shared range check, before any total changes.
+    AmountRange.check!(account.balance + delta, account[part] + delta, message: AmountRange::ACCOUNT_BALANCE)
     account.balance += delta
-    if cleared == "uncleared"
-      account.uncleared_balance += delta
-    else
-      account.cleared_balance += delta
-    end
+    account[part] += delta
     account.save!
 
     # #66 LOAN-08 (#302) [reference, captured 2026-12-02]: a nonzero row that

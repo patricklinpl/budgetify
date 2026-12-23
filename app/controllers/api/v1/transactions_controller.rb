@@ -136,12 +136,6 @@ module Api
           transaction: TransactionSerializer.detail_as_json(transaction.reload),
           server_knowledge: plan.reload.server_knowledge
         } }, status: :created
-      rescue MonthCategory::ActivityOutOfRange => error
-        # Bulk uses one write transaction per item; do not turn its existing
-        # partial-success behavior into an apparent atomic refusal.
-        raise if params[:transactions].present?
-
-        render_bad_request(error.message)
       end
 
       # PUT /v1/plans/:plan_id/transactions/:transaction_id - update one
@@ -163,8 +157,6 @@ module Api
           transaction: TransactionSerializer.detail_as_json(transaction.reload),
           server_knowledge: plan.reload.server_knowledge
         })
-      rescue MonthCategory::ActivityOutOfRange => error
-        render_bad_request(error.message)
       end
 
       # PATCH /v1/plans/:plan_id/transactions - bulk update by id or
@@ -208,8 +200,6 @@ module Api
           duplicate_import_ids: [],
           server_knowledge: plan.reload.server_knowledge
         })
-      rescue MonthCategory::ActivityOutOfRange => error
-        render_bad_request(error.message)
       end
 
       # DELETE /v1/plans/:plan_id/transactions/:transaction_id - soft
@@ -235,35 +225,47 @@ module Api
           seen = []
           created = []
           duplicate_import_ids = []
-          attributes_list.each do |attributes|
-            import_id = attributes["import_id"]
-            transaction = nil
-            duplicate = false
-            # One write transaction per entry, as in single create: the payee
-            # lookup and the insert cannot straddle a concurrent payee write.
-            # Entries still succeed or fail one at a time, as before.
-            Transaction.transaction do
-              transaction = writer.build(attributes, true)
+          refused = nil
+          # #442 [engineering] An entry that would put a stored total outside the
+          # amount range (TransactionWriter::OutOfRange) rolls back the whole request,
+          # earlier entries included, and answers 400. Any other refused entry
+          # keeps the earlier behavior: the entries before it stay written.
+          Transaction.transaction do
+            attributes_list.each do |attributes|
+              import_id = attributes["import_id"]
+              transaction = nil
+              duplicate = false
+              # One savepoint per entry, as in single create: the payee lookup
+              # and the insert cannot straddle a concurrent payee write.
+              Transaction.transaction(requires_new: true) do
+                transaction = writer.build(attributes, true)
 
-              # import_id dedupe is per account, including repeats within
-              # the same bulk request (spec: NewTransaction.import_id).
-              if import_id.present? &&
-                 (seen.include?([ transaction.account_id, import_id ]) ||
-                  plan.transactions.not_deleted.exists?(account: transaction.account, import_id: import_id))
-                duplicate = true
-              else
-                writer.persist_new!(transaction)
+                # import_id dedupe is per account, including repeats within
+                # the same bulk request (spec: NewTransaction.import_id).
+                if import_id.present? &&
+                   (seen.include?([ transaction.account_id, import_id ]) ||
+                    plan.transactions.not_deleted.exists?(account: transaction.account, import_id: import_id))
+                  duplicate = true
+                else
+                  writer.persist_new!(transaction)
+                end
               end
-            end
 
-            if duplicate
-              duplicate_import_ids << import_id
-              next
-            end
+              if duplicate
+                duplicate_import_ids << import_id
+                next
+              end
 
-            seen << [ transaction.account_id, import_id ] if import_id.present?
-            created << transaction
+              seen << [ transaction.account_id, import_id ] if import_id.present?
+              created << transaction
+            rescue TransactionWriter::Invalid => error
+              raise if error.is_a?(TransactionWriter::OutOfRange)
+
+              refused = error
+              break
+            end
           end
+          raise refused if refused
 
           render json: { data: {
             transaction_ids: created.map(&:public_id),
