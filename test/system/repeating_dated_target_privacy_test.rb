@@ -29,7 +29,19 @@ class RepeatingDatedTargetPrivacyTest < ApplicationSystemTestCase
       assert_equal "2026-12-31", find_field("Custom: due date").value
       assert_field "Repeat every (months)", with: "2"
       page.driver.browser.manage.window.resize_to(390, 844)
-      assert_equal true, page.evaluate_script("[...document.querySelectorAll('#target_custom_date, #target_repeat_interval')].every(e => e.getBoundingClientRect().right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth")
+      containment = page.evaluate_script(<<~JS)
+        (() => {
+          const controls = [...document.querySelectorAll('#target_custom_date, #target_repeat_interval')].map(control => {
+            const { left, right, width } = control.getBoundingClientRect();
+            return { id: control.id, left, right, width };
+          });
+          const viewportWidth = innerWidth;
+          const documentWidth = document.documentElement.scrollWidth;
+          return (controls.every(control => control.right <= viewportWidth) && documentWidth <= viewportWidth)
+            || { viewportWidth, documentWidth, controls };
+        })()
+      JS
+      assert_equal true, containment, "Expected both dated target controls and document to fit the viewport"
       page.driver.browser.manage.window.resize_to(1400, 1257)
       visit preview
       assert_selector "html[data-amounts-masked]", visible: :all
