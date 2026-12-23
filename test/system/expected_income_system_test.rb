@@ -169,7 +169,10 @@ class ExpectedIncomeSystemTest < ApplicationSystemTestCase
       visit settings_users_budget_path(plan.public_id)
       assert_selector "[data-controller~=dialog][data-dialog-ready]"
       settled_click_button "Fresh Start…"
-      within("dialog[open]") { settled_click_button "Create fresh plan" }
+      within("dialog[open]") do
+        fill_in "New Plan Name", with: "Income Fresh Start"
+        settled_click_button "Create fresh plan"
+      end
       assert_text "Fresh Start created a new plan"
       fresh = user.budgets.where(name: "Income Fresh Start").sole
       assert_not_equal plan.public_id, fresh.public_id
