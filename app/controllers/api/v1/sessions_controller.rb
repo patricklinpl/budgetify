@@ -20,6 +20,7 @@ module Api
           }
         }, status: :unauthorized unless user
 
+        user.adopt_browser_time_zone(params[:time_zone])
         user.increment!(:sign_in_count)
         user_session = user.sessions.create!(ip_address: request.remote_ip, user_agent: request.user_agent)
         session_token = user_session.generate_api_token!

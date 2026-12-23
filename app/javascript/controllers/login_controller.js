@@ -19,7 +19,11 @@ export default class extends Controller {
       const response = await fetch(this.formTarget.action, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ email: this.emailTarget.value, password: this.passwordTarget.value })
+        body: JSON.stringify({
+          email: this.emailTarget.value,
+          password: this.passwordTarget.value,
+          time_zone: globalThis.Intl?.DateTimeFormat().resolvedOptions().timeZone
+        })
       })
       const payload = await response.json()
 

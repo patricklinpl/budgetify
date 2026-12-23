@@ -43,5 +43,16 @@
       <p class="plan-new__audience" id="new_plan_audience">Only you can see this plan. Budgetify does not share plans with anyone, and creating one sends no invitation.</p>
       <button type="submit" class="btn btn--primary">Create plan</button>
     <% end %>
+
+    <%= form_with url: users_time_zone_path, method: :patch, id: "time-zone", class: "plan-settings__form account-time-zone" do %>
+      <div class="field">
+        <label class="field__label" for="time_zone">Account time zone</label>
+        <%= select_tag :time_zone, options_for_select(User::TIME_ZONES, Current.user.calendar_zone),
+              class: "field__input", aria: { describedby: "time_zone_hint" } %>
+        <p id="time_zone_hint" class="field__hint">This sets today’s date and when scheduled transactions are due across all your plans.</p>
+        <% if alert %><p role="alert" class="field__error"><%= alert %></p><% end %>
+      </div>
+      <button type="submit" class="btn btn--secondary">Save time zone</button>
+    <% end %>
   </section>
 </main>

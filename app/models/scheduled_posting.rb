@@ -18,10 +18,11 @@
 # closed, whose lines do not add up to the amount, or whose plan is deleted,
 # are left as they are [engineering]. No Undo step is recorded [engineering].
 class ScheduledPosting
-  def self.run!(on: Date.current) = new(on).run!
+  def self.run!(on: nil) = new(on).run!
 
   def initialize(on)
     @on = on
+    @instant = Time.current.utc
   end
 
   def run!
@@ -35,7 +36,10 @@ class ScheduledPosting
 
   private
     def due_ids
-      ScheduledTransaction.not_deleted.where(date_next: ..@on).order(:date_next, :id).pluck(:id)
+      # Include tomorrow where midnight has already passed east of UTC.
+      # Recheck the owner's actual date inside the posting transaction.
+      latest = @on || (@instant + 14.hours).to_date
+      ScheduledTransaction.not_deleted.where(date_next: ..latest).order(:date_next, :id).pluck(:id)
     end
 
     # One database transaction per schedule. The id list may be stale by now
@@ -45,14 +49,14 @@ class ScheduledPosting
     def post(id)
       ScheduledTransaction.transaction do
         scheduled = ScheduledTransaction.lock.find_by(id: id)
-        next unless scheduled && postable?(scheduled)
+        next unless scheduled && !scheduled.deleted && !scheduled.budget.deleted
 
-        ScheduledEntry.new(scheduled.budget).post_due!(scheduled, on: @on)
+        Time.use_zone(scheduled.budget.user.calendar_zone) do
+          today = @on || @instant.in_time_zone.to_date
+          next if scheduled.date_next > today || scheduled.account.deleted || ScheduledEntry.refusal(scheduled)
+
+          ScheduledEntry.new(scheduled.budget).post_due!(scheduled, on: today)
+        end
       end
-    end
-
-    def postable?(scheduled)
-      return false if scheduled.deleted || scheduled.date_next > @on || scheduled.budget.deleted
-      !scheduled.account.deleted && ScheduledEntry.refusal(scheduled).nil?
     end
 end

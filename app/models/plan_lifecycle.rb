@@ -43,8 +43,7 @@ class PlanLifecycle
   # Name for an archived plan: "<base> (archived YYYY-MM-DD)". An existing
   # archive suffix is replaced, not nested, and the base is shortened if
   # needed so the result always fits MAX_NAME_LENGTH and can be saved again.
-  # The date is the server's current date (Rails time zone), not the
-  # user's; per-user time zones are not modeled.
+  # Web requests supply the owner's local date through Time.zone.
   def self.archived_name(name, on: Date.current)
     suffix = " (archived #{on.iso8601})"
     base = name.sub(ARCHIVED_SUFFIX, "")
