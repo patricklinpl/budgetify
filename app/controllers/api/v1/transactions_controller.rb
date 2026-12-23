@@ -163,6 +163,8 @@ module Api
           transaction: TransactionSerializer.detail_as_json(transaction.reload),
           server_knowledge: plan.reload.server_knowledge
         })
+      rescue MonthCategory::ActivityOutOfRange => error
+        render_bad_request(error.message)
       end
 
       # PATCH /v1/plans/:plan_id/transactions - bulk update by id or
@@ -206,6 +208,8 @@ module Api
           duplicate_import_ids: [],
           server_knowledge: plan.reload.server_knowledge
         })
+      rescue MonthCategory::ActivityOutOfRange => error
+        render_bad_request(error.message)
       end
 
       # DELETE /v1/plans/:plan_id/transactions/:transaction_id - soft
