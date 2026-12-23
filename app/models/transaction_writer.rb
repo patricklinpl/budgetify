@@ -33,6 +33,9 @@ class TransactionWriter
   # unlinking, and a new date, memo, cleared state, approval or flag work from
   # either side. Same wording style as SPLIT_TRANSFER_LOCKED.
   SPLIT_PAIR_LOCKED = "This row is the other side of a split in %<account>s. Change its amount or transfer account from that split; nothing was changed.".freeze
+  # #483 A payee name never makes or breaks a transfer; the transfer payee's id
+  # (or transfer_account_id) does.
+  PAYEE_NAME_TRANSFER = "A payee name cannot make a transfer. To transfer, send the account's transfer payee as payee_id. Nothing was changed.".freeze
   STALE_SPLIT_TRANSFER = "This transaction is now a split. Open the split editor to make changes. Nothing was changed.".freeze
   TRANSFER_RECONCILED = "The other side of this transfer in %<account>s is reconciled. Unreconcile that entry before changing this transfer's date, amount or account. Nothing was changed.".freeze
 
@@ -314,8 +317,16 @@ class TransactionWriter
       transaction.payee = payee
       transaction.transfer_account = payee.transfer_account
     elsif attributes["payee_name"].present?
-      transaction.payee = payee_named(attributes["payee_name"])
-      transaction.transfer_account = nil
+      payee = payee_named(attributes["payee_name"])
+      if payee.transfer_account_id
+        # Its own transfer payee's name is no change; any other is refused.
+        unless transaction.persisted? && payee == transaction.payee && transaction.transfer_account_id == payee.transfer_account_id
+          raise Invalid, PAYEE_NAME_TRANSFER
+        end
+      else
+        transaction.payee = payee
+        transaction.transfer_account = nil
+      end
     elsif attributes.key?("payee_id")
       transaction.payee = nil
       transaction.transfer_account = nil
@@ -357,6 +368,7 @@ class TransactionWriter
         sub.transfer_account = sub.payee&.transfer_account
       elsif entry["payee_name"].present?
         sub.payee = payee_named(entry["payee_name"])
+        raise Invalid, PAYEE_NAME_TRANSFER if sub.payee.transfer_account_id
       end
       if sub.transfer_account
         check_sub_transfer!(transaction, sub.transfer_account)
@@ -652,7 +664,7 @@ class TransactionWriter
 
       changed = move_to_account ||
         (attributes.key?("amount") && !attributes["amount"].nil? && attributes["amount"].to_i != transaction.amount.to_i) ||
-        (requested_target(transaction, attributes) || transaction.transfer_account) != transaction.transfer_account
+        requested_target(transaction, attributes) != transaction.transfer_account
       raise Invalid, format(SPLIT_PAIR_LOCKED, account: pair_lines.first.parent_transaction.account.name) if changed
     end
 
@@ -670,7 +682,11 @@ class TransactionWriter
         @plan.accounts.not_deleted.find_by(public_id: attributes["transfer_account_id"])
       elsif attributes["payee_id"].present?
         @plan.payees.not_deleted.find_by(public_id: attributes["payee_id"])&.transfer_account
-      elsif attributes["payee_name"].present? || attributes.key?("payee_id")
+      elsif attributes["payee_name"].present?
+        # The row's own transfer payee name keeps its transfer (#483).
+        named = @plan.payees.not_deleted.named(attributes["payee_name"]).first
+        named && named == transaction.payee && transaction.transfer_account_id && named.transfer_account_id == transaction.transfer_account_id ? transaction.transfer_account : nil
+      elsif attributes.key?("payee_id")
         nil
       else
         transaction.transfer_account

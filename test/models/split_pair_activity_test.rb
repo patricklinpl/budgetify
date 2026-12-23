@@ -111,14 +111,16 @@ class SplitPairActivityTest < ActiveSupport::TestCase
     assert row.reload.deleted
   end
 
-  test "unlinking from the side opposite a split returns the lines' activity" do
+  # #483 The row opposite a split cannot be unlinked by its payee; the split keeps its lines.
+  test "unlinking from the side opposite a split is refused and the lines' activity stays" do
     row, pair = old_split(@checking, @savings, -50_000, lines(-50_000))
-    # The Savings row stays as an uncategorized inflow, which Ready to Assign does not count.
-    assert_undoable(money: false) { written { @writer.update!(pair, { "payee_name" => "Corner shop" }, rebuild_subs: false) } }
-    written { @writer.update!(pair.reload, { "payee_name" => "Corner shop" }, rebuild_subs: false) } if row.reload.deleted == false
-    assert_equal 0, activity(@groceries)
-    assert row.reload.deleted
-    assert_equal 0, @checking.reload.balance
+    before = figures
+    [ { "payee_name" => "Corner shop" }, { "payee_id" => nil } ].each do |change|
+      error = assert_raises(TransactionWriter::Invalid) { written { @writer.update!(pair.reload, change, rebuild_subs: false) } }
+      assert_equal format(TransactionWriter::SPLIT_PAIR_LOCKED, account: "Checking"), error.message
+    end
+    assert_equal before, figures
+    assert_equal false, row.reload.deleted
   end
 
   # A split to a tracking account keeps its line categories, so its lines'
