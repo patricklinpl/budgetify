@@ -19,7 +19,7 @@ class UnusedPayeeCleanup
     end
   end
 
-  def self.call!(budget, public_ids)
+  def self.call!(budget, public_ids, history)
     ids = Array(public_ids).select { |id| id.is_a?(String) && id.present? }.uniq
     raise Invalid, EMPTY if ids.empty?
 
@@ -30,8 +30,37 @@ class UnusedPayeeCleanup
       raise Invalid, STALE if selected.size != ids.size
       raise Invalid, IN_USE if eligible(budget).where(id: selected.map(&:id)).count != selected.size
 
+      before = { ids: selected.map(&:id), fingerprint: fingerprint(selected) }
       selected.each { |payee| payee.update!(deleted: true) }
+      history.record!(kind: :delete_payees, before: before, after: {})
       selected.size
     end
+  end
+
+  # Cleanup keeps the rules attached to the tombstones. Refuse the entire
+  # step if another tab changed a payee, added a rule or reused a name.
+  def self.replay!(budget, step, undone:)
+    Payee.transaction do
+      ids = step.before.fetch("ids")
+      selected = budget.payees.where(id: ids, deleted: undone, transfer_account_id: nil).order(:id).lock.to_a
+      unless selected.size == ids.size && fingerprint(selected) == step.before.fetch("fingerprint") &&
+          (undone || eligible(budget).where(id: ids).count == ids.size)
+        raise UndoHistory::Refused, "Nothing was changed because the selected payees changed or are in use."
+      end
+
+      selected.each do |payee|
+        payee.restored_with = ids if undone
+        payee.update!(deleted: !undone)
+      end
+      step.update!(undone: undone)
+    end
+  rescue ActiveRecord::RecordInvalid
+    raise UndoHistory::Refused, "Nothing was changed because a payee name is now in use."
+  end
+
+  def self.fingerprint(selected)
+    payees = selected.map { |payee| payee.attributes.except("deleted", "knowledge", "updated_at") }
+    rules = PayeeRenameRule.where(payee_id: selected.map(&:id)).order(:id).pluck(:id, :payee_id, :operator, :text)
+    Digest::SHA256.hexdigest(JSON.generate([ payees, rules ]))
   end
 end

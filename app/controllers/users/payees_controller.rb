@@ -52,7 +52,9 @@ module Users
     end
 
     def delete_unused
-      count = UnusedPayeeCleanup.call!(@budget, params[:payee_ids])
+      count = UnusedPayeeCleanup.call!(@budget, params[:payee_ids], undo_history)
+      announce_undo_notice
+      keep_undo_history_for(users_budget_payees_path(@budget.public_id))
       redirect_to users_budget_payees_path(@budget.public_id), notice: "Deleted #{helpers.pluralize(count, 'unused payee')}."
     rescue UnusedPayeeCleanup::Invalid => e
       load_payees

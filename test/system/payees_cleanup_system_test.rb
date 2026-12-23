@@ -10,6 +10,7 @@ class PayeesCleanupSystemTest < ApplicationSystemTestCase
     writer = TransactionWriter.new(plan)
     writer.persist_new!(writer.build("account_id" => account.public_id, "date" => Date.current.iso8601, "amount" => 15_000,
       "payee_id" => used.public_id, "cleared" => "uncleared"))
+    rule = unused.first.rename_rules.create!(operator: "contains", text: "AUD Import Store")
     before = account.reload.balance
 
     visit users_sign_in_path
@@ -31,6 +32,15 @@ class PayeesCleanupSystemTest < ApplicationSystemTestCase
     assert_text "Deleted 9 unused payees."
     assert_no_field "Name of payee Fixture unused 1"
     save_screenshot(ENV.fetch("PAYEE_CLEANUP_DONE")) if ENV["PAYEE_CLEANUP_DONE"]
+    click_button "Undo"
+    assert_text "Undid deleting unused payees."
+    assert_field "Name of payee Fixture unused 1"
+    assert unused.none? { |payee| payee.reload.deleted? }
+    assert_equal rule.id, unused.first.rename_rules.reload.sole.id
+    assert_equal before, account.reload.balance
+    save_screenshot(ENV.fetch("PAYEE_CLEANUP_UNDO")) if ENV["PAYEE_CLEANUP_UNDO"]
+    click_button "Redo"
+    assert_text "Redid deleting unused payees."
     visit users_budget_payees_path(plan.public_id)
     assert_field "Name of payee Fixture Market (used)"
     assert_no_field "Name of payee Fixture unused 1"
