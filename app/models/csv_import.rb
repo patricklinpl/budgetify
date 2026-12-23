@@ -51,7 +51,7 @@ class CsvImport
 
   # already_imported: a :matched row whose match is the transaction imported before with
   # the same FITID. It is shown as matched and writes nothing.
-  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, :fitid, :already_imported, keyword_init: true) do
+  Row = Struct.new(:line, :date, :payee, :memo, :amount, :import_id, :status, :reason, :matched_transaction, :before_start, :payee_original, :category, :guarded, :fitid, :already_imported, :rule_payee_id, keyword_init: true) do
     # True when confirming writes this row: a new row, or a match to a transaction the user entered.
     def writes? = status == :new || (status == :matched && !already_imported)
   end
@@ -379,6 +379,7 @@ class CsvImport
         key = NameCheck.key(row.payee)
         name = names.fetch(key)
         payee = ruled[key] || payees[name]
+        row.rule_payee_id = ruled[key]&.public_id
         row.payee = payee ? payee.name : name
         row.category = payee && (row.amount.to_i.positive? ? inflow_categories : categories)[payee.id]
       end

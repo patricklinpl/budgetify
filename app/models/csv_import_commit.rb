@@ -32,7 +32,7 @@ class CsvImportCommit
   Outcome = Struct.new(:created, :matched, :skipped, keyword_init: true)
 
   def self.digest(plan)
-    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.category&.id, r.already_imported ] }.to_json)
+    Digest::SHA256.hexdigest(plan.rows.map { |r| [ r.line, r.date.iso8601, r.amount, r.status, r.matched_transaction&.id, r.import_id, r.payee, r.rule_payee_id, r.category&.id, r.already_imported ] }.to_json)
   end
 
   def initialize(budget:, account:, draft:, user:, history:, digest:)
@@ -89,7 +89,8 @@ class CsvImportCommit
     def add!(writer, row, outcome)
       attributes = { "account_id" => @account.public_id, "date" => row.date.iso8601, "amount" => row.amount, "memo" => row.memo,
         "cleared" => "cleared", "approved" => false, "import_id" => row.import_id,
-        "import_payee_name" => row.payee, "import_payee_name_original" => row.payee_original || row.payee, "payee_name" => row.payee,
+        "import_payee_name" => row.payee, "import_payee_name_original" => row.payee_original || row.payee,
+        "payee_id" => row.rule_payee_id, "payee_name" => row.rule_payee_id ? nil : row.payee,
         "category_id" => row.category&.public_id }.compact
       transaction = writer.persist_new!(writer.build(attributes))
       outcome.created += 1

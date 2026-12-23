@@ -478,4 +478,24 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal({ skipped: 1 }, again.counts)
     assert_equal 1, @plan.transactions.where(import_id: "CSV:-4500:2026-10-15:1").count
   end
+
+  test "legacy exact names preserve rule owner" do
+    first = @plan.payees.create!(name: "AUD Store")
+    second = @plan.payees.create!(name: "AUD Store 2")
+    second.update_column(:name, first.name)
+    rule = second.rename_rules.create!(operator: "contains", text: "Import")
+    assert_equal second.id, PayeeRenameRule::Matcher.new(@plan).payee_for("Aud Import Store").id
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n"
+    settings = { date_format: "iso", amount_format: "point" }
+    draft = ImportDraft.create!(user: @user, budget: @plan, account: @account, filename: "a.csv", data: csv, settings_json: settings.to_json)
+    digest = CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+    rule.update!(payee: first)
+    assert_not_equal digest, CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+    rule.update!(payee: second)
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "s", token: "t")
+    CsvImportCommit.new(budget: @plan, account: @account, draft: draft, user: @user, history: history, digest: digest).call
+    saved = @plan.transactions.find_by!(import_id: "CSV:-4500:2026-10-15:1")
+    assert_equal second.id, saved.payee_id
+    assert_equal "Aud Import Store", saved.import_payee_name_original
+  end
 end
