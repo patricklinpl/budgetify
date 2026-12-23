@@ -76,7 +76,9 @@ export default class extends Controller {
     source.elements.keyboard.value = ""
     if (target.moveGroup) {
       target.moveForm.elements.destination.value = target.moveGroup
+      target.moveForm.elements.placement.value = target.placement || ""
       target.moveForm.requestSubmit()
+      target.moveForm.elements.placement.value = ""
       target.moveForm.elements.destination.value = ""
     } else {
       source.elements.before.value = target.form.elements.source.value
@@ -102,6 +104,14 @@ export default class extends Controller {
 
     const moveGroup = row.dataset.planMoveGroup
     const moveForm = this.source.parentElement.querySelector("[data-plan-group-move-form]")
+    // CAT-07 lands at the group top, even over an interior category.
+    if (moveForm && !moveGroup && form?.elements.kind.value === "category" && row.dataset.group) {
+      const { top, height } = row.getBoundingClientRect()
+      if (event.clientY < top + height / 2) {
+        const header = this.element.querySelector(`tr[data-group-id="${CSS.escape(row.dataset.group)}"][data-plan-move-group]`)
+        if (header) return { row: header, moveGroup: row.dataset.group, moveForm, placement: "top" }
+      }
+    }
     if (moveForm && moveGroup && moveGroup !== this.source.dataset.planOrderScope) return { row, moveGroup, moveForm }
     return null
   }

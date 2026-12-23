@@ -11,7 +11,7 @@ module Users
 
     def update
       category = PlanCategoryMove.move!(@budget, source: params[:category_public_id], source_group: params[:source_group],
-        destination: params[:destination], history: undo_history)
+        destination: params[:destination], placement: params[:placement], history: undo_history)
       keyboard = params[:keyboard] == "1" ? "1" : nil
       path = users_budget_path(@budget.public_id, reorder_focus: category.public_id, reorder_keyboard: keyboard, reorder_move_link: keyboard)
       keep_undo_history_for(path)

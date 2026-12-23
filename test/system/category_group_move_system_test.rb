@@ -134,6 +134,42 @@ class CategoryGroupMoveSystemTest < ApplicationSystemTestCase
     end
   end
 
+  { "category_to_other_group_back" => 0, "category_with_history_back" => 10_000 }.each do |fixture, amount|
+    test "CAT-07 #{fixture} drops at the top across groups" do
+      travel_to Time.zone.local(2026, 12, 15, 12) do
+        setup_plan(assigned: amount)
+        original = category_snapshot
+        drag_vacation_to_bottom
+        assert_destination_order(needs_names + [ "Vacation" ])
+        frame("#{fixture}-start")
+        handle = find("#plan-order-#{@vacation.public_id} .plan-order__handle")
+        target = find(".budget-grid__label", exact_text: "Entertainment").ancestor("tr")
+        page.driver.browser.action.click_and_hold(handle.native).move_to(target.native, 0, -10).release.perform
+        assert_text "Moved Vacation to Wants."
+        first = [ "Vacation", "Dining out", "Entertainment", "Stuff I forgot to plan for" ]
+        assert_source_order(first)
+        assert_destination_order(needs_names)
+        assert_equal original, category_snapshot
+        value = amount.zero? ? "$0.00" : "$10.00"
+        assert_group_amounts @wants, assigned: value, activity: "$0.00", available: value
+        assert_group_amounts @needs, assigned: "$0.00", activity: "$0.00", available: "$0.00"
+        assert_selector ".shell-pill-amount", exact_text: (amount.zero? ? "$1,000.00" : "$990.00")
+        frame("#{fixture}-moved")
+        settled_click_button "Undo", exact: true
+        assert_text "Undid moving the category."
+        assert_destination_order(needs_names + [ "Vacation" ])
+        assert_equal original, category_snapshot
+        frame("#{fixture}-undo")
+        settled_click_button "Redo", exact: true
+        assert_text "Redid moving the category."
+        visit @path
+        assert_source_order(first)
+        assert_equal original, category_snapshot
+        frame("#{fixture}-redo")
+      end
+    end
+  end
+
   private
     def setup_plan(assigned:, start_first: false, activity: false)
       user = users(:one)

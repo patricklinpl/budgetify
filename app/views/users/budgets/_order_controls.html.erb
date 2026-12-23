@@ -12,5 +12,6 @@
   <%= form_with url: move_url, method: :patch, html: { hidden: true }, data: { plan_group_move_form: true } do %>
     <%= hidden_field_tag :source_group, order_scope, id: nil %>
     <%= hidden_field_tag :destination, "", id: nil %>
+    <%= hidden_field_tag :placement, "", id: nil %>
   <% end %>
 <% end %>
