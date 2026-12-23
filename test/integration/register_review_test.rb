@@ -85,16 +85,27 @@ class RegisterReviewTest < ActionDispatch::IntegrationTest
     assert_equal count, steps, "no step is recorded when every row was approved"
   end
 
-  test "[reference] reject_one.json: the row is removed at once; the same file does not bring it back" do
+  # reject_one.json did not try a re-import. A reject is a delete (is_tombstone), and
+  # [reference: payees/renaming_rule/import_applies_rule.json] shows a CSV row deleted
+  # after import being added again by the same file, so a rejected CSV row comes back once.
+  test "[reference] reject_one.json: the row is removed at once; the same CSV file adds it back once" do
     import!(CSV3)
+    imported = figures
     row = live.find { |r| r.amount == -12_500 }
     bulk("reject", [ row ])
     assert_equal "1 transaction rejected.", flash[:notice]
     assert row.reload.deleted
     assert_equal "CSV:-12500:2026-12-10:1", row.import_id
     assert_equal [ 1_002_750, 2_750, 1_000_000 ], figures
-    import!(CSV3)
-    assert_equal 2, live.count { |r| r.import_id.present? }
+    assert import!(CSV3)
+    assert row.reload.deleted, "the rejected row stays rejected"
+    back = live.select { |r| r.amount == -12_500 }
+    assert_equal [ "CSV:-12500:2026-12-10:1" ], back.map(&:import_id)
+    assert_not_equal row.id, back.first.id
+    assert_equal 3, live.count { |r| r.import_id.present? }
+    assert_equal imported, figures
+    assert_not import!(CSV3), "csv_reimport_duplicates.json: nothing to import"
+    assert_equal 3, live.count { |r| r.import_id.present? }
     assert_books
   end
 
