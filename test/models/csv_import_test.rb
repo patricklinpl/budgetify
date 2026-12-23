@@ -469,6 +469,19 @@ class CsvImportTest < ActiveSupport::TestCase
     assert_equal [ "AUD Store", two_categories.first.id ], [ row.payee, row.category&.id ]
   end
 
+  test "[engineering] #483 a file line whose payee is a transfer payee imports nothing and names the line" do
+    @plan.accounts.create!(name: "Savings", type: "savings")
+    csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Cafe,,1.00,\n2026-10-16,Transfer : Savings,,4.50,\n"
+    draft = ImportDraft.create!(user: @user, budget: @plan, account: @account, filename: "a.csv", data: csv, settings_json: { date_format: "iso", amount_format: "point" }.to_json)
+    digest = CsvImportCommit.digest(CsvImport.plan(csv, account: @account, date_format: :iso, amount_format: :point))
+    history = UndoHistory.new(user: @user, budget: @plan, session_key: "s", token: "t")
+    error = assert_raises(CsvImportCommit::Refused) do
+      CsvImportCommit.new(budget: @plan, account: @account, draft: draft, user: @user, history: history, digest: digest).call
+    end
+    assert_match(/Line 3: .*cannot make a transfer.*Nothing was imported/, error.message)
+    assert_equal 0, @plan.transactions.where(account: @account).not_deleted.count
+  end
+
   test "[engineering] a re-import matches by import id, not by the payee name, and adds no duplicates" do
     ruled_store!
     csv = "Date,Payee,Memo,Outflow,Inflow\n2026-10-15,Aud Import Store,,4.50,\n"

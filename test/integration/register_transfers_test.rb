@@ -197,4 +197,17 @@ class RegisterTransfersTest < ActionDispatch::IntegrationTest
     assert_match(/no other open account with that name/, response.body)
     assert_equal @savings.id, out.reload.transfer_account_id
   end
+
+  test "the register edit of the row opposite a split refuses a plain payee, once, and keeps the split (#483)" do
+    writer = TransactionWriter.new(@budget)
+    split = writer.persist_new!(writer.build("account_id" => @cash.public_id, "date" => @today.iso8601, "amount" => -10_000, "payee_name" => "Mixed",
+      "subtransactions" => [ { "amount" => -4_000, "payee_id" => @savings.transfer_payee.public_id }, { "amount" => -6_000, "category_id" => @groceries.public_id } ]))
+    pair = @savings.transactions.not_deleted.sole
+
+    patch tx_path(@savings, pair), params: params_for("Corner Shop", outflow: "", inflow: "40", memo: "typed")
+    assert_response :unprocessable_entity
+    assert_equal 1, response.body.scan(/Nothing was changed/i).size
+    assert_equal false, split.reload.deleted
+    assert_equal @cash.id, pair.reload.transfer_account_id
+  end
 end

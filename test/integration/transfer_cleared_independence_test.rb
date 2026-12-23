@@ -91,7 +91,7 @@ class TransferClearedIndependenceTest < ActionDispatch::IntegrationTest
     patch users_budget_account_transaction_split_path(@plan.public_id, @source.public_id, split.public_id), params: {
       split_action: "save",
       split: { outflow: "55.00", rows: {
-        "0" => { payee: @target.transfer_payee.name, outflow: "35.00" },
+        "0" => { payee: "To/From #{@target.name}", outflow: "35.00" },
         "1" => { category_id: @category.public_id, outflow: "20.00" }
       } }
     }
