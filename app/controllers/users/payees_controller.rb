@@ -98,6 +98,10 @@ module Users
       def load_payees
         all = payees.order(Arel.sql("LOWER(name)"), :id).to_a
         @payees, @hidden_payees = all.partition { |payee| !payee.hidden }
+        defaults = ManualPayeeDefaults.new(@budget).category_ids
+        categories = @budget.categories.not_deleted.where(id: defaults.values.compact, hidden: false, internal: false, payment_account_id: nil)
+          .includes(:category_group).index_by(&:id)
+        @default_categories = defaults.transform_values { |id| categories[id] }
         @unused_ids = UnusedPayeeCleanup.eligible(@budget).ids.to_set
         # Rows on the payee: transactions and the split lines of transactions
         # that are not deleted. It shows that hiding and combining keep them.

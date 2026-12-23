@@ -47,10 +47,14 @@
   </section>
   <details class="payee-list__suggestions">
     <summary>Category suggestions for manual transactions: <%= payee.manual_category_suggestions? ? "On" : "Off" %></summary>
-    <p class="field__hint">This setting affects new manual transactions only. You can always choose a category yourself.</p>
     <% if payee.manual_category_suggestions? %>
+      <p class="field__hint">Budgetify checks the last 3 transactions with <%= payee.name %> to suggest a category for new manual entries. The account and plan must agree.</p>
+      <% if (category = @default_categories[payee.id]) %>
+        <p>Current default category: <%= category.category_group.name %>: <%= category.name %></p>
+      <% end %>
       <%= button_to "Do not auto-categorize", manual_category_suggestions_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, params: { mode: "off" }, class: "btn btn--secondary", aria: { label: "Do not auto-categorize manual transactions for #{payee.name}" } %>
     <% else %>
+      <p class="field__hint">Manually select the category when you enter a transaction with <%= payee.name %>.</p>
       <%= button_to "Turn on category suggestions", manual_category_suggestions_users_budget_payee_path(@budget.public_id, payee.public_id), method: :patch, params: { mode: "on" }, class: "btn btn--secondary", aria: { label: "Turn on category suggestions for manual transactions for #{payee.name}" } %>
     <% end %>
   </details>
