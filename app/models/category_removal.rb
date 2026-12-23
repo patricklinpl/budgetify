@@ -40,11 +40,23 @@ class CategoryRemoval
   # overspent month), summed over the categories; "available_month" names the
   # month, read on fresh copies (the serializer may build unsaved month rows on
   # a loaded category). The API's impact report carries the same value.
-  def self.impact(categories)
+  #
+  # [engineering] #593: assigned and activity are summed in Ruby, exactly. SQLite's
+  # SUM overflows its integer with "integer overflow" (a 500). A total outside
+  # the signed 64-bit range raises Blocked with AmountRange::CATEGORY_MONTH,
+  # since no stored amount or API field holds it. check: false returns the
+  # exact totals anyway, for the dialogs to show beside the message.
+  def self.impact(categories, check: true)
     ids = categories.map(&:id)
     month = Date.current.beginning_of_month
     funding = CreditCardFunding.new(categories.first.budget) if categories.any?
     rows = MonthCategory.where(category_id: ids)
+    assigned, activity = rows.pluck(:budgeted, :activity).transpose.map(&:sum)
+    assigned ||= 0
+    activity ||= 0
+    if check && !(AmountRange::RANGE.cover?(assigned) && AmountRange::RANGE.cover?(activity))
+      raise Blocked, AmountRange::CATEGORY_MONTH
+    end
     {
       categories: categories.size,
       hidden_categories: categories.count(&:hidden),
@@ -54,9 +66,9 @@ class CategoryRemoval
         ScheduledSubTransaction.not_deleted.where(category_id: ids).count,
       money_movements: MoneyMovement.not_deleted.where("from_category_id IN (:ids) OR to_category_id IN (:ids)", ids: ids).count,
       targets: categories.count { |category| category.goal_type.present? || !category.goal_target.nil? },
-      assigned: rows.sum(:budgeted),
+      assigned: assigned,
       assigned_months: rows.where.not(budgeted: 0).count,
-      activity: rows.sum(:activity),
+      activity: activity,
       activity_months: rows.where("activity <> 0 OR credit_activity <> 0").count,
       available: Category.where(id: ids).includes(:category_group).sum { |category| CategorySerializer.as_json(category, month: month, funding: funding)[:balance] },
       available_month: month
@@ -99,7 +111,7 @@ class CategoryRemoval
   # amounts by month. Compared again inside the write transaction.
   def self.digest(categories)
     ids = categories.map(&:id).sort
-    impact = impact(categories)
+    impact = impact(categories, check: false)
     assigned = MonthCategory.where(category_id: ids).where.not(budgeted: 0).order(:category_id, :month).pluck(:category_id, :month, :budgeted)
     counts = impact.values_at(:categories, :transactions, :split_lines, :scheduled_transactions, :activity_months)
     Digest::SHA256.hexdigest([ ids, counts, assigned.map { |id, month, amount| [ id, month.to_s, amount ] } ].to_json)
