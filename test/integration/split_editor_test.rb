@@ -22,6 +22,42 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
   def split_path = users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
 
   def activity(category) = category.month_categories.find_by(month: @month)&.activity.to_i
+  %w[otherAsset autoLoan].each do |type|
+    test "an existing split transfer to #{type} can be edited without adding another transfer" do
+      target = @budget.accounts.create!(name: "Destination", type: type, on_budget: false)
+      savings = @budget.accounts.create!(name: "Savings", type: "savings")
+      Transaction.transaction do
+        TransactionWriter.new(@budget).update!(@transaction, {
+          "transfer_account_id" => target.public_id,
+          "category_id" => nil,
+          "subtransactions" => [
+            { "amount" => -10_000, "category_id" => @groceries.public_id },
+            { "amount" => -20_000, "category_id" => @dining.public_id }
+          ]
+        }, rebuild_subs: true, api_rules: true)
+      end
+      mirror = @transaction.reload.transfer_transaction
+      get edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
+      assert_response :success
+      assert_select "input[name='split[rows][0][outflow]'][value='10.00']"
+
+      patch split_path, params: split_params(rows: [ row(nil, outflow: "10").merge(payee: "To/From Savings"), row(@dining, outflow: "20") ])
+      assert_response :unprocessable_entity
+      assert_includes response.body, "This transaction already transfers the full amount. Use categories instead of another transfer in the split."
+      assert_empty savings.transactions
+      assert_equal(-10_000, activity(@groceries))
+
+      patch split_path, params: split_params(total_outflow: "40", rows: [ row(@groceries, outflow: "15"), row(@dining, outflow: "25") ])
+      assert_redirected_to users_budget_account_transactions_path(@budget.public_id, @account.public_id)
+      assert_equal mirror, @transaction.reload.transfer_transaction
+      assert_equal @transaction, mirror.reload.transfer_transaction
+      assert_equal 40_000, mirror.amount
+      assert_equal(-40_000, @account.reload.balance)
+      assert_equal(-15_000, activity(@groceries))
+      assert_equal(-25_000, activity(@dining))
+    end
+  end
+
 
   def row(category, outflow: "", inflow: "", memo: "") = { category_id: category&.public_id.to_s, memo: memo, outflow: outflow, inflow: inflow }
 
