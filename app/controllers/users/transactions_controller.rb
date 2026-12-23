@@ -644,8 +644,7 @@ module Users
         @category_choice = nil
       end
 
-      # On POST, check only this payee. The two ranked lookups are for rendering
-      # the suggestions for all payees, not for validating a single selection.
+      # On POST, check only this payee.
       def current_suggestion?
         name = @form[:payee].downcase
         return false if PayeeText.transfer?(name)
@@ -657,8 +656,7 @@ module Users
         payee_id = payees_with_category_suggestions.where(id: saved_as).pick(:id)
         return false unless payee_id
 
-        history = payee_category_history.where(payee_id: payee_id).order(date: :desc, created_at: :desc, id: :desc)
-        history.pick(:category_id) == category.id && history.where(account_id: @account.id).pick(:category_id) == category.id
+        ManualPayeeDefaults.new(@budget).category_ids(account: @account, payee_id: payee_id)[payee_id] == category.id
       end
 
       # False only for a memo-only edit. Every other field keeps the warning.
@@ -862,17 +860,6 @@ module Users
         @budget.payees.not_deleted.where(transfer_account_id: nil, hidden: false, manual_category_suggestions: true)
       end
 
-      def payee_category_history
-        @budget.transactions.not_deleted.where(transfer_account_id: nil, loan_kind: nil, opening_balance: false)
-               .where.not(payee_id: nil)
-      end
-
-      def last_category_by_payee(scope)
-        ranked = scope.select(:payee_id, :category_id,
-          Arel.sql("ROW_NUMBER() OVER (PARTITION BY payee_id ORDER BY date DESC, created_at DESC, id DESC) AS usage_rank"))
-        Transaction.from(ranked, :transactions).where(usage_rank: 1).pluck(:payee_id, :category_id).to_h
-      end
-
       def category_options
         @category_options ||= begin
           options = PlanOrder.categories(@budget.categories.not_deleted.where(internal: false, payment_account_id: nil)).includes(:category_group).to_a
@@ -901,25 +888,13 @@ module Users
       end
       helper_method :category_options
 
-      # #60 TX-01 [reference, captured 2026-12-15]: picking an existing payee in
-      # Add Transaction fills Category with that payee's last-used category.
-      # Only the unambiguous case is offered: when this account's last category
-      # for the payee and the plan-wide last category disagree, the payee is
-      # left out (the reference's rule there is unverified, fixture
-      # transactions/payee/autofill_existing_payee.json). Hidden/deleted
-      # categories are never filled.
+      # #60 TX-01, #579 PAYEE-02. Hidden/deleted categories are never filled.
       def payee_last_categories
         @payee_last_categories ||= begin
-          base = payee_category_history
-          plan_last = last_category_by_payee(base)
-          account_last = last_category_by_payee(base.where(account_id: @account.id))
+          defaults = ManualPayeeDefaults.new(@budget).category_ids(account: @account)
           options_by_id = category_options.index_by(&:id)
           payees_with_category_suggestions.order(:id).filter_map do |payee|
-            plan_category_id = plan_last[payee.id]
-            next unless plan_category_id
-            account_category_id = account_last[payee.id]
-            next unless account_category_id == plan_category_id
-            category = options_by_id[plan_category_id]
+            category = options_by_id[defaults[payee.id]]
             [ payee.name, category.public_id ] if category && !category.hidden?
           end.group_by { |name, _| NameCheck.key(name) }
         end
