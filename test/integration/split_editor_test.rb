@@ -43,6 +43,7 @@ class SplitEditorTest < ActionDispatch::IntegrationTest
 
       patch split_path, params: split_params(rows: [ row(nil, outflow: "10").merge(payee: "To/From Savings"), row(@dining, outflow: "20") ])
       assert_response :unprocessable_entity
+      assert_includes response.body, "This transaction already transfers the full amount. Use categories instead of another transfer in the split."
       assert_empty savings.transactions
       assert_equal(-10_000, activity(@groceries))
 

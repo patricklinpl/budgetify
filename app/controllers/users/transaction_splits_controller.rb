@@ -41,7 +41,7 @@ module Users
             if @transaction.transfer_account_id
               raise TransactionWriter::Invalid, stale_message unless editable_split_transfer?
               if entries.any? { |row| row[:transfer_account] }
-                raise TransactionWriter::Invalid, TransactionWriter::NESTED_TRACKING_TRANSFER
+                raise TransactionWriter::Invalid, "This transaction already transfers the full amount. Use categories instead of another transfer in the split. Nothing was changed."
               end
             end
             raise TransactionWriter::Invalid, stale_message if stale?(@transaction.sub_transactions.not_deleted.includes(:payee, :transfer_account).reorder(:id).to_a)
