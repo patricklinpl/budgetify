@@ -95,7 +95,11 @@
     <dialog id="dlg-fresh-start" class="dialog dialog--destructive" aria-labelledby="dlg-fresh-t" aria-describedby="dlg-fresh-consequence dlg-fresh-cancel-consequence" data-dialog-name="Fresh Start" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
       <div class="dialog__header"><h2 class="dialog__title" id="dlg-fresh-t">Start fresh from "<%= @budget.name %>"?</h2></div>
       <div class="dialog__body">
-        <p id="dlg-fresh-consequence">A new plan takes this plan's name. This plan stays, unchanged, as "<%= PlanLifecycle.archived_name(@budget.name) %>".</p>
+        <p id="dlg-fresh-consequence">The new plan uses the name you enter. This plan stays, unchanged, as "<%= PlanLifecycle.archived_name(@budget.name) %>".</p>
+        <div class="field">
+          <label class="field__label" for="fresh_start_name">New Plan Name</label>
+          <input class="field__input" id="fresh_start_name" name="budget[name]" form="fresh_start_form" required maxlength="<%= PlanLifecycle::MAX_NAME_LENGTH %>" data-action="input->dialog#gate change->dialog#gate">
+        </div>
         <p><strong>Carried to the new plan:</strong></p>
         <ul class="dialog__facts">
           <li>Date and currency formats</li>
@@ -118,8 +122,8 @@
         <form method="dialog" class="plan-settings__cancel-form">
           <button type="submit" class="btn btn--secondary" autofocus data-dialog-close data-action="dialog#dismiss">Cancel</button>
         </form>
-        <%= form_with url: fresh_start_users_budget_path(@budget.public_id), method: :post, class: "plan-settings__fresh-form" do %>
-          <button type="submit" class="btn btn--destructive">Create fresh plan</button>
+        <%= form_with url: fresh_start_users_budget_path(@budget.public_id), method: :post, id: "fresh_start_form", class: "plan-settings__fresh-form" do %>
+          <button type="submit" class="btn btn--destructive" data-dialog-confirm disabled>Create fresh plan</button>
         <% end %>
       </div>
     </dialog>
