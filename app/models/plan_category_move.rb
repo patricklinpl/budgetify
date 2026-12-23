@@ -16,7 +16,8 @@ class PlanCategoryMove
     budget.categories.not_deleted.where(hidden: false, internal: false, payment_account_id: nil, category_group_id: groups(budget).select(:id))
   end
 
-  def self.move!(budget, source:, source_group:, destination:, history:)
+  def self.move!(budget, source:, source_group:, destination:, history:, placement: nil)
+    raise Invalid, STALE unless [ nil, "", "top" ].include?(placement)
     raise Invalid, STALE unless [ source, source_group, destination ].all? { |value| value.is_a?(String) && value.present? }
 
     budget.with_lock do
@@ -29,8 +30,13 @@ class PlanCategoryMove
         raise Invalid, "A category with this name already exists in one of those groups."
       end
 
-      position = target.categories.not_deleted.maximum(:position).to_i + 1
-      raise Invalid, "The destination group has no available position." if position > MAX_POSITION
+      siblings = target.categories.not_deleted
+      position = if placement == "top"
+        siblings.minimum(:position).to_i - 1
+      else
+        siblings.maximum(:position).to_i + 1
+      end
+      raise Invalid, "The destination group has no available position." unless position.between?(-MAX_POSITION - 1, MAX_POSITION)
 
       neighbors = sibling_fingerprint(budget, category, [ origin.id, target.id ])
       before = image(category, neighbors)

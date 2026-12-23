@@ -92,6 +92,15 @@ class CategoryGroupMoveTest < ActionDispatch::IntegrationTest
     assert_equal "Wants", row.reload.category_group.name
   end
 
+  test "an invalid placement leaves order and history untouched" do
+    baseline = snapshot
+    patch move_path, params: { source_group: @wants.public_id, destination: @needs.public_id, placement: "middle" }
+    assert_response :see_other
+    follow_redirect!
+    assert_select "[role=alert]", text: PlanCategoryMove::STALE
+    assert_equal baseline, snapshot
+  end
+
   private
     def move_path = users_budget_category_group_move_path(@plan.public_id, @vacation.public_id)
 
