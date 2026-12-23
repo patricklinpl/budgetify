@@ -227,3 +227,78 @@ class CategoryRemovalBulkMigrationTest < ActionDispatch::IntegrationTest
       [ plan, headers, user ]
     end
 end
+
+# #484/#442: month-row totals must be checked in Ruby before the upsert, so an
+# overflowing merge refuses the deletion cleanly instead of storing a REAL in
+# SQLite. Seeded through MonthAssignment.set! and month rows, nothing mocked.
+class CategoryRemovalRangeTest < ActionDispatch::IntegrationTest
+  MIN = AmountRange::RANGE.begin
+  MAX = AmountRange::RANGE.end
+  COLUMNS = %w[budgeted activity credit_activity].freeze
+
+  test "a month-row merge that overflows refuses with CategoryRemoval::Blocked and writes nothing" do
+    COLUMNS.each do |column|
+      [ [ MAX - 10, 100 ], [ MIN + 10, -100 ] ].each do |replacement_amount, source_amount|
+        plan, headers, user, group, source, keep, month = range_plan(column, replacement_amount, source_amount)
+        cursor = plan.reload.server_knowledge
+        user_cursor = user.reload.server_knowledge
+        movements = plan.money_movements.count
+        movement_groups = plan.money_movement_groups.count
+
+        error = assert_raises(CategoryRemoval::Blocked) do
+          CategoryRemoval.delete_group!(group, replacement: keep, user: user)
+        end
+        assert_equal AmountRange::CATEGORY_MONTH, error.message
+        assert_equal "integer", sqlite_type(plan, column, keep, month)
+        assert_equal replacement_amount, MonthCategory.find_by!(category: keep, month: month).public_send(column)
+        refute group.reload.deleted?
+        refute source.reload.deleted?
+        assert_equal [ movements, movement_groups, cursor, user_cursor ],
+          [ plan.money_movements.count, plan.money_movement_groups.count, plan.reload.server_knowledge, user.reload.server_knowledge ]
+      end
+    end
+  end
+
+  test "DELETE category_groups returns the normal error envelope on an overflow" do
+    plan, headers, user, group, source, keep, month = range_plan("budgeted", MAX - 10, 100)
+    cursor = plan.reload.server_knowledge
+    delete "/v1/plans/#{plan.public_id}/category_groups/#{group.public_id}",
+      params: { replacement_category_id: keep.public_id }, headers: headers
+    assert_response :unprocessable_entity
+    assert_equal({ "id" => "422", "name" => "unprocessable_entity", "detail" => AmountRange::CATEGORY_MONTH },
+      response.parsed_body.fetch("error"))
+    assert_equal "integer", sqlite_type(plan, "budgeted", keep, month)
+    assert_equal MAX - 10, MonthCategory.find_by!(category: keep, month: month).budgeted
+    refute group.reload.deleted?
+    refute source.reload.deleted?
+    assert_equal 0, plan.money_movements.where("knowledge > ?", cursor).count
+    assert_equal cursor, plan.reload.server_knowledge
+  end
+
+  private
+    def range_plan(column, replacement_amount, source_amount)
+      user = User.create!(email_address: "range-delete-#{SecureRandom.hex(6)}@example.com", password: "password123")
+      session = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "test")
+      headers = { "Authorization" => "Bearer #{session.generate_api_token!}" }
+      plan = user.budgets.create!(name: "Range deletion plan")
+      group = plan.category_groups.create!(name: "Outgoing")
+      source = group.categories.create!(budget: plan, name: "Source")
+      keep = plan.category_groups.create!(name: "Kept").categories.create!(budget: plan, name: "Replacement")
+      month = Date.current.beginning_of_month
+      if column == "budgeted"
+        MonthAssignment.set!(budget: plan, category: keep, month: month, amount: replacement_amount, user: user)
+        MonthAssignment.set!(budget: plan, category: source, month: month, amount: source_amount, user: user)
+      else
+        keep.month_categories.create!(month: month, column => replacement_amount)
+        source.month_categories.create!(month: month, column => source_amount)
+      end
+      [ plan, headers, user, group, source, keep, month ]
+    end
+
+    def sqlite_type(plan, column, category, month)
+      MonthCategory.connection.select_value(<<~SQL.squish)
+        SELECT typeof(#{column}) FROM month_categories
+        WHERE category_id = #{category.id} AND month = #{MonthCategory.connection.quote(month)}
+      SQL
+    end
+end

@@ -147,6 +147,8 @@ class CategoryRemoval
       end
     end
     result
+  rescue TransactionWriter::OutOfRange => error
+    raise Blocked, error.message
   end
 
   private
@@ -275,28 +277,45 @@ class CategoryRemoval
       @replacement.update_column(:knowledge, budget.next_knowledge!)
     end
 
-    # Adds the deleted categories' month rows to the replacement's. A
-    # replacement row is created for every month that had a row, as
-    # find_or_initialize_by and save! did. A merged row whose sums are all
-    # zero keeps its updated_at, as a save without changes did.
+    # Adds the deleted categories' month rows to the replacement's in Ruby and
+    # checks every total before writing final values in one upsert per batch.
+    # Adding in SQLite skipped AmountRange.check!: an overflowing integer sum
+    # became a REAL and committed, so the totals are computed and checked here
+    # inside the deletion's transaction instead. A replacement row is created
+    # for every month that had a row, as find_or_initialize_by and save! did;
+    # an existing row whose source rows are all zero keeps its updated_at, as a
+    # save without changes did.
     def merge_month_rows!(rows)
+      touched = {}
       sums = rows.each_with_object({}) do |(_, month, budgeted, activity, credit), totals|
         total = totals[month] ||= [ 0, 0, 0 ]
         total[0] += budgeted
         total[1] += activity
         total[2] += credit
+        touched[month] ||= !budgeted.zero? || !activity.zero? || !credit.zero?
       end
+      existing_months = {}
+      MonthCategory.where(category_id: @replacement.id, month: sums.keys).pluck(:month, :budgeted, :activity, :credit_activity).each do |month, budgeted, activity, credit|
+        total = sums[month]
+        next unless total
+
+        existing_months[month] = true
+        total[0] += budgeted
+        total[1] += activity
+        total[2] += credit
+      end
+      sums.each_value { |budgeted, activity, credit| AmountRange.check!(budgeted, activity, credit, message: AmountRange::CATEGORY_MONTH) }
       now = Time.current
       merge = Arel.sql(<<~SQL.squish)
-        budgeted = month_categories.budgeted + excluded.budgeted,
-        activity = month_categories.activity + excluded.activity,
-        credit_activity = month_categories.credit_activity + excluded.credit_activity,
-        updated_at = CASE WHEN excluded.budgeted <> 0 OR excluded.activity <> 0 OR excluded.credit_activity <> 0
-          THEN excluded.updated_at ELSE month_categories.updated_at END
+        budgeted = excluded.budgeted,
+        activity = excluded.activity,
+        credit_activity = excluded.credit_activity,
+        updated_at = COALESCE(excluded.updated_at, month_categories.updated_at)
       SQL
       sums.each_slice(500) do |slice|
         values = slice.map do |month, (budgeted, activity, credit)|
-          { category_id: @replacement.id, month: month, budgeted: budgeted, activity: activity, credit_activity: credit, created_at: now, updated_at: now }
+          { category_id: @replacement.id, month: month, budgeted: budgeted, activity: activity, credit_activity: credit,
+            created_at: now, updated_at: (existing_months[month] && !touched[month]) ? nil : now }
         end
         MonthCategory.upsert_all(values, unique_by: %i[category_id month], on_duplicate: merge, record_timestamps: false)
       end

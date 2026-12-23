@@ -14,6 +14,7 @@ module AmountRange
 
   ACCOUNT_BALANCE = "The transaction would put an account balance outside the supported amount range.".freeze
   CATEGORY_ACTIVITY = "The transaction would put monthly category activity outside the supported amount range.".freeze
+  CATEGORY_MONTH = "Deleting would put a month's category amounts outside the supported amount range.".freeze
 
   def self.check!(*totals, message:)
     raise TransactionWriter::OutOfRange, message unless totals.all? { |total| RANGE.cover?(total) }
