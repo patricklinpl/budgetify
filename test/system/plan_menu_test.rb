@@ -132,6 +132,32 @@ class PlanMenuSystemTest < ApplicationSystemTestCase
     assert_plan_b
   end
 
+  test "PLAN-01 New Plan Cancel returns to its originating plan without creating anything" do
+    visit users_budget_path(@plan_b.public_id)
+    assert_plan_b
+
+    assert_no_difference -> { @user.budgets.count } do
+      open_plan_menu
+      within("#plan-menu") { settled_click_link "Create New Plan" }
+      within("#new-plan") do
+        fill_in "Plan name", with: "Abandoned synthetic draft"
+        if ENV["PLAN_CANCEL_PROOF"]
+          save_screenshot(File.join(ENV.fetch("PLAN_CANCEL_PROOF"), "new-plan-cancel-draft.png"))
+        end
+        settled_click_link "Cancel"
+      end
+      assert_current_path users_budget_path(@plan_b.public_id)
+      assert_plan_b
+      page.refresh
+      assert_current_path users_budget_path(@plan_b.public_id)
+      assert_plan_b
+      if ENV["PLAN_CANCEL_PROOF"]
+        save_screenshot(File.join(ENV.fetch("PLAN_CANCEL_PROOF"), "new-plan-cancel-return.png"))
+      end
+    end
+    assert_not @user.budgets.exists?(name: "Abandoned synthetic draft")
+  end
+
   test "PLAN-01 and PLAN-06 Create New Plan states the audience, then opens exactly one new empty plan" do
     visit users_budget_path(@plan_a.public_id)
     open_plan_menu
