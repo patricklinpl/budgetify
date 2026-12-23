@@ -288,6 +288,40 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     assert_operator parent.reload.knowledge, :>, stamp
   end
 
+  test "a source month that was set then cleared keeps the replacement month unchanged" do
+    source = @group.categories.create!(budget: @plan, name: "Cleared")
+    MonthAssignment.set!(budget: @plan, category: @dest, month: @month, amount: 5_000, user: @user)
+    row = MonthCategory.find_by!(category: @dest, month: @month)
+    original_updated_at = 2.days.ago.change(usec: 0)
+    row.update_columns(updated_at: original_updated_at, created_at: original_updated_at)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 1_000, user: @user)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 0, user: @user)
+
+    delete_category(source, digest: digest_for_category(source), replacement_id: @dest.public_id)
+    assert_redirected_to users_budget_path(@plan.public_id)
+    assert source.reload.deleted?
+    row.reload
+    assert_equal 5_000, row.budgeted
+    assert_equal original_updated_at, row.updated_at
+  end
+
+  test "CategoryRemoval.delete_category! keeps replacement month when deleted row was set then cleared" do
+    source = @group.categories.create!(budget: @plan, name: "Cleared direct")
+    MonthAssignment.set!(budget: @plan, category: @dest, month: @month, amount: 5_000, user: @user)
+    row = MonthCategory.find_by!(category: @dest, month: @month)
+    original_updated_at = 2.days.ago.change(usec: 0)
+    row.update_columns(updated_at: original_updated_at, created_at: original_updated_at)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 1_000, user: @user)
+    MonthAssignment.set!(budget: @plan, category: source, month: @month, amount: 0, user: @user)
+
+    result = CategoryRemoval.delete_category!(source, replacement: @dest, user: @user)
+    assert_equal @dest.public_id, result[:migrated_to]
+    assert source.reload.deleted?
+    row.reload
+    assert_equal 5_000, row.budgeted
+    assert_equal original_updated_at, row.updated_at
+  end
+
   test "a group of four with a hidden category, history, targets, other months and a move between it and the replacement" do
     cats = %w[One Two Three Four].map { |n| @group.categories.create!(budget: @plan, name: n) }
     cats[3].update!(hidden: true)

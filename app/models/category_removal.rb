@@ -147,6 +147,8 @@ class CategoryRemoval
       end
     end
     result
+  rescue TransactionWriter::OutOfRange => error
+    raise Blocked, error.message
   end
 
   private
@@ -164,10 +166,11 @@ class CategoryRemoval
 
     # One reverse movement per category and month; deleting the month rows
     # then returns each amount to Ready to Assign exactly once.
+    # A positive amount moves from the category to Ready to Assign (nil), a
+    # negative one back, as MonthAssignment.record_movement records them.
     def return_money!(budget)
-      MonthCategory.where(category_id: @categories.map(&:id)).where.not(budgeted: 0).order(:category_id, :month).each do |row|
-        MonthAssignment.record_movement(budget, row.category, row.month, -row.budgeted, @user)
-      end
+      rows = MonthCategory.where(category_id: @categories.map(&:id)).where.not(budgeted: 0).order(:category_id, :month).pluck(:category_id, :month, :budgeted)
+      record_movements!(budget, rows.map { |id, month, budgeted| [ month, budgeted.positive? ? id : nil, budgeted.positive? ? nil : id, budgeted.abs ] })
     end
 
     def remove!(budget)
@@ -248,31 +251,108 @@ class CategoryRemoval
     # per category and month with an assigned amount other than zero; a
     # negative amount goes the other way (from the replacement to the deleted
     # category). Earlier movements stay as they are.
-    def record_move_to_replacement!(budget, row)
-      return if row.budgeted.zero?
-
-      group = budget.money_movement_groups.create!(group_created_at: Time.current, month: row.month, performed_by_user: @user)
-      budget.money_movements.create!(
-        money_movement_group: group, month: row.month, moved_at: Time.current, performed_by_user: @user, amount: row.budgeted.abs,
-        from_category: row.budgeted.positive? ? row.category : @replacement, to_category: row.budgeted.positive? ? @replacement : row.category
-      )
-    end
-
+    #
     # Money movements already stored are not rewritten (rule 4). Stored month rows add up per
     # month, which keeps activity, credit activity, card funding and account
     # balances equal to a fresh calculation [engineering]. The replacement's
     # own target, snooze and settings stay as they are.
+    #
+    # [engineering] #484: the month rows merge in one upsert per batch and the
+    # movements go in with bulk inserts, instead of one save (with its
+    # knowledge stamps) per category and month. The replacement gets one
+    # stamp. The card payment categories get one each in remove!. Those were
+    # also the last stamps the per-row saves left. Movements keep their
+    # per-row order.
     def migrate!(budget)
       ids = @categories.map(&:id)
       migrate_ledger_rows!(budget, ids)
-      MonthCategory.where(category_id: ids).find_each do |row|
-        target = MonthCategory.find_or_initialize_by(category_id: @replacement.id, month: row.month)
-        target.budgeted = target.budgeted.to_i + row.budgeted
-        target.activity = target.activity.to_i + row.activity
-        target.credit_activity = target.credit_activity.to_i + row.credit_activity
-        target.save!
-        record_move_to_replacement!(budget, row)
+      rows = MonthCategory.where(category_id: ids).order(:id).pluck(:category_id, :month, :budgeted, :activity, :credit_activity)
+      return if rows.empty?
+
+      merge_month_rows!(rows)
+      moves = rows.reject { |_, _, budgeted| budgeted.zero? }.map do |id, month, budgeted|
+        [ month, budgeted.positive? ? id : @replacement.id, budgeted.positive? ? @replacement.id : id, budgeted.abs ]
       end
+      record_movements!(budget, moves)
+      @replacement.update_column(:knowledge, budget.next_knowledge!)
+    end
+
+    # Adds the deleted categories' month rows to the replacement's in Ruby and
+    # checks every total before writing final values in one upsert per batch.
+    # Adding in SQLite skipped AmountRange.check!: an overflowing integer sum
+    # became a REAL and committed, so the totals are computed and checked here
+    # inside the deletion's transaction instead. A replacement row is created
+    # for every month that had a row, as find_or_initialize_by and save! did;
+    # an existing row whose source rows are all zero keeps its updated_at, as a
+    # save without changes did.
+    def merge_month_rows!(rows)
+      touched = {}
+      sums = rows.each_with_object({}) do |(_, month, budgeted, activity, credit), totals|
+        total = totals[month] ||= [ 0, 0, 0 ]
+        total[0] += budgeted
+        total[1] += activity
+        total[2] += credit
+        touched[month] ||= !budgeted.zero? || !activity.zero? || !credit.zero?
+      end
+      existing_months = {}
+      MonthCategory.where(category_id: @replacement.id, month: sums.keys).pluck(:month, :budgeted, :activity, :credit_activity, :updated_at).each do |month, budgeted, activity, credit, updated_at|
+        total = sums[month]
+        next unless total
+
+        existing_months[month] = updated_at
+        total[0] += budgeted
+        total[1] += activity
+        total[2] += credit
+      end
+      sums.each_value { |budgeted, activity, credit| AmountRange.check!(budgeted, activity, credit, message: AmountRange::CATEGORY_MONTH) }
+      now = Time.current
+      merge = Arel.sql(<<~SQL.squish)
+        budgeted = excluded.budgeted,
+        activity = excluded.activity,
+        credit_activity = excluded.credit_activity,
+        updated_at = excluded.updated_at
+      SQL
+      sums.each_slice(500) do |slice|
+        values = slice.map do |month, (budgeted, activity, credit)|
+          existing_updated_at = existing_months[month]
+          { category_id: @replacement.id, month: month, budgeted: budgeted, activity: activity, credit_activity: credit,
+            created_at: now, updated_at: (existing_updated_at && !touched[month]) ? existing_updated_at : now }
+        end
+        MonthCategory.upsert_all(values, unique_by: %i[category_id month], on_duplicate: merge, record_timestamps: false)
+      end
+    end
+
+    # Each move is [month, from_category_id, to_category_id, amount], where nil
+    # is Ready to Assign. Each gets one group and one movement. They are
+    # stamped group, then movement, in the given order, as the per-row creates
+    # were. The reservation shares the deletion's write transaction.
+    def record_movements!(budget, moves)
+      return if moves.empty?
+
+      budget.reserve_knowledge!(moves.size * 2) do |range|
+        now = Time.current
+        user_id = @user&.id
+        groups = moves.each_with_index.map do |(month, *), index|
+          { budget_id: budget.id, public_id: SecureRandom.uuid, group_created_at: now, month: month, performed_by_user_id: user_id,
+            knowledge: range.begin + index * 2, deleted: false, created_at: now, updated_at: now }
+        end
+        group_ids = groups.each_slice(500).flat_map { |slice| insert_exactly!(MoneyMovementGroup, slice).rows }.to_h
+        movements = moves.each_with_index.map do |(month, from_id, to_id, amount), index|
+          { budget_id: budget.id, public_id: SecureRandom.uuid, money_movement_group_id: group_ids.fetch(groups[index][:public_id]), month: month,
+            moved_at: now, performed_by_user_id: user_id, from_category_id: from_id, to_category_id: to_id, amount: amount,
+            knowledge: range.begin + index * 2 + 1, deleted: false, created_at: now, updated_at: now }
+        end
+        movements.each_slice(500) { |slice| insert_exactly!(MoneyMovement, slice) }
+      end
+    end
+
+    # SQLite does not promise RETURNING order, so rows come back as
+    # [public_id, id] pairs.
+    def insert_exactly!(model, rows)
+      result = model.insert_all!(rows, returning: %i[public_id id], record_timestamps: false)
+      raise ActiveRecord::StaleObjectError.new(@group || @category, "migrate") unless result.length == rows.size
+
+      result
     end
 
     # Reserve once for the rows the old save callbacks stamped. Keep the
