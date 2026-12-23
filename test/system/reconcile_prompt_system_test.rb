@@ -106,6 +106,7 @@ class ReconcilePromptSystemTest < ApplicationSystemTestCase
         fill_in "What is your current account balance?", with: "990"
         settled_click_button "Review difference"
       end
+      assert_current_path users_budget_account_reconciliation_path(@plan.public_id, @account.public_id)
       assert_selector "h2", exact_text: "Difference"
       assert_text "-$5.00"
       assert_text "Compare the cleared transactions"
