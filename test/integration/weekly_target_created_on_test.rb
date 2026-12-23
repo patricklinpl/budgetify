@@ -111,7 +111,7 @@ class WeeklyTargetCreatedOnTest < ActionDispatch::IntegrationTest
     @cat.update!(goal_type: "NEED", goal_target: 200_000, goal_target_date: FEB)
     assert_equal 66_670, need
     get path(:target)
-    assert_select "p", text: "December 2026: $66.67 more needed this month."
+    assert_select "p", text: /December 2026: funded \$0\.00, to go \$200\.00\..*Assign \$66\.67 this month to stay on track\./m
     get users_budget_path(@budget.public_id)
     assert_select ".budget-grid__need-text", text: "$66.67 more needed this month"
     assert_equal 66_670, AutoAssign.build(@budget, "underfunded").needed

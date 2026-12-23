@@ -11,12 +11,13 @@ class OneTimeFillTargetTest < ActionDispatch::IntegrationTest
         patch update_path, params: { target: target_fields }
         assert_redirected_to target_path
         get target_path
-        assert_select "p", text: /Fill up to \$200\.00 by Dec 31 2026/
+        assert_select "p", text: /Fill Up to \$200\.00 By Dec 31 2026/
         assert_select "p", text: /funded \$56\.79, to go \$143\.21.*28% funded.*Assign \$143\.21 more this month/m
         assert_select "form[action=?]", target_assign_users_budget_category_path(@plan.public_id, @cat.public_id), count: 0
-        assert_select "input[name='target[cadence]'][value=one_time_dated][checked]", count: 1
-        assert_select "input#target_by_date[value='2026-12-31']", count: 1
-        assert_select "input#target_repeat_interval[disabled]", count: 1
+        assert_select "input[name='target[cadence]'][value=custom][checked]", count: 1
+        assert_select "input[name='target[custom_mode]'][value=fill_up][checked]", count: 1
+        assert_select "input#target_custom_date[value='2026-12-31']", count: 1
+        assert_select "input[name='target[repeat]'][checked]", count: 0
       end
       assert_equal [ "NEED", 0, nil, false, DUE, nil, 200_000 ], @cat.reload.values_at(*%w[goal_type goal_cadence goal_cadence_frequency goal_needs_whole_amount goal_target_date goal_day goal_target])
       assert_equal baseline, funding_state
@@ -40,29 +41,25 @@ class OneTimeFillTargetTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "a stored carry or positive activity does not get a guessed Funded and To Go formula" do
+  test "an interval without Repeat is ignored, a bad date is refused, and carried money counts as Funded" do
     travel_to Date.new(2026, 11, 23) do
       seed_target_state
       patch update_path, params: { target: target_fields }
       before = funding_state
+      # [engineering] the server reads only the fields of the chosen choices.
       patch update_path, params: { target: target_fields.merge(repeat_interval: "2") }
-      assert_response :unprocessable_entity
-      assert_select "[role=alert]", text: /one-time target does not repeat/
-      assert_equal before, funding_state
-      patch update_path, params: { target: target_fields.merge(by_date: "2026-02-30") }
+      assert_redirected_to target_path
+      assert_nil @cat.reload.goal_cadence_frequency
+      patch update_path, params: { target: target_fields.merge(custom_date: "2026-02-30") }
       assert_response :unprocessable_entity
       assert_equal DUE, @cat.reload.goal_target_date
       assert_nil @cat.goal_cadence_frequency
       assert_equal before, funding_state
+      # [reference] Funded counts money carried in plus Assigned (#412 item 3).
       MonthCategory.create!(category: @cat, month: @month.prev_month, budgeted: 20_000)
       get target_path
-      assert_select "p", text: /Funded and To Go aren't shown for this funding history/
-      assert_select "p", text: /% funded/, count: 0
-      @cat.month_categories.find_by!(month: @month.prev_month).destroy!
-      @cat.month_category_for(@month).update!(activity: 1_000)
-      get target_path
-      assert_select "p", text: /Funded and To Go aren't shown for this funding history/
-      assert_select "p", text: /% funded/, count: 0
+      assert_select "p", text: /funded \$76\.79, to go \$123\.21.*38% funded/m
+      assert_equal 33_210, MonthlyTarget.auto_need(@cat, @month) # (200.00 - 20.00 carried) over Nov and Dec, less 56.79
     end
   end
 
@@ -85,7 +82,7 @@ class OneTimeFillTargetTest < ActionDispatch::IntegrationTest
         @plan.transactions.order(:id).map(&:attributes), @account.reload.balance ]
     end
 
-    def target_fields = { cadence: "one_time_dated", by_date: DUE.iso8601, amount: "200" }
+    def target_fields = { cadence: "custom", custom_mode: "fill_up", custom_date: DUE.iso8601, amount: "200" }
     def target_path = target_users_budget_category_path(@plan.public_id, @cat.public_id)
     def update_path = target_update_users_budget_category_path(@plan.public_id, @cat.public_id)
 end

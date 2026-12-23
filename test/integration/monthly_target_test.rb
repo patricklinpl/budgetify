@@ -38,7 +38,7 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
   # for needs-whole. Exact one-time Fill and older dated targets differ.
   test "explicit repeating by date stores the captured target fields" do
     due = Date.current.next_month.end_of_month
-    patch @path.call(:target_update), params: { target: { amount: "200", cadence: "repeating_dated", by_date: due.iso8601, repeat_interval: "2" } }
+    patch @path.call(:target_update), params: { target: { amount: "200", cadence: "custom", custom_mode: "fill_up", custom_date: due.iso8601, repeat: "1", repeat_interval: "2" } }
     assert_redirected_to @path.call(:target)
     @cat.reload
     assert_equal [ "NEED", 1, 2, false, due, 200_000 ], [ @cat.goal_type, @cat.goal_cadence, @cat.goal_cadence_frequency, @cat.goal_needs_whole_amount, @cat.goal_target_date, @cat.goal_target ]
@@ -50,19 +50,20 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
     patch @path.call(:target_update), params: { target: { amount: "200" } }
     initial = @cat.reload.attributes.slice(*MonthlyTarget::CONFIG_FIELDS)
     cases = [
-      [ { by_date: "31/12/2026" }, /valid date/ ],
-      [ { by_date: "2026-02-30" }, /valid date/ ],
-      [ { by_date: nil }, /valid date/ ],
-      [ { by_date: Date.yesterday.iso8601 }, /today or a later date/ ],
+      [ { custom_date: "31/12/2026" }, /valid date/ ],
+      [ { custom_date: "2026-02-30" }, /valid date/ ],
+      [ { custom_date: nil }, /valid date/ ],
+      [ { custom_date: Date.yesterday.iso8601 }, /today or a later date/ ],
       [ { repeat_interval: "1" }, /months between repeats/ ],
       [ { repeat_interval: "100" }, /months between repeats/ ],
       [ { repeat_interval: "abc" }, /months between repeats/ ],
-      [ { cadence: "monthly" }, /Choose Repeating by date/ ],
-      [ { cadence: "weekly", weekday: "6" }, /Choose Repeating by date/ ]
+      [ { cadence: "bogus" }, /Choose how often/ ],
+      [ { cadence: "weekly", weekday: "" }, /Choose a day of the week/ ],
+      [ { custom_mode: "other" }, /Choose set aside, fill up to/ ]
     ]
     assert_no_difference [ "MoneyMovement.count", "UndoStep.count" ] do
       cases.each do |overrides, error|
-        payload = { amount: "300", cadence: "repeating_dated", by_date: due.iso8601, repeat_interval: "2" }.merge(overrides)
+        payload = { amount: "300", cadence: "custom", custom_mode: "fill_up", custom_date: due.iso8601, repeat: "1", repeat_interval: "2" }.merge(overrides)
         patch @path.call(:target_update), params: { target: payload }
         assert_response :unprocessable_entity
         assert_select "[role=alert]", text: error
@@ -82,12 +83,8 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
         assert_equal 43_210, MonthlyTarget.auto_need(@cat, nov)
         assert_equal 143_210, MonthlyTarget.auto_need(@cat, due.beginning_of_month)
         get @path.call(:target)
-        if type == "TBD"
-          assert_select "p", text: /this editor does not support yet/
-          assert_select "input#target_by_date", count: 0
-        else
-          assert_select "input[name='target[cadence]'][value=one_time_dated][checked]", count: 1
-        end
+        assert_select "input[name='target[cadence]'][value=custom][checked]", count: 1
+        assert_select "input#target_custom_date[value='#{due.iso8601}']", count: 1
         get users_budget_path(@budget.public_id)
         assert_select ".budget-grid__need-text", text: /\$43\.21 more needed this month/
         assert_equal 43_210, AutoAssign.underfunded_total(@budget, month: nov)
@@ -104,7 +101,7 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
       MonthAssignment.set!(budget: @budget, category: @cat, month: nov, amount: 56_790, user: @user)
       MonthlyTarget.set_repeating_dated!(@cat, 200_000, date: due, month: nov, repeat_interval: 2)
       get @path.call(:target)
-      assert_select "p", text: /Refill up to \$200\.00 every 2 months by Dec 31 2026/
+      assert_select "p", text: /Refill Up to \$200\.00 Every 2 Months By Dec 31 2026/
       assert_select "p", text: /funded \$56\.79, to go \$143\.21.*28% funded.*Assign \$43\.21 more this month/m
       assert_select "form[action=?]", @path.call(:target_assign), count: 0
       get users_budget_path(@budget.public_id)
@@ -192,7 +189,8 @@ class MonthlyTargetTest < ActionDispatch::IntegrationTest
     assert_select "p", text: "This category has no target."
     assert_select "button", text: "Create target"
 
-    @cat.update!(goal_type: "TB", goal_target: 300_000)
+    # [engineering] a weekly target without a day is shown only, so it is not replaced here.
+    @cat.update!(goal_type: "NEED", goal_cadence: 2, goal_cadence_frequency: 1, goal_target: 300_000)
     patch @path.call(:target_update), params: { target: { amount: "200" } }
     assert_response :unprocessable_entity
     assert_equal 300_000, @cat.reload.goal_target

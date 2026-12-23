@@ -93,7 +93,7 @@ class QuickAssign
 
   def self.underfunded(category, month, now)
     left_out = month > Date.current.beginning_of_month && (MonthlyTarget.refill?(category) || MonthlyTarget.repeating_dated?(category))
-    need = [ -now.available, left_out ? 0 : MonthlyTarget.auto_need(category, month) ].max
+    need = [ MonthlyTarget.ceil_to_cent(-now.available), left_out ? 0 : MonthlyTarget.auto_need(category, month) ].max
     return unless need.positive?
 
     give = [ need, [ now.ready, 0 ].max ].min

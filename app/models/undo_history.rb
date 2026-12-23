@@ -431,7 +431,11 @@ class UndoHistory
       return if section.nil?
 
       section["cat"].each do |id, fields|
-        @budget.categories.find(id.to_i).update!(fields.slice(*UndoSnapshot::TARGET_FIELDS))
+        category = @budget.categories.find(id.to_i)
+        category.update!(fields.slice(*UndoSnapshot::TARGET_FIELDS))
+        # A step recorded before goal_created_on existed has no key for it, so
+        # restoring a category without a target must not leave a date behind.
+        category.update!(goal_created_on: nil) if !MonthlyTarget.any?(category) && category.goal_created_on
       end
     end
 

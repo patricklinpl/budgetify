@@ -174,9 +174,14 @@ module Users
       @cadence = params.dig(:target, :cadence).presence || "monthly"
       @mode_text = params.dig(:target, :mode).presence || "set_aside"
       @weekday_text = params.dig(:target, :weekday).to_s unless @category.loan_paired?
-      # #58 TARGET-DATED-01: the date and repeat submissions, kept for a
-      # refused re-render like the other choices.
-      @by_date_text = params.dig(:target, :by_date)&.to_s&.scrub
+      # #412: the yearly and custom choices, kept for a refused re-render like
+      # the other choices. The server reads only the ones of the chosen cadence.
+      @yearly_mode_text = params.dig(:target, :yearly_mode).presence || "set_aside"
+      @yearly_date_text = params.dig(:target, :yearly_date)&.to_s&.scrub
+      @custom_mode_text = params.dig(:target, :custom_mode).presence || "set_aside"
+      @custom_date_text = params.dig(:target, :custom_date)&.to_s&.scrub
+      @custom_has_date = params.dig(:target, :custom_has_date) == "1"
+      @repeat_on = params.dig(:target, :repeat) == "1"
       @repeat_interval_text = params.dig(:target, :repeat_interval)&.to_s&.scrub
       parsed = AssignedExpression.parse(@amount_text)
       @debt_choices = submitted_debt_choices if @category.loan_paired?
@@ -232,16 +237,6 @@ module Users
             MonthlyTarget.set_debt!(@category, parsed.milliunits, month: cover_month, payoff_month: payoff_month, due_day: due_day)
           end
         else
-          dated = %w[repeating_dated one_time_dated].include?(@cadence)
-          return render_target_error("Choose how often the target repeats.") unless dated || %w[monthly weekly].include?(@cadence)
-          if !dated && (@by_date_text.present? || @repeat_interval_text.present?)
-            message = @repeat_interval_text.present? ? "Choose Repeating by date to set a date and interval." : "Choose a dated target to set a date."
-            return render_target_error(message)
-          end
-          if @cadence == "one_time_dated" && @repeat_interval_text.present?
-            return render_target_error("A one-time target does not repeat.")
-          end
-
           case @cadence
           when "weekly"
             weekday = @weekday_text.match?(/\A[0-6]\z/) ? @weekday_text.to_i : nil
@@ -250,33 +245,42 @@ module Users
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
               MonthlyTarget.set_weekly!(@category, parsed.milliunits, weekday: weekday, month: cover_month)
             end
-          when "repeating_dated", "one_time_dated"
-            by_date = begin
-              Date.iso8601(@by_date_text) if @by_date_text.to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/)
-            rescue Date::Error
-              nil
-            end
-            interval = @repeat_interval_text.to_s.match?(/\A\d{1,2}\z/) ? @repeat_interval_text.to_i : nil
+          when "yearly"
+            return render_target_error("Choose set aside another or refill up to.") unless %w[set_aside refill].include?(@yearly_mode_text)
+
+            by_date = parse_target_date(@yearly_date_text)
             return render_target_error("Choose a valid date in the calendar.") unless by_date
             return render_target_error("Choose today or a later date.") if by_date < Date.current
-            if @cadence == "repeating_dated" && !interval&.between?(2, 99)
-              return render_target_error("Choose how many months between repeats (2 to 99).")
+
+            MonthlyTarget.change_with_undo!(@category, history: undo_history) do
+              MonthlyTarget.set_yearly!(@category, parsed.milliunits, date: by_date, month: cover_month, refill: @yearly_mode_text == "refill")
+            end
+          when "custom"
+            return render_target_error("Choose set aside, fill up to or have a balance of.") unless MonthlyTarget::CUSTOM_MODES.include?(@custom_mode_text)
+
+            balance = @custom_mode_text == "balance"
+            by_date = parse_target_date(@custom_date_text) if !balance || @custom_has_date
+            return render_target_error("Choose a valid date in the calendar.") if (!balance || @custom_has_date) && by_date.nil?
+
+            interval = nil
+            if !balance && @repeat_on
+              interval = @repeat_interval_text.to_s.match?(/\A\d{1,2}\z/) ? @repeat_interval_text.to_i : nil
+              return render_target_error("Choose how many months between repeats (2 to 99).") unless interval&.between?(2, 99)
+              return render_target_error("Choose today or a later date.") if by_date < Date.current
             end
 
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
-              if @cadence == "repeating_dated"
-                MonthlyTarget.set_repeating_dated!(@category, parsed.milliunits, date: by_date, month: cover_month, repeat_interval: interval)
-              else
-                MonthlyTarget.set_one_time_fill!(@category, parsed.milliunits, date: by_date, month: cover_month)
-              end
+              MonthlyTarget.set_custom!(@category, parsed.milliunits, mode: @custom_mode_text, month: cover_month, date: by_date, repeat_interval: interval)
             end
-          else
+          when "monthly"
             # #58 TARGET-05: the monthly editor's observed next-month choices.
             return render_target_error("Choose what happens next month.") unless %w[set_aside refill].include?(@mode_text)
 
             MonthlyTarget.change_with_undo!(@category, history: undo_history) do
               MonthlyTarget.set!(@category, parsed.milliunits, month: cover_month, refill: @mode_text == "refill")
             end
+          else
+            return render_target_error("Choose how often the target repeats.")
           end
         end
       rescue MonthlyTarget::Refused => e
@@ -415,7 +419,7 @@ module Users
           @weekly_dates = MonthlyTarget.weekly_due_dates(@category, @month)
           @weekly_need = MonthlyTarget.weekly_month_need(@category, @month)
         end
-        if MonthlyTarget.weekly?(@category) || MonthlyTarget.dated?(@category)
+        if MonthlyTarget.weekly?(@category) || MonthlyTarget.dated?(@category) || MonthlyTarget.have_balance?(@category)
           @auto_need = MonthlyTarget.auto_need(@category, @month)
         end
       end
@@ -473,6 +477,12 @@ module Users
 
         LoanPayoff.warning_threshold?(principal: [ -account.balance, 0 ].max, rate_percent: account.interest_rate,
           payment: amount - account.escrow.to_i)
+      end
+
+      def parse_target_date(text)
+        Date.iso8601(text.to_s) if text.to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+      rescue Date::Error
+        nil
       end
 
       def render_target_error(message, field: false)
