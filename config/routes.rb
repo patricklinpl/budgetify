@@ -58,8 +58,12 @@ Rails.application.routes.draw do
           patch :unhide
           patch :manual_category_suggestions
         end
-        collection { post :combine }
+        collection do
+          post :combine
+          post :delete_unused
+        end
       end
+      resource :plan_order, only: :update
       resources :category_groups, only: %i[create edit update destroy], param: :public_id do
         resources :categories, only: %i[create], param: :public_id
       end
@@ -67,6 +71,7 @@ Rails.application.routes.draw do
         collection { patch :move }
       end
       resources :categories, only: %i[edit update destroy], param: :public_id do
+        resource :group_move, only: %i[new update], controller: "category_group_moves"
         member do
           patch :assign
           get :cover
@@ -113,6 +118,7 @@ Rails.application.routes.draw do
           collection do
             post :export_selected
             post :bulk
+            post "new-posted-split", to: "new_posted_splits#create", as: :new_posted_split
           end
           resource :split, only: %i[edit update], controller: "transaction_splits"
         end

@@ -13,7 +13,8 @@ class Transaction < ApplicationRecord
   belongs_to :transfer_account, class_name: "Account", optional: true
   belongs_to :transfer_transaction, class_name: "Transaction", optional: true
   belongs_to :matched_transaction, class_name: "Transaction", optional: true
-  has_many :sub_transactions, -> { order(:created_at) }, dependent: :destroy, inverse_of: :parent_transaction
+  has_many :sub_transactions, -> { not_deleted.order(:created_at) }, inverse_of: :parent_transaction
+  has_many :all_sub_transactions, class_name: "SubTransaction", inverse_of: :parent_transaction, dependent: :destroy
 
   scope :not_deleted, -> { where(deleted: false) }
 
@@ -82,9 +83,7 @@ class Transaction < ApplicationRecord
     return if category.nil? || sub_transactions.exists?
 
     month_category = category.month_categories.find_or_initialize_by(month: month)
-    month_category.activity = month_category.activity.to_i + delta
-    month_category.credit_activity = month_category.credit_activity.to_i + delta if account.credit?
-    month_category.save!
+    month_category.apply_activity_delta!(delta, credit: account.credit?)
   end
 
   LOAN_ROW_LOCKED = "A loan interest, fee or credit has no category, payee transfer or split; only its amount, date, memo, cleared state and flag can change.".freeze

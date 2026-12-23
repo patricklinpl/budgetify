@@ -133,3 +133,25 @@ html[data-table-bars="off"] .budget-grid__label--overspent::after { content: non
 .quick-assign__form { display: block; }
 .quick-assign__button { display: flex; width: 100%; justify-content: space-between; gap: 1rem; min-height: 44px; text-align: left; }
 .quick-assign__note { margin: 0.25rem 0 0; font-size: 0.9em; }
+
+/* #411: one keyboard stop per available direction; a separate drag handle
+   leaves the row's existing links, fields and selection alone. */
+.budget-grid .data-table td form.plan-order { display: inline-flex; vertical-align: middle; margin-inline-start: 0.25rem; }
+.plan-order button, .plan-order__handle { display: inline-grid; place-items: center; min-width: 1.5rem; min-height: 1.5rem; color: var(--color-text-secondary); }
+.plan-order button { border: 1px solid transparent; border-radius: 0.25rem; background: transparent; cursor: pointer; }
+.plan-order button:hover:not(:disabled), .plan-order button:focus-visible { color: var(--color-accent-hover); border-color: currentColor; }
+.plan-order button:disabled { visibility: hidden; }
+.plan-order__handle { cursor: grab; }
+.plan-order__handle:active { cursor: grabbing; }
+.data-table tr.plan-order__drop-before > td { box-shadow: inset 0 2px var(--color-accent-hover); }
+@media (pointer: coarse), (max-width: 600px) {
+  .plan-order button { min-width: 44px; min-height: 44px; }
+  .plan-order__handle { display: none; }
+}
+@media (max-width: 600px) {
+  .budget-grid .data-table td form.plan-order { display: flex; flex: 0 0 100%; justify-content: flex-start; margin-inline-start: 0; }
+  .budget-grid__actions { flex-wrap: wrap; max-width: 100%; }
+}
+.data-table tr.plan-order__drop-group > td { box-shadow: inset 0 -2px var(--color-accent-hover); }
+
+.budget-grid .data-table td form[data-plan-group-move-form] { display: none; }

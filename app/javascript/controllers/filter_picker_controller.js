@@ -21,11 +21,12 @@ export default class extends Controller {
     this.groupTargets.forEach((group) => {
       group.hidden = query !== "" && !group.querySelector("[data-filter-picker-target=item]:not([hidden])")
     })
+    this.syncGroups()
   }
 
   toggleGroup(event) {
     const group = event.currentTarget.closest("[data-filter-picker-target=group]")
-    group.querySelectorAll("[data-filter-picker-target=box]").forEach((box) => { if (!box.closest("label").hidden) box.checked = event.currentTarget.checked })
+    this.visibleGroupBoxes(group).forEach((box) => { box.checked = event.currentTarget.checked })
     this.syncGroups()
   }
 
@@ -36,7 +37,6 @@ export default class extends Controller {
 
   reset() {
     this.boxTargets.forEach((box, i) => { box.checked = this.saved ? this.saved[i] : box.defaultChecked })
-    this.syncGroups()
     this.searchTarget.value = ""
     this.search()
   }
@@ -46,13 +46,18 @@ export default class extends Controller {
     this.syncGroups()
   }
 
+  // The group checkbox describes the same search results it can toggle.
+  visibleGroupBoxes(group) {
+    return [ ...group.querySelectorAll("[data-filter-picker-target=box]") ].filter((box) => !box.closest("label").hidden)
+  }
+
   syncGroups() {
     this.groupTargets.forEach((group) => {
-      const boxes = [ ...group.querySelectorAll("[data-filter-picker-target=box]") ]
+      const boxes = this.visibleGroupBoxes(group)
       const head = group.querySelector("[data-filter-picker-group-box]")
-      if (!head || boxes.length === 0) return
+      if (!head) return
       const on = boxes.filter((box) => box.checked).length
-      head.checked = on === boxes.length
+      head.checked = boxes.length > 0 && on === boxes.length
       head.indeterminate = on > 0 && on < boxes.length
     })
   }

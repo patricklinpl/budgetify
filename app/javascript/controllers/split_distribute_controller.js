@@ -17,6 +17,7 @@ function roundedShare(line, total, sum) {
 
 export default class extends Controller {
   static targets = [ "button", "total", "row", "message" ]
+  static values = { saveLabel: { type: String, default: "Save split" } }
 
   connect() { this.buttonTarget.hidden = false }
 
@@ -45,7 +46,7 @@ export default class extends Controller {
       return this.say("These amounts cannot be distributed without reversing a split or exceeding the amount limit. Adjust them manually.")
     }
     shares.forEach((share, i) => this.writePair(filled[i], share))
-    this.say("Split amounts distributed. Nothing is saved until you press Save split.")
+    this.say(`Split amounts distributed. Nothing is saved until you press ${this.saveLabelValue}.`)
   }
 
   readPair(element) {

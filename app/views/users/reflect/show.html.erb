@@ -3,6 +3,7 @@
 <% report = @report %>
 <% money = ->(milliunits) { fmt.format_milliunits(milliunits) } %>
 <% avg = ->(value) { fmt.format_milliunits(ReportQuery::Rounding.cents(value) * 10) } %>
+<% private_share = ->(percent) { tag.span("#{percent}%", data: { private_text: DataTableHelper::HIDDEN_AMOUNT }) } %>
 <% content_for :shell_header do %>
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
     <p class="shell-eyebrow"><%= @budget.name %></p>
@@ -13,6 +14,17 @@
 <section class="budget-grid" aria-label="Spending Breakdown">
   <h2>Spending Breakdown</h2>
   <%= render "users/reflect/tabs", current: :breakdown %>
+
+  <%# #64 [reference]: Previous/Next were exercised on a single month, not a custom span. %>
+  <% if @start_month == @end_month %>
+    <% keep = request.query_parameters.slice("accounts", "categories", "by") %>
+    <% month_path = ->(month) { period = month.strftime("%Y-%m"); users_budget_reflect_path(@budget.public_id, keep.merge("start" => period, "end" => period)) } %>
+    <nav class="reflect-range" aria-label="Spending month">
+      <%= link_to "‹", month_path.call(@start_month.prev_month), rel: "prev", "aria-label": "Previous range", class: "reflect-range__arrow" %>
+      <span><%= @start_month.strftime("%b %Y") %></span>
+      <%= link_to "›", month_path.call(@end_month.next_month), rel: "next", "aria-label": "Next range", class: "reflect-range__arrow" %>
+    </nav>
+  <% end %>
 
   <p class="reflect-presets" aria-label="Date range presets">
     <%= link_to "This month", users_budget_reflect_path(@budget.public_id, request.query_parameters.except("drill").merge("start" => @today.strftime("%Y-%m"), "end" => @today.strftime("%Y-%m"))) %>
@@ -86,7 +98,7 @@
       <% end %>
       <ul class="reflect-legend" aria-label="Chart legend">
         <% chart_slices.each_with_index do |slice, i| %>
-          <li><span class="reflect-swatch reflect-swatch--<%= i % colors.size %>" aria-hidden="true"></span><%= slice[:name] %>: <%= money_span(money.call(slice[:amount])) %> (<%= slice[:percent] %>%)</li>
+          <li><span class="reflect-swatch reflect-swatch--<%= i % colors.size %>" aria-hidden="true"></span><%= slice[:name] %>: <%= money_span(money.call(slice[:amount])) %> (<%= private_share.call(slice[:percent]) %>)</li>
         <% end %>
       </ul>
     </div>
@@ -103,7 +115,7 @@
             <tr class="data-table__row">
               <td data-label="Name"><%= link_to slice[:name], users_budget_reflect_path(@budget.public_id, request.query_parameters.merge("drill" => slice[:key])) %></td>
               <td class="data-table__money" data-label="Amount"><%= money.call(slice[:amount]) %></td>
-              <td class="data-table__money" data-label="Share"><%= slice[:percent] ? "#{slice[:percent]}%" : "Refund" %></td>
+              <td class="data-table__money" data-label="Share"><%= slice[:percent] ? private_share.call(slice[:percent]) : "Refund" %></td>
               <td class="data-table__money" data-label="Transactions" data-amount-privacy-ignore><%= slice[:count] %></td>
             </tr>
           <% end %>
@@ -113,14 +125,19 @@
   <% end %>
 
   <% if @drill %>
-    <h3>Transactions: <%= @drill[:name] %></h3>
+    <% date_format = PlanExport::DATE_FORMATS.fetch(@budget.date_format, "%m/%d/%Y") %>
+    <div class="reflect-drilldown__head">
+      <h3>Transactions: <%= @drill[:name] %></h3>
+      <%= link_to "Close", users_budget_reflect_path(@budget.public_id, request.query_parameters.except("drill")),
+          class: "btn btn--secondary", "aria-label": "Close transactions for #{@drill[:name]}" %>
+    </div>
     <div class="data-table-wrap">
       <table class="data-table" aria-label="Transactions for <%= @drill[:name] %>">
         <thead><tr><th>Date</th><th>Account</th><th>Payee</th><th class="data-table__money">Amount</th></tr></thead>
         <tbody>
           <% @drill_rows.each do |row| %>
             <tr class="data-table__row">
-              <td data-label="Date"><%= row.date.iso8601 %></td>
+              <td data-label="Date"><time datetime="<%= row.date.iso8601 %>"><%= row.date.strftime(date_format) %></time></td>
               <td data-label="Account"><%= row.account.name %></td>
               <td data-label="Payee"><%= row.transaction.payee&.name %></td>
               <td class="data-table__money" data-label="Amount"><%= money.call(row.amount) %></td>

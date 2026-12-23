@@ -102,10 +102,12 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
 
     get register_path
     assert_select "tr.data-table__row--scheduled" do
-      assert_select "td[data-label=Date]", text: /#{scheduled.date_next.iso8601} \(scheduled, Twice a month\)/
+      assert_select "td[data-label=Date]", text: /\(scheduled, Twice a month\)/ do
+        assert_select "time[datetime=?]", scheduled.date_next.iso8601
+      end
     end
     assert_select "tr.data-table__row:not(.data-table__row--scheduled)" do
-      assert_select "td[data-label=Date]", text: Date.current.iso8601
+      assert_select "td[data-label=Date] time[datetime=?]", Date.current.iso8601
       assert_select "td[data-label=Payee]", text: "Landlord"
       assert_select "td[data-label=Outflow]", text: "$10.00"
     end
@@ -388,7 +390,9 @@ class ScheduledEnterNowUiTest < ActionDispatch::IntegrationTest
       assert_equal [ @savings.id, Date.new(2026, 11, 23), 10_000, @account.id ], [ inflow.account_id, inflow.date, inflow.amount, inflow.transfer_account_id ]
 
       get register_path, headers: TURBO
-      assert_select "tr.data-table__row--scheduled td[data-label=Date]", text: /2027-01-05 \(scheduled, Twice a month\)/
+      assert_select "tr.data-table__row--scheduled td[data-label=Date]", text: /\(scheduled, Twice a month\)/ do
+        assert_select "time[datetime=?]", "2027-01-05"
+      end
       get savings_register_path, headers: TURBO
       assert_select "tr.data-table__row:not(.data-table__row--scheduled) td[data-label=Inflow]", text: "$10.00"
 

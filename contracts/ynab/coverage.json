@@ -1,0 +1,1713 @@
+{
+  "openapi_version": "1.95.0",
+  "budgetify_source_revision": "83cbd76d21a7757ae2b1f2b74d2bf795109b6530",
+  "test_map_method": "Static exact-verb literal path matches, not executed tests or parity verdicts; dynamic helpers may be missed.",
+  "operations": [
+    {
+      "operation_id": "getUser",
+      "method": "GET",
+      "path": "/v1/user",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/UserResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [
+        {
+          "status": 401,
+          "scenario": "GET /v1/user without an Authorization header",
+          "source": "observed_public_unauthenticated",
+          "captured_on": "2026-12-13",
+          "fixture": "fixtures/get-user/401-no-token.json",
+          "fidelity": "Observed JSON body recovered from prior capture output; one file-ending newline."
+        }
+      ],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/users#show",
+          "location": "config/routes.rb:127"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/api_v1_foundations_test.rb",
+          "test/integration/user_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPlans",
+      "method": "GET",
+      "path": "/v1/plans",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PlanSummaryResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/plans#index",
+          "location": "config/routes.rb:128"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/api_v1_foundations_test.rb",
+          "test/integration/plan_completion_api_test.rb",
+          "test/integration/plans_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPlanById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PlanDetailResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/plans#show",
+          "location": "config/routes.rb:130"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/api_v1_foundations_test.rb",
+          "test/integration/expected_income_test.rb",
+          "test/integration/plan_completion_api_test.rb",
+          "test/integration/plan_lifecycle_api_test.rb",
+          "test/integration/plans_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPlanSettingsById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/settings",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PlanSettingsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/plan_settings#show",
+          "location": "config/routes.rb:133"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/plan_lifecycle_api_test.rb",
+          "test/integration/plans_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getAccounts",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/accounts",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/AccountsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/accounts#index",
+          "location": "config/routes.rb:135"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/accounts_api_test.rb",
+          "test/integration/plan_lifecycle_api_test.rb",
+          "test/integration/reconciliation_status_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "createAccount",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/accounts",
+      "deprecated": false,
+      "documented_responses": {
+        "201": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/AccountResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/accounts#create",
+          "location": "config/routes.rb:136"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/accounts_api_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getAccountById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/accounts/{account_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/AccountResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/accounts#show",
+          "location": "config/routes.rb:137"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/accounts_api_test.rb",
+          "test/integration/plan_lifecycle_api_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getCategories",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/categories",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/CategoriesResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/categories#index",
+          "location": "config/routes.rb:140"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/plan_lifecycle_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "createCategory",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/categories",
+      "deprecated": false,
+      "documented_responses": {
+        "201": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveCategoryResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/categories#create",
+          "location": "config/routes.rb:141"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getCategoryById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/categories/{category_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/CategoryResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/categories#show",
+          "location": "config/routes.rb:142"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updateCategory",
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/categories/{category_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveCategoryResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/categories#update",
+          "location": "config/routes.rb:143"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb",
+          "test/integration/credit_card_payments_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getMonthCategoryById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/months/{month}/categories/{category_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/CategoryResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/month_categories#show",
+          "location": "config/routes.rb:165"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updateMonthCategory",
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/months/{month}/categories/{category_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveCategoryResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/month_categories#update",
+          "location": "config/routes.rb:166"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/money_movements_api_test.rb",
+          "test/integration/month_assignment_queries_test.rb",
+          "test/integration/months_api_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "createCategoryGroup",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/category_groups",
+      "deprecated": false,
+      "documented_responses": {
+        "201": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveCategoryGroupResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/category_groups#create",
+          "location": "config/routes.rb:145"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/categories_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updateCategoryGroup",
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/category_groups/{category_group_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveCategoryGroupResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/category_groups#update",
+          "location": "config/routes.rb:146"
+        },
+        "literal_request_test_files": [
+          "test/integration/categories_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPayees",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/payees",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PayeesResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payees#index",
+          "location": "config/routes.rb:167"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "createPayee",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/payees",
+      "deprecated": false,
+      "documented_responses": {
+        "201": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SavePayeeResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payees#create",
+          "location": "config/routes.rb:168"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPayeeById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/payees/{payee_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PayeeResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payees#show",
+          "location": "config/routes.rb:169"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updatePayee",
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/payees/{payee_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SavePayeeResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payees#update",
+          "location": "config/routes.rb:170"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/months_api_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "deletePayee",
+      "method": "DELETE",
+      "path": "/v1/plans/{plan_id}/payees/{payee_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SavePayeeResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": null,
+        "literal_request_test_files": []
+      }
+    },
+    {
+      "operation_id": "getPayeeLocations",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/payee_locations",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PayeeLocationsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payee_locations#index",
+          "location": "config/routes.rb:171"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPayeeLocationById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/payee_locations/{payee_location_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PayeeLocationResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payee_locations#show",
+          "location": "config/routes.rb:172"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPayeeLocationsByPayee",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/payees/{payee_id}/payee_locations",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/PayeeLocationsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/payee_locations#for_payee",
+          "location": "config/routes.rb:173"
+        },
+        "literal_request_test_files": [
+          "test/integration/payees_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPlanMonths",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/months",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/MonthSummariesResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/months#index",
+          "location": "config/routes.rb:148"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/month_notes_api_test.rb",
+          "test/integration/months_api_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getPlanMonth",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/months/{month}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/MonthDetailResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/months#show",
+          "location": "config/routes.rb:149"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/account_on_budget_adjust_close_test.rb",
+          "test/integration/card_ready_to_assign_inflow_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/issue397_inflow_ready_to_assign_test.rb",
+          "test/integration/issue397_inflow_scope_test.rb",
+          "test/integration/issue402_loan_transfer_test.rb",
+          "test/integration/month_notes_api_test.rb",
+          "test/integration/months_api_test.rb",
+          "test/integration/next_month_assign_test.rb",
+          "test/integration/next_month_ready_to_assign_test.rb",
+          "test/integration/plan_completion_api_test.rb",
+          "test/integration/plan_lifecycle_api_test.rb",
+          "test/integration/plan_month_preview_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getMoneyMovements",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/money_movements",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/MoneyMovementsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/money_movements#index",
+          "location": "config/routes.rb:161"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/money_movements_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getMoneyMovementsByMonth",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/months/{month}/money_movements",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/MoneyMovementsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/money_movements#for_month",
+          "location": "config/routes.rb:162"
+        },
+        "literal_request_test_files": [
+          "test/integration/money_movements_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getMoneyMovementGroups",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/money_movement_groups",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/MoneyMovementGroupsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/money_movement_groups#index",
+          "location": "config/routes.rb:163"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/money_movements_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getMoneyMovementGroupsByMonth",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/months/{month}/money_movement_groups",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/MoneyMovementGroupsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/money_movement_groups#for_month",
+          "location": "config/routes.rb:164"
+        },
+        "literal_request_test_files": [
+          "test/integration/money_movements_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getTransactions",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#index",
+          "location": "config/routes.rb:150"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/posted_transaction_delta_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "createTransaction",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "201": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveTransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "409": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#create",
+          "location": "config/routes.rb:151"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/card_ready_to_assign_inflow_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/issue397_inflow_scope_test.rb",
+          "test/integration/issue402_loan_transfer_test.rb",
+          "test/integration/issue436_loan_interest_once_test.rb",
+          "test/integration/issue459_fixed_payees_test.rb",
+          "test/integration/issue459_payee_names_test.rb",
+          "test/integration/transactions_api_payee_window_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updateTransactions",
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/SaveTransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#update_bulk",
+          "location": "config/routes.rb:152"
+        },
+        "literal_request_test_files": [
+          "test/integration/issue402_loan_transfer_test.rb",
+          "test/integration/issue436_loan_interest_once_test.rb",
+          "test/integration/loan_activity_guard_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "importTransactions",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/transactions/import",
+      "deprecated": true,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionsImportResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#import",
+          "location": "config/routes.rb:153"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getTransactionById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/transactions/{transaction_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#show",
+          "location": "config/routes.rb:154"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/issue402_loan_transfer_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updateTransaction",
+      "method": "PUT",
+      "path": "/v1/plans/{plan_id}/transactions/{transaction_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#update",
+          "location": "config/routes.rb:155"
+        },
+        "literal_request_test_files": [
+          "test/integration/bulk_undo_test.rb",
+          "test/integration/card_ready_to_assign_inflow_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/issue397_inflow_scope_test.rb",
+          "test/integration/issue402_loan_transfer_test.rb",
+          "test/integration/issue436_loan_interest_once_test.rb",
+          "test/integration/loan_activity_guard_test.rb",
+          "test/integration/months_api_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "deleteTransaction",
+      "method": "DELETE",
+      "path": "/v1/plans/{plan_id}/transactions/{transaction_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#destroy",
+          "location": "config/routes.rb:156"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/credit_card_payments_api_test.rb",
+          "test/integration/issue402_loan_transfer_test.rb",
+          "test/integration/issue436_loan_interest_once_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getTransactionsByAccount",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/accounts/{account_id}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#for_account",
+          "location": "config/routes.rb:157"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getTransactionsByCategory",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/categories/{category_id}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/HybridTransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#for_category",
+          "location": "config/routes.rb:158"
+        },
+        "literal_request_test_files": [
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getTransactionsByPayee",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/payees/{payee_id}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/HybridTransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#for_payee",
+          "location": "config/routes.rb:159"
+        },
+        "literal_request_test_files": [
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getTransactionsByMonth",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/months/{month}/transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/TransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/transactions#for_month",
+          "location": "config/routes.rb:160"
+        },
+        "literal_request_test_files": [
+          "test/integration/transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getScheduledTransactions",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/scheduled_transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ScheduledTransactionsResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/scheduled_transactions#index",
+          "location": "config/routes.rb:2"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/scheduled_transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "createScheduledTransaction",
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/scheduled_transactions",
+      "deprecated": false,
+      "documented_responses": {
+        "201": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ScheduledTransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/scheduled_transactions#create",
+          "location": "config/routes.rb:4"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/issue459_fixed_payees_test.rb",
+          "test/integration/issue459_payee_names_test.rb",
+          "test/integration/scheduled_transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "getScheduledTransactionById",
+      "method": "GET",
+      "path": "/v1/plans/{plan_id}/scheduled_transactions/{scheduled_transaction_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ScheduledTransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/scheduled_transactions#show",
+          "location": "config/routes.rb:6"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/scheduled_transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "updateScheduledTransaction",
+      "method": "PUT",
+      "path": "/v1/plans/{plan_id}/scheduled_transactions/{scheduled_transaction_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ScheduledTransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "400": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/scheduled_transactions#update",
+          "location": "config/routes.rb:8"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/scheduled_transactions_api_test.rb"
+        ]
+      }
+    },
+    {
+      "operation_id": "deleteScheduledTransaction",
+      "method": "DELETE",
+      "path": "/v1/plans/{plan_id}/scheduled_transactions/{scheduled_transaction_id}",
+      "deprecated": false,
+      "documented_responses": {
+        "200": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ScheduledTransactionResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        },
+        "404": {
+          "source": "public_openapi_documentation",
+          "json_schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          "live_evidence": "missing",
+          "observed_fixtures": []
+        }
+      },
+      "observed_responses_outside_operation_status_list": [],
+      "budgetify": {
+        "route": {
+          "target": "api/v1/scheduled_transactions#destroy",
+          "location": "config/routes.rb:10"
+        },
+        "literal_request_test_files": [
+          "test/contract/ynab_contract_test.rb",
+          "test/integration/scheduled_transactions_api_test.rb"
+        ]
+      }
+    }
+  ],
+  "budgetify_v1_routes_outside_pinned_spec": [
+    {
+      "method": "DELETE",
+      "path": "/v1/plans/{plan_id}/accounts/{account_id}",
+      "target": "api/v1/accounts#destroy",
+      "location": "config/routes.rb:139"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/plans/{plan_id}/categories/{category_id}",
+      "target": "api/v1/categories#destroy",
+      "location": "config/routes.rb:144"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/plans/{plan_id}/category_groups/{category_group_id}",
+      "target": "api/v1/category_groups#destroy",
+      "location": "config/routes.rb:147"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/session",
+      "target": "api/v1/sessions#destroy",
+      "location": "config/routes.rb:16"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}",
+      "target": "api/v1/plans#update",
+      "location": "config/routes.rb:131"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/accounts/{account_id}",
+      "target": "api/v1/accounts#update",
+      "location": "config/routes.rb:138"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/plans/{plan_id}/settings",
+      "target": "api/v1/plan_settings#update",
+      "location": "config/routes.rb:134"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/plans",
+      "target": "api/v1/plans#create",
+      "location": "config/routes.rb:129"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/plans/{plan_id}/fresh_start",
+      "target": "api/v1/plans#fresh_start",
+      "location": "config/routes.rb:132"
+    }
+  ]
+}

@@ -42,6 +42,9 @@ class RegisterFlagVisibilitySystemTest < ApplicationSystemTestCase
   test "date, search, running balance and reconcile visibility retain the flag choice" do
     visit register_path
     click_link "Show Running Balance", exact: true
+    # This sequence checks settled filter links, not two overlapping visits.
+    assert_current_path(/running_balance=1/)
+    assert_selector 'td[data-label="Running Balance"] .money', exact_text: "$88.00"
     click_link "Hide Flags", exact: true
     assert_flags_hidden
     assert_selector 'td[data-label="Running Balance"] .money', exact_text: "$88.00"
@@ -65,7 +68,64 @@ class RegisterFlagVisibilitySystemTest < ApplicationSystemTestCase
     assert_no_current_path(/q=/)
   end
 
+  test "overlapping register display toggles keep both requested columns [engineering]" do
+    before = snapshot
+    visit users_budget_account_transactions_path(@plan.public_id, @account.public_id, reconciled: "1", period: "this_month", q: "Cafe")
+    pause_next_display_visit("running_balance", "1")
+    click_link "Show Running Balance", exact: true
+    assert_selector "html[data-display-visit-paused]", visible: :all
+    assert_current_path(/reconciled=1/)
+    assert_link "Hide Flags", exact: true
+    save_screenshot("register-display-first-pending.png")
+    click_link "Hide Flags", exact: true
+    assert_flags_hidden
+    save_screenshot("register-display-after-overlap.png")
+    assert_selector 'td[data-label="Running Balance"] .money', exact_text: "$88.00"
+    assert_equal({ "flags" => "0", "period" => "this_month", "q" => "Cafe", "reconciled" => "1", "running_balance" => "1" }, display_params)
+    page.refresh
+    assert_flags_hidden
+    assert_selector 'td[data-label="Running Balance"] .money', exact_text: "$88.00"
+
+    pause_next_display_visit("flags", nil)
+    click_link "Show Flags", exact: true
+    assert_selector "html[data-display-visit-paused]", visible: :all
+    assert_link "Hide Running Balance", exact: true
+    find_link("Hide Running Balance", exact: true).send_keys(:enter)
+    assert_selector 'td[data-label="Flag"]', count: 2
+    assert_no_selector 'td[data-label="Running Balance"]'
+    assert_equal({ "period" => "this_month", "q" => "Cafe", "reconciled" => "1" }, display_params)
+    save_screenshot("register-display-both-restored.png")
+    assert_equal before, snapshot
+  end
+
   private
+    # Hold just the first matching GET until the next GET, without stubbing a
+    # response or action. This leaves the original toolbar in place for the
+    # second native activation. Both visits still use Turbo and the Rails app.
+    def pause_next_display_visit(param, value)
+      page.execute_script(<<~JS, param, value)
+        const [name, value] = arguments;
+        const root = document.documentElement;
+        delete root.dataset.displayVisitPaused;
+        let resume;
+        function pause(event) {
+          if (resume) {
+            document.removeEventListener("turbo:before-fetch-request", pause);
+            resume();
+          } else if (event.target === root && event.detail.url.searchParams.get(name) === value) {
+            event.preventDefault();
+            resume = event.detail.resume;
+            root.dataset.displayVisitPaused = "true";
+          }
+        }
+        document.addEventListener("turbo:before-fetch-request", pause);
+      JS
+    end
+
+    def display_params
+      Rack::Utils.parse_query(URI.parse(page.current_url).query)
+    end
+
     def register_path = users_budget_account_transactions_path(@plan.public_id, @account.public_id)
 
     def snapshot

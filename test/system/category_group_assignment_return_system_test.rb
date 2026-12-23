@@ -83,8 +83,8 @@ class CategoryGroupAssignmentReturnSystemTest < ApplicationSystemTestCase
     assert_equal row.reload.attributes, MonthCategory.find(row.id).attributes
     click_button "Delete Category Group", exact: true
     within("#dlg-delete-group[open]") do
-      click_button "Delete group and move everything"
-      assert_selector "#removal_replacement_id:invalid" # the browser refuses a submit with no choice
+      assert_button "Delete group and move everything", disabled: true
+      assert_selector "#removal_replacement_id:required:invalid"
       select "AUD Keep: AUD Dest", from: "Move everything to"
     end
     click_button "Delete group and move everything"

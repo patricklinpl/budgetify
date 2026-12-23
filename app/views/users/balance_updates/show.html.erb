@@ -34,14 +34,16 @@
       <p><strong><%= @account.name %></strong><br>
         Current balance in Budgetify<br>
         <%= shell_money(@account.balance) %></p>
-      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
+      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form",
+                    data: { controller: "loan-balance-step", loan_balance_step_kind_value: "balance", action: "input->loan-balance-step#update change->loan-balance-step#update" } do %>
         <input type="hidden" name="step" value="2">
         <div class="field">
           <label class="field__label" for="balance">Current balance at your financial institution</label>
-          <input class="field__input field__input--money" id="balance" name="balance" inputmode="decimal" value="<%= @entered %>" required>
+          <input class="field__input field__input--money" id="balance" name="balance" inputmode="decimal" value="<%= @entered %>" required aria-describedby="loan-balance-hint" data-loan-balance-step-target="draft">
+          <p id="loan-balance-hint" class="field__hint">Enter a balance like -9750.00, with up to two decimal places.</p>
         </div>
         <div class="plan-settings__actions">
-          <button type="submit" class="btn btn--primary">Next</button>
+          <button type="submit" class="btn btn--primary" data-loan-balance-step-target="next">Next</button>
           <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
         </div>
       <% end %>
@@ -55,18 +57,20 @@
       <h2>Update Balance</h2>
       <p class="loan-stat"><strong class="loan-stat__value"><%= shell_money(difference) %></strong><span class="loan-stat__label">Difference</span></p>
       <p>The balance recorded in Budgetify doesn't match your account. First of all, let's make sure the information we have is correct.</p>
-      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form" do %>
+      <%= form_with url: users_budget_account_balance_update_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form",
+                    data: { controller: "loan-balance-step", loan_balance_step_kind_value: "rate", action: "input->loan-balance-step#update change->loan-balance-step#update" } do %>
         <input type="hidden" name="step" value="3">
         <input type="hidden" name="balance" value="<%= @entered %>">
         <div class="field">
           <label class="field__label" for="rate">Interest rate</label>
-          <input class="field__input" id="rate" name="rate" inputmode="decimal" value="<%= @rate || ("%g" % @account.interest_rate.to_f) %>" required>
+          <input class="field__input" id="rate" name="rate" inputmode="decimal" value="<%= @rate || ("%g" % @account.interest_rate.to_f) %>" required aria-describedby="loan-rate-hint" data-loan-balance-step-target="draft">
+          <p id="loan-rate-hint" class="field__hint">Enter a rate from 0 to 100, with up to four decimal places.</p>
         </div>
         <div class="field">
           <label><input type="checkbox" name="keep" value="1" <%= "checked" if @keep.nil? || @keep %>> Keep this new interest rate going forward</label>
         </div>
         <div class="plan-settings__actions">
-          <button type="submit" class="btn btn--primary">Next</button>
+          <button type="submit" class="btn btn--primary" data-loan-balance-step-target="next">Next</button>
           <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
         </div>
       <% end %>

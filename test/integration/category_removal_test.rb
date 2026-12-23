@@ -107,6 +107,7 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     assert_select ".plan-settings__errors", text: /Choose a replacement category/
     assert_select "#dlg-delete-group[open], #dlg-delete-group", count: 1
     assert_select "#dlg-delete-group .dialog__body .field__error[role=alert]", text: /Choose a replacement category/
+    assert_select "#dlg-delete-group button[type=submit][disabled]", count: 1
     assert_equal before, snapshot(category)
 
     delete_group(@group, digest: digest_of_page, replacement_id: @dest.public_id)
@@ -379,6 +380,7 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert_select ".plan-settings__errors li", text: "This changed while you were looking at it. Review and try again."
     assert_select "select#removal_replacement_id option[selected]", text: "AUD Keep: AUD Dest", count: 1
+    assert_select "#dlg-delete-category button[type=submit]:not([disabled])", count: 1
     assert_select "section#removal[data-dialog-open-on-load=dlg-delete-category]", count: 1
     assert_equal before, snapshot(category)
     assert_not category.reload.deleted?
@@ -421,6 +423,8 @@ class CategoryRemovalTest < ActionDispatch::IntegrationTest
     delete_category(source, digest: digest_for_category(source), replacement_id: theirs.public_id)
     assert_response :unprocessable_entity
     assert_select ".plan-settings__errors li", text: "Choose a replacement from the list."
+    assert_select "#dlg-delete-category button[type=submit][disabled]", count: 1
+    assert_select "select#removal_replacement_id option[selected]", count: 0
     assert_equal before, snapshot(source)
     # A replacement inside the deleted group is refused too.
     sibling = @group.categories.create!(budget: @plan, name: "Sibling")

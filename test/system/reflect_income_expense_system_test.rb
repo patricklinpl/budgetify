@@ -17,7 +17,7 @@ class ReflectIncomeExpenseSystemTest < ApplicationSystemTestCase
     groceries = needs.categories.create!(budget: @plan, name: "Groceries")
     @savings = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "savings", "balance" => 500_000 })
     @add = add = lambda do |amount, date, cat, transfer: nil, account: cash, payee: "Shop"|
-      attrs = { "account_id" => account.public_id, "date" => date, "amount" => amount, "category_id" => cat.public_id, "payee_name" => payee }
+      attrs = { "account_id" => account.public_id, "date" => date, "amount" => amount, "category_id" => cat&.public_id, "payee_name" => payee }
       attrs["transfer_account_id"] = loan.public_id if transfer
       writer.persist_new!(writer.build(attrs))
     end
@@ -69,6 +69,31 @@ class ReflectIncomeExpenseSystemTest < ApplicationSystemTestCase
     shot "03-export-report"
     click_button "Export"
     assert_current_path users_budget_reflect_income_expense_export_path(@plan.public_id), ignore_query: true
+  end
+
+  test "expense groups and rows reflect the saved plan order after reload" do
+    audit = @plan.category_groups.find_by!(name: "TEST Audit")
+    needs = @plan.category_groups.find_by!(name: "Test Needs")
+    loan = audit.categories.find_by!(name: "Loan payment")
+    utilities = audit.categories.create!(budget: @plan, name: "Utilities")
+    @add.call(-20_000, "2026-11-14", utilities)
+    @add.call(-7_000, "2026-11-15", nil)
+    assert PlanOrder.move(@plan, kind: "group", source: audit.public_id, before: needs.public_id, direction: nil)
+    assert PlanOrder.move(@plan, kind: "category", source: utilities.public_id, before: loan.public_id, direction: nil)
+    knowledge = @plan.reload.server_knowledge
+
+    path = users_budget_reflect_income_expense_path(@plan.public_id)
+    visit path
+    visit path
+    find("details.reflect-ive__section--income summary").click
+    assert_selector "#ive-total-expenses td", text: "−$360.21"
+    shot "07-saved-report-order"
+
+    assert_equal [ "TEST Audit", "Uncategorized", "Test Needs" ], all("details.reflect-ive__group summary").map(&:text)
+    within("table[aria-label='TEST Audit by month']") do
+      assert_equal [ "Utilities", "Loan payment" ], all("tbody tr:not(.reflect-ive__total) td[data-label=Category]").map(&:text)
+    end
+    assert_equal knowledge, @plan.reload.server_knowledge
   end
 
   # #64 REPORT-07 [reference T]: a category's month cell opens the exact

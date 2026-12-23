@@ -6,14 +6,16 @@ module KnowledgeCounter
   private
     # Also writes `columns` in that statement. The new value and the columns are
     # set on the record without marking them as changed.
-    def increment_server_knowledge!(**columns)
+    def increment_server_knowledge!(by: 1, **columns)
       raise ActiveRecord::ActiveRecordError, "cannot update a new record" if new_record?
       raise ActiveRecord::ActiveRecordError, "cannot update a destroyed record" if destroyed?
 
-      assignments = [ "server_knowledge = server_knowledge + 1", *columns.keys.map { |name| "#{name} = ?" } ]
+      raise ArgumentError, "knowledge increment must be positive" unless by.is_a?(Integer) && by.positive?
+
+      assignments = [ "server_knowledge = server_knowledge + ?", *columns.keys.map { |name| "#{name} = ?" } ]
       sql = self.class.sanitize_sql_array([
         "UPDATE #{self.class.quoted_table_name} SET #{assignments.join(", ")} WHERE id = ? RETURNING server_knowledge",
-        *columns.values, id
+        by, *columns.values, id
       ])
       value = self.class.with_connection { |connection| connection.exec_query(sql, "#{self.class.name} Increment Knowledge").rows.dig(0, 0) }
       raise ActiveRecord::RecordNotFound.new("Couldn't find #{self.class.name} with id=#{id}", self.class.name, "id", id) if value.nil?

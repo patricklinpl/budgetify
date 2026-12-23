@@ -108,6 +108,25 @@ class DialogPrimitivesSystemTest < ApplicationSystemTestCase
     assert_no_selector "[role=menu]"
   end
 
+  test "DLG-04 [engineering] Tab exits an open menu from its trigger in either direction" do
+    click_button "View options"
+    within("[role=menu][aria-label='View options']") do
+      assert_selector "button:focus", text: "Show progress bars"
+      find("button:focus").send_keys(:tab)
+    end
+    assert_no_selector "[role=menu][aria-label='View options']"
+    assert_selector "button:focus", exact_text: "Reconcile from dock"
+    click_button "View options"
+    within("[role=menu][aria-label='View options']") do
+      find("button:focus").send_keys(:end)
+      assert_selector "button:focus", text: "Delete view"
+      find("button:focus").send_keys([ :shift, :tab ])
+    end
+    assert_no_selector "[role=menu][aria-label='View options']"
+    assert_selector "button:focus", exact_text: "Long destructive dialog"
+    assert_no_selector "dialog[open]"
+  end
+
   test "DLG-05 [reference] wizard Next is gated by the step; [engineering] Back keeps typed values" do
     open_dialog "Wizard"
     within("dialog#dlg-wizard") do
@@ -147,6 +166,26 @@ class DialogPrimitivesSystemTest < ApplicationSystemTestCase
     assert page.evaluate_script("document.activeElement === document.querySelector('[data-panel-target=trigger]')"),
       "focus did not return to the trigger"
     assert page.evaluate_script("document.getElementById('shortcuts').hidden")
+  end
+
+  test "DLG-08 [engineering] the open error alert exposes its explanation in both themes" do
+    [ "light", "dark" ].each do |theme|
+      visit ui_dialogs_path(theme: theme)
+      assert_selector "html[data-theme=#{theme}] [data-controller~=dialog][data-dialog-ready]"
+      open_dialog "Error dialog"
+      assert_selector "dialog#dlg-error[open]"
+      browser = page.driver.browser
+      root = browser.execute_cdp("DOM.getDocument").fetch("root").fetch("nodeId")
+      dialog = browser.execute_cdp("DOM.querySelector", nodeId: root, selector: "#dlg-error").fetch("nodeId")
+      alert = browser.execute_cdp("Accessibility.getPartialAXTree", nodeId: dialog, fetchRelatives: false).fetch("nodes").first
+      assert_equal "alertdialog", alert.dig("role", "value")
+      assert_equal "The file could not be read. Try again or pick a different file.", alert.dig("description", "value")
+      assert_equal "Could not choose the image", alert.dig("name", "value")
+      save_screenshot("dialog-error-description-#{theme}.png") if ENV["ERROR_DIALOG_PROOF"]
+      within("dialog#dlg-error") { click_button "OK" }
+      assert_no_selector "dialog#dlg-error[open]"
+      assert_selector "button[data-dialog-id=dlg-error]:focus"
+    end
   end
 
   # The preview has no retry handler. "Try again" emits dialog:confirm (what a

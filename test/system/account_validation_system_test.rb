@@ -47,6 +47,40 @@ class AccountValidationSystemTest < ApplicationSystemTestCase
     assert_equal [ 1_000_050, [ 1_000_050 ] ], [ account.balance, account.transactions.map(&:amount) ]
   end
 
+  test "Add account stays disabled while the current balance draft is malformed" do
+    visit new_users_budget_account_path(@plan.public_id)
+    fill_in "Account nickname", with: "Everyday"
+    select "Checking", from: "Account type"
+    balance = find_field("Current balance")
+    balance.set("12,34")
+    assert_field "Current balance", with: "12,34", focused: true
+    save_screenshot("account-balance-draft-malformed.png")
+    assert_button "Add account", disabled: true
+    balance.send_keys(:enter)
+    assert_selector "#account_balance-err", text: "Check commas"
+    assert_button "Add account", disabled: true
+
+    balance.set("1000.005")
+    assert_field "Current balance", with: "1000.005", focused: true
+    assert_button "Add account", disabled: true
+    assert_equal 0, @plan.accounts.count
+    assert_equal 0, @plan.transactions.count
+
+    balance.set("1,000 + 0.05")
+    assert_field "Current balance", with: "1,000 + 0.05", focused: true
+    assert_no_selector "#account_balance-err", visible: true
+    assert_button "Add account", disabled: false
+    save_screenshot("account-balance-draft-corrected.png")
+    click_button "Add account"
+    assert_text "Account added."
+    account = @plan.accounts.find_by!(name: "Everyday")
+    assert_equal 1, @plan.accounts.count
+    assert_equal [ 1_000_050, [ 1_000_050 ] ], [ account.balance, account.transactions.not_deleted.pluck(:amount) ]
+    refresh
+    assert_text "Working $1,000.05"
+    save_screenshot("account-balance-draft-saved.png")
+  end
+
   test "clearing a required field disables Add account again" do
     visit new_users_budget_account_path(@plan.public_id)
     fill_in "Account nickname", with: "Savings"

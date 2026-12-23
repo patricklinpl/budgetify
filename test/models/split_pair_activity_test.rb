@@ -249,7 +249,7 @@ class SplitPairActivityTest < ActiveSupport::TestCase
     assert_equal [ 0, 0, 0 ], [ @checking.reload.balance, @savings.reload.balance, @cash.reload.balance ]
   end
 
-  test "a change from the plain side leaves the split's transfer counterparts in step" do
+  test "a date change from the plain side keeps the linked dates but not their cleared state in step" do
     split, plain = old_split(@savings, @checking, -50_000, [ { amount: -20_000 }, { amount: -30_000 } ])
     line = split.sub_transactions.find_by!(amount: -30_000)
     counterpart = nil
@@ -261,7 +261,8 @@ class SplitPairActivityTest < ActiveSupport::TestCase
     end
     assert_undoable(money: false) { written { @writer.update!(plain.reload, { "cleared" => "uncleared", "date" => (@today - 1).iso8601 }, rebuild_subs: false) } }
     written { @writer.update!(plain.reload, { "cleared" => "uncleared", "date" => (@today - 1).iso8601 }, rebuild_subs: false) } unless plain.reload.cleared == "uncleared"
-    assert_equal [ "uncleared", @today - 1 ], [ counterpart.reload.cleared, split.reload.date ]
+    assert_equal [ "uncleared", "cleared", "cleared" ], [ plain.reload.cleared, split.reload.cleared, counterpart.reload.cleared ]
+    assert_equal [ @today - 1 ] * 3, [ plain.date, split.date, counterpart.date ]
     assert_equal 30_000, @cash.reload.balance
   end
 end

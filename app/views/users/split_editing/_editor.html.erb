@@ -3,27 +3,30 @@
     changes a reconciled transaction's total. Posted splits opt in to the local
     Auto-Distribute preview. %>
 <% allow_distribute = local_assigns.fetch(:allow_distribute, false) %>
+<% creating = local_assigns.fetch(:creating, false) %>
+<% manual_adjustment = creating && @manual_adjustment %>
 <section class="plan-settings split-editor">
   <% if @errors.any? || @field_errors.any? || @row_errors.any? || @mismatch %>
     <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
       <% @errors.each do |message| %><p><%= message %></p><% end %>
       <% if @mismatch %>
-        <p>The split rows do not add up to the total.</p>
+        <p><%= creating ? "The submitted split rows did not add up to the total." : "The split rows do not add up to the total." %></p>
         <dl class="split-editor__mismatch">
           <dt>Total</dt><dd><%= milliunits_text(@mismatch[:total]) %></dd>
           <dt>Split rows</dt><dd><%= milliunits_text(@mismatch[:children]) %></dd>
           <dt>Remainder</dt><dd><%= milliunits_text(@mismatch[:remainder]) %></dd>
         </dl>
-        <p>Use "Update Total" to make the total match the rows, or "Adjust Manually" to change the rows.</p>
+        <% unless creating %><p>Use "Update Total" to make the total match the rows, or "Adjust Manually" to change the rows.</p><% end %>
       <% end %>
-      <p>Nothing was changed.</p>
+      <%= render "users/shared/unchanged_notice", errors: @errors %>
     </div>
   <% elsif @notice %>
     <p class="plan-settings__notice" role="status"><%= @notice %></p>
   <% end %>
-  <%= form_with url: url, method: :patch, scope: :split, class: "plan-settings__form",
-        data: { turbo: false, controller: [ "form", ("dialog reconcile-guard" if reconciled_edit), ("split-distribute" if allow_distribute) ].compact.join(" "), "reconcile-guard-initial-value": (reconciled_edit ? { "split[outflow]" => stored_total[:outflow], "split[inflow]" => stored_total[:inflow] } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}#{"input->split-distribute#clearMessage " if allow_distribute}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+  <%= form_with url: url, method: (creating ? :post : :patch), scope: :split, class: "plan-settings__form",
+        data: { turbo: false, controller: [ "form", ("dialog reconcile-guard" if reconciled_edit), ("split-distribute" if allow_distribute), ("new-posted-split" if manual_adjustment) ].compact.join(" "), "split-distribute-save-label-value": ("Save" if creating && allow_distribute), "reconcile-guard-initial-value": (reconciled_edit ? { "split[outflow]" => stored_total[:outflow], "split[inflow]" => stored_total[:inflow] } : nil), action: "#{"keydown->reconcile-guard#enter " if reconciled_edit}#{"input->split-distribute#clearMessage " if allow_distribute}#{"input->new-posted-split#updateRemaining field:commit->new-posted-split#updateRemaining field:cancel->new-posted-split#updateRemaining field:restored->new-posted-split#updateRemaining " if manual_adjustment}input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
     <%= hidden_field_tag :fingerprint, @fingerprint, id: nil unless @fingerprint.nil? %>
+    <%= render "users/new_posted_splits/parent" if creating %>
     <h2>Total</h2>
     <div data-split-distribute-target="total">
       <% { outflow: "Total outflow", inflow: "Total inflow" }.each do |key, label| %>
@@ -36,40 +39,52 @@
         </div>
       <% end %>
     </div>
+    <% if manual_adjustment %>
+      <p class="form-affordances" role="status" data-new-posted-split-target="remaining" hidden>Amount remaining to assign: <span class="money"></span></p>
+    <% end %>
     <h2>Split rows</h2>
     <%# A row's payee can be "To/From <account>": the row becomes a split
         transfer, as in the register editor its category is replaced by
         "Category not needed", and saving adds the matching row there. %>
-    <datalist id="split_payee_options">
-      <% transfer_options.each do |name| %><option value="<%= name %>"></option><% end %>
+    <% unless creating %>
+      <datalist id="split_payee_options">
+        <% transfer_options.each do |name| %><option value="<%= name %>"></option><% end %>
         <% payee_suggestions(@budget).each do |name| %><option value="<%= name %>"></option><% end %>
-    </datalist>
+      </datalist>
+    <% end %>
     <% @rows.each_with_index do |row, index| %>
       <fieldset class="split-editor__row" data-split-distribute-target="row">
         <legend>Row <%= index + 1 %></legend>
         <% (@row_errors[index] || []).each do |message| %><p class="field__error" role="alert"><%= message %></p><% end %>
-        <% labels = row_transfer_labels(index) %>
-        <% kept = row_kept_ordinary_payee(row, index) %>
-        <% current_transfer = transfer_category_for(labels, row[:payee], kept) %>
-        <%= tag.div data: { controller: "transfer-payee", transfer_payee_labels_value: labels.to_json, transfer_payee_kept_value: kept } do %>
-          <div class="field">
-            <label class="field__label" for="split_rows_<%= index %>_payee">Payee</label>
-            <input class="field__input" id="split_rows_<%= index %>_payee" name="split[rows][<%= index %>][payee]" value="<%= row[:payee] %>" maxlength="200" autocomplete="off" list="split_payee_options"<%= raw(%( aria-describedby="split_payee_hint")) if index.zero? && transfer_options.any? %> data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
-            <% if index.zero? && transfer_options.any? %>
-              <span class="field__hint" id="split_payee_hint">Choose "To/From" and an account to make a row a transfer. Saving adds a matching row in that account; the row needs no category.</span>
-            <% end %>
-          </div>
+        <% transfer_data = nil %>
+        <% current_transfer = nil %>
+        <% unless creating %>
+          <% labels = row_transfer_labels(index) %>
+          <% kept = row_kept_ordinary_payee(row, index) %>
+          <% current_transfer = transfer_category_for(labels, row[:payee], kept) %>
+          <% transfer_data = { controller: "transfer-payee", transfer_payee_labels_value: labels.to_json, transfer_payee_kept_value: kept } %>
+        <% end %>
+        <%= tag.div data: transfer_data do %>
+          <% unless creating %>
+            <div class="field">
+              <label class="field__label" for="split_rows_<%= index %>_payee">Payee</label>
+              <input class="field__input" id="split_rows_<%= index %>_payee" name="split[rows][<%= index %>][payee]" value="<%= row[:payee] %>" maxlength="200" autocomplete="off" list="split_payee_options"<%= raw(%( aria-describedby="split_payee_hint")) if index.zero? && transfer_options.any? %> data-transfer-payee-target="payee" data-action="input->transfer-payee#sync change->transfer-payee#sync">
+              <% if index.zero? && transfer_options.any? %>
+                <span class="field__hint" id="split_payee_hint">Choose "To/From" and an account to make a row a transfer. Saving adds a matching row in that account; the row needs no category.</span>
+              <% end %>
+            </div>
+          <% end %>
           <div class="field">
             <label class="field__label" for="split_rows_<%= index %>_category_id">Category</label>
-            <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]" data-transfer-payee-target="category"<%= " disabled" if current_transfer %>>
+            <select class="field__input" id="split_rows_<%= index %>_category_id" name="split[rows][<%= index %>][category_id]"<%= ' data-transfer-payee-target="category"'.html_safe unless creating %><%= " disabled" if current_transfer %>>
               <option value="">No category</option>
-              <option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option>
+              <% unless creating %><option value="" data-transfer-payee-target="replacement"<%= current_transfer ? " selected" : " hidden" %>><%= current_transfer %></option><% end %>
               <%# #397 [engineering] "Inflow: Ready to Assign", when offered, is first in the list. %>
               <% category_options_for(row, index).each do |category| %>
                 <option value="<%= category.public_id %>"<%= " selected" if category.public_id == row[:category_id] && !current_transfer %>><%= category.name %></option>
               <% end %>
             </select>
-            <span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span>
+            <% unless creating %><span class="data-table__sr" aria-live="polite" data-transfer-payee-target="status"><%= "Category: #{current_transfer}" if current_transfer %></span><% end %>
           </div>
         <% end %>
         <div class="field">
@@ -98,24 +113,29 @@
       </section>
     <% end %>
     <% if allow_distribute %><p class="form-affordances" role="status" data-split-distribute-target="message"></p><% end %>
+    <% if allow_distribute || (@mismatch && !creating) %>
+      <p class="field__hint split-editor__privacy-hint">Unhide amounts to change split amounts.</p>
+    <% end %>
     <div class="plan-settings__actions"<%= raw(" hidden") if @reconciled_warning %>>
-      <% if allow_distribute %><button type="button" hidden class="btn btn--secondary" data-split-distribute-target="button" data-action="split-distribute#distribute">Auto-Distribute</button><% end %>
+      <% if allow_distribute %><button type="button" hidden class="btn btn--secondary" data-amount-privacy-action data-split-distribute-target="button" data-action="split-distribute#distribute">Auto-Distribute</button><% end %>
       <% if reconciled_edit %>
         <button type="button" class="btn btn--primary" data-form-target="submit" data-dialog-id="dlg-reconciled-save" data-reconcile-guard-save data-action="click->reconcile-guard#check click->dialog#open">Save split</button>
       <% else %>
-        <button type="submit" class="btn btn--primary" name="split_action" value="save" data-form-target="submit">Save split</button>
+        <button type="submit" class="btn btn--primary" name="split_action" value="save" data-form-target="submit"><%= creating ? "Save" : "Save split" %></button>
       <% end %>
-      <button type="submit" class="btn btn--secondary" name="split_action" value="add_row" formnovalidate>Add row</button>
+      <button type="submit" class="btn btn--secondary" name="split_action" value="add_row" formnovalidate><%= creating ? "Add another split" : "Add row" %></button>
+      <% if @mismatch && !creating %>
+        <button type="submit" class="btn btn--secondary" name="split_action" value="update_total" data-amount-privacy-action>Update Total</button>
+      <% end %>
       <% if @mismatch %>
-        <button type="submit" class="btn btn--secondary" name="split_action" value="update_total">Update Total</button>
         <button type="submit" class="btn btn--secondary" name="split_action" value="adjust">Adjust Manually</button>
       <% end %>
       <%= link_to "Cancel", users_budget_account_transactions_path(@budget.public_id, @account.public_id), class: "btn btn--secondary" %>
     </div>
     <% if reconciled_edit %>
-      <dialog id="dlg-reconciled-save" class="dialog dialog--warning" role="alertdialog" aria-labelledby="dlg-reconciled-save-t" data-dialog-name="Reconciled transaction warning" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <dialog id="dlg-reconciled-save" class="dialog dialog--warning" role="alertdialog" aria-labelledby="dlg-reconciled-save-t" aria-describedby="dlg-reconciled-save-description" data-dialog-name="Reconciled transaction warning" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
         <div class="dialog__header"><h2 class="dialog__title" id="dlg-reconciled-save-t">Save Changes to Reconciled Transaction</h2></div>
-        <div class="dialog__body">
+        <div class="dialog__body" id="dlg-reconciled-save-description">
           <p>Saving your changes to this reconciled transaction may bring your reconciliation out of balance.</p>
           <p class="dialog__survives">Survives Cancel: the editor stays open with your typed values and nothing is saved.</p>
         </div>

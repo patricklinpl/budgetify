@@ -42,6 +42,7 @@ class ReadyToAssign
       [ "Ready to Assign left over from #{prev}", parts[:leftover] ],
       [ "Inflows to Ready to Assign", parts[:inflows] ],
       [ "Inflow from Debt Account", parts[:debt_inflow] ],
+      [ "Cash used by card starting balances", parts[:opening_balance_cash] ],
       [ "Cash overspending in #{prev}", -parts[:cash_overspending] ],
       [ "Assigned in #{month.strftime("%B")}", -parts[:assigned] ],
       [ "Assigned in future", -future ]

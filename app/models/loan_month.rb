@@ -74,11 +74,14 @@ class LoanMonth
 
   # What an Undo step guards: the live held-back rows, and what they were
   # worked out from. Cleared states are left out: they move no interest.
+  # [engineering, #477] A second recorded Interest changes the basis even
+  # though interest was already recorded. An older Boolean image does not
+  # match the new basis, so replay checks the resulting month instead.
   def image
     {
       "rows" => side_rows.order(:id).to_h { |row| [ row.id.to_s, [ row.loan_kind, row.date.iso8601, row.amount ] ] },
       "basis" => { "payments" => loan_sides.to_h { |row| [ row.id.to_s, [ row.date.iso8601, row.amount ] ] },
-                   "interest_recorded" => interest_recorded? }
+                   "recorded_interest_ids" => live.where(loan_kind: "interest").order(:id).ids }
     }
   end
 

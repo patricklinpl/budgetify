@@ -264,13 +264,7 @@ class CategoryRemoval
     # own target, snooze and settings stay as they are.
     def migrate!(budget)
       ids = @categories.map(&:id)
-      Transaction.not_deleted.where(category_id: ids).find_each { |t| t.update!(category_id: @replacement.id) }
-      SubTransaction.not_deleted.where(category_id: ids).find_each { |s| s.update!(category_id: @replacement.id) }
-      ScheduledTransaction.not_deleted.where(category_id: ids).find_each { |s| s.update!(category_id: @replacement.id) }
-      lines = ScheduledSubTransaction.where(category_id: ids).includes(:scheduled_transaction).to_a
-      lines.each { |s| s.update!(category_id: @replacement.id) }
-      # A moved line stamps its schedule, so a delta request returns it.
-      lines.map(&:scheduled_transaction).uniq.each(&:save!)
+      migrate_ledger_rows!(budget, ids)
       MonthCategory.where(category_id: ids).find_each do |row|
         target = MonthCategory.find_or_initialize_by(category_id: @replacement.id, month: row.month)
         target.budgeted = target.budgeted.to_i + row.budgeted
@@ -279,5 +273,73 @@ class CategoryRemoval
         target.save!
         record_move_to_replacement!(budget, row)
       end
+    end
+
+    # Reserve once for the rows the old save callbacks stamped. Keep the
+    # same order: ordinary rows by ID, then one stamp per affected schedule
+    # in the order the old indexed scan reached its first affected line.
+    def migrate_ledger_rows!(budget, ids)
+      lines = ScheduledSubTransaction.where(category_id: ids)
+      scopes = [
+        Transaction.not_deleted.where(category_id: ids),
+        SubTransaction.not_deleted.where(category_id: ids),
+        ScheduledTransaction.not_deleted.where(category_id: ids)
+      ]
+      parents = ScheduledTransaction.where(id: lines.select(:scheduled_transaction_id))
+      counts = scopes.map(&:count)
+      parent_count = parents.count
+      count = counts.sum + parent_count
+      return if count.zero?
+
+      budget.reserve_knowledge!(count) do |range|
+        prior = range.begin - 1
+        now = Time.current
+        scopes.zip(counts).each do |scope, size|
+          next if size.zero?
+
+          selection = "SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS position FROM (#{scope.select(:id).to_sql})"
+          stamp_rows!(scope.klass, selection, prior, size, category_id: @replacement.id, updated_at: now)
+          prior += size
+        end
+        if parent_count.positive?
+          # A line's original category orders the parent, so stamp before moving
+          # the lines. Keep the old extra stamp when a parent also changed category.
+          stamp_rows!(ScheduledTransaction, numbered_schedule_parents(lines), prior, parent_count, updated_at: now)
+        end
+        lines.update_all(category_id: @replacement.id, updated_at: now)
+      end
+    end
+
+    def numbered_schedule_parents(lines)
+      <<~SQL
+        SELECT scheduled_transaction_id AS id, ROW_NUMBER() OVER (ORDER BY first_line) AS position
+        FROM (
+          SELECT scheduled_transaction_id, MIN(line_order) AS first_line
+          FROM (
+            SELECT scheduled_transaction_id, ROW_NUMBER() OVER (ORDER BY category_id, id) AS line_order
+            FROM (#{lines.joins(:scheduled_transaction).select(:scheduled_transaction_id, :category_id, :id).to_sql})
+          )
+          GROUP BY scheduled_transaction_id
+        )
+      SQL
+    end
+
+    # SQLite ROW_NUMBER assigns each affected ID a distinct delta stamp. The
+    # scope, count, reservation, updates and deletion share the existing write
+    # transaction. Only fixed model table/column names are used in the SQL;
+    # Rails quotes the scope and binds the values in the new attributes.
+    def stamp_rows!(model, selection, prior, count, **attributes)
+      table = model.quoted_table_name
+      assignments = [ "knowledge = ? + numbered.position", *attributes.keys.map { |column| "#{column} = ?" } ]
+      sql = model.sanitize_sql_array([ <<~SQL, prior, *attributes.values ])
+        WITH numbered AS MATERIALIZED (
+          #{selection}
+        )
+        UPDATE #{table}
+        SET #{assignments.join(", ")}
+        FROM numbered WHERE #{table}.id = numbered.id
+      SQL
+      changed = model.with_connection { |connection| connection.update(sql, "Bulk #{model.name} Category Migration") }
+      raise ActiveRecord::StaleObjectError.new(@group || @category, "migrate") unless changed == count
     end
 end

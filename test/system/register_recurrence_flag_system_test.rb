@@ -45,7 +45,7 @@ class RegisterRecurrenceFlagSystemTest < ApplicationSystemTestCase
     assert_labeled_posted_row
     within(scheduled_row) do
       assert_selector "svg.register-flag--none"
-      assert_selector "td[data-label=Date]", text: (date + 7).iso8601
+      assert_selector "td[data-label=Date] time[datetime='#{(date + 7).iso8601}']"
     end
     assert_equal schedule_after_entry, scheduled.reload.attributes
     assert_equal "red", posted.reload.flag_color

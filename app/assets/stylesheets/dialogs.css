@@ -80,6 +80,11 @@
   color: var(--color-status-negative-text);
 }
 
+/* Keep the preview's decorative status mark out of its accessible title. */
+.dialog--error .dialog__title::before {
+  content: var(--glyph-status-negative) / "";
+}
+
 .dialog--destructive,
 .dialog--error {
   border-color: var(--color-status-negative);

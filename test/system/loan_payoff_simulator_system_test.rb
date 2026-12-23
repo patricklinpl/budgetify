@@ -83,6 +83,53 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
     assert_equal 6, @loan.interest_rate
     assert_equal 1, @loan.transactions.not_deleted.count
   end
+
+  test "invalid simulator money keeps the previous estimate and Reset restores valid inputs" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+
+    within "#loan-simulator" do
+      assert_text "Dec 2029"
+      assert_text "Remaining to Pay $10,966.62"
+      payment = find_field("Monthly Payment")
+      payment.set("4O0")
+      payment.send_keys(:enter)
+      page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+      save_screenshot("c2_simulator_invalid_payment.png")
+      assert_text "Dec 2029"
+      assert_text "Remaining to Pay $10,966.62"
+      assert_field "Monthly Payment", with: "4O0"
+      assert_selector "#simulator_payment[aria-invalid=true]"
+      assert_text "Enter a nonnegative amount"
+      assert_button "Reset all changes"
+
+      payment.set("$400.00")
+      payment.send_keys(:enter)
+      assert_no_selector "#simulator_payment[aria-invalid=true]"
+      assert_text "Feb 2029"
+      assert_text "Remaining to Pay $10,709.20"
+      extra = find_field("simulator_extra")
+      extra.set("1O0")
+      find("#simulator_payment").click
+      assert_selector "#simulator_extra[aria-invalid=true]"
+      assert_field("simulator_extra", with: "1O0")
+      assert_text "Feb 2029"
+      assert_text "Remaining to Pay $10,709.20"
+
+      page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
+      save_screenshot("c2_simulator_invalid_extra.png")
+
+      click_button "Reset all changes"
+      assert_field "Monthly Payment", with: "$300.00"
+      assert_field("simulator_extra", with: "")
+      assert_no_selector "[aria-invalid=true]"
+      assert_text "Remaining to Pay $10,966.62"
+      assert_no_button "Reset all changes"
+      save_screenshot("c2_simulator_invalid_reset.png")
+    end
+    assert_equal [ -10_000_000, 300_000, 1 ], [ @loan.reload.balance, @loan.minimum_payment, @loan.transactions.not_deleted.count ]
+  end
+
   # [engineering] at a 0% rate the exact interest is 0: the never state
   # still can't estimate a payoff date, but the "increase your debt by
   # $0.01" note would be nonsense (the debt never grows), so it stays

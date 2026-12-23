@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import { evaluateCurrency } from "controllers/lib/currency_expression"
 
 // FRM-05: submit stays disabled while any required field is empty or invalid.
 // A disabled input is not submitted (and the browser skips its validation),
@@ -17,7 +18,11 @@ export default class extends Controller {
     const missing = required.some((el) => el.value.trim() === "")
     const invalid = [ ...this.element.querySelectorAll(".field--invalid:not([data-static])") ]
       .some((field) => this.active(field.querySelector("input, select, textarea") || field))
-    this.submitTargets.forEach((button) => { button.disabled = missing || invalid })
+    // Opt-in fields can gate on the amount draft before Enter/blur shows the
+    // field's normal inline error. The server still validates on submit.
+    const invalidCurrencyDraft = [ ...this.element.querySelectorAll("[data-form-currency-draft]") ]
+      .some((field) => this.active(field) && !evaluateCurrency(field.value).ok)
+    this.submitTargets.forEach((button) => { button.disabled = missing || invalid || invalidCurrencyDraft })
   }
 
   active(el) {

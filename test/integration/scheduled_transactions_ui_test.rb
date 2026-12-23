@@ -177,7 +177,9 @@ class ScheduledTransactionsUiTest < ActionDispatch::IntegrationTest
 
     get register_path, headers: TURBO
     assert_select "tr.data-table__row--scheduled" do
-      assert_select "td[data-label=Date]", text: /#{@date.iso8601} \(scheduled, Twice a month\)/
+      assert_select "td[data-label=Date]", text: /\(scheduled, Twice a month\)/ do
+        assert_select "time[datetime=?]", @date.iso8601
+      end
       assert_select "td[data-label=Status]", text: /Scheduled/
       assert_select "td[data-label=Payee]", text: "Landlord"
       assert_select "td[data-label=Category]", text: "Groceries"

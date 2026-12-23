@@ -165,7 +165,12 @@
   <div class="data-table-wrap" data-controller="data-table">
     <%# DISPLAY-BARS-01: document-level and remembered in this browser; amounts are untouched. [engineering] %>
     <label class="budget-grid__bars-toggle"><input type="checkbox" checked data-action="data-table#toggleBars"> Progress bars</label>
-    <table class="data-table" aria-label="Budget grid">
+    <% order_mode = !@show_hidden && !@active_view && @filter == "all" %>
+    <% order_groups = order_mode ? @grid.filter_map { |entry| entry[:group].id if @editable_group_ids&.include?(entry[:group].id) } : [] %>
+    <table class="data-table" aria-label="Budget grid" data-controller="plan-order" data-plan-order-focus-value="<%= params[:reorder_focus] if order_mode %>"
+           data-plan-order-keyboard-value="<%= order_mode && params[:reorder_keyboard] == "1" %>"
+           data-plan-order-move-link-value="<%= order_mode && params[:reorder_move_link] == "1" %>"
+           data-action="click->plan-order#classifyClick turbo:load@document->plan-order#restoreKeyboardFocus dragstart->plan-order#start dragover->plan-order#over dragleave->plan-order#leave drop->plan-order#drop dragend->plan-order#clear">
       <thead>
         <tr>
           <th>Category</th>
@@ -177,12 +182,18 @@
       <tbody>
         <% @grid.each do |entry| %>
           <% group = entry[:group] %>
-          <tr class="data-table__group" data-group-id="<%= group.public_id %>">
+          <% group_order_index = order_groups.index(group.id) %>
+          <% order_categories = group_order_index ? entry[:rows].filter_map { |row| row[:category].id unless row[:category].payment? } : [] %>
+          <% group_move_allowed = group_order_index && order_groups.size > 1 %>
+          <tr class="data-table__group" data-group-id="<%= group.public_id %>"<% if group_move_allowed %> data-plan-move-group="<%= group.public_id %>"<% end %>>
             <td class="budget-grid__name"><button type="button" class="data-table__chevron" aria-expanded="true" aria-label="Toggle group <%= group.name %>" data-action="data-table#toggleGroup"></button> <%= group.name %><%= " (hidden)" if group.hidden %>
               <% if @editable_group_ids&.include?(group.id) %>
                 <%= link_to "Edit", edit_users_budget_category_group_path(@budget.public_id, group.public_id), class: "budget-back-link", "aria-label": "Edit group #{group.name}" %>
               <% end %>
-              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %></td>
+              <% if group.category_creation_allowed? %><button type="button" class="shell-icon-button" aria-label="Add Category to <%= group.name %>" data-dialog-id="dlg-add-category-<%= group.public_id %>" data-action="dialog#open">+</button><% end %>
+              <% if group_order_index && order_groups.size > 1 %>
+                <%= render "users/budgets/order_controls", item: group, kind: "group", order_scope: "groups", up: group_order_index.positive?, down: group_order_index < order_groups.size - 1 %>
+              <% end %></td>
             <td class="data-table__money" data-label="Assigned"><%= grid_money(fmt, entry[:assigned]) %></td>
             <td class="data-table__money" data-label="Activity"><%= grid_money(fmt, entry[:activity]) %></td>
             <td class="data-table__money" data-label="Available"><%= grid_money(fmt, entry[:available]) %></td>
@@ -193,7 +204,9 @@
             <% dated_unavailable = MonthlyTarget.dated_unavailable?(category, @month) %>
             <%# Overspent wins. Otherwise a monthly target with an amount still to assign reads underfunded (as in YNAB's plan), even when Available is zero. %>
             <% pill = if row[:available].negative? then :negative elsif need && need[:remaining].positive? then :underfunded elsif row[:available].zero? then :zero else :positive end %>
-            <tr class="data-table__row" data-group="<%= group.public_id %>">
+            <% category_order_index = order_categories.index(category.id) %>
+            <% category_move_allowed = group_move_allowed && category_order_index %>
+            <tr class="data-table__row" data-group="<%= group.public_id %>"<% if category_move_allowed && category_order_index == order_categories.size - 1 %> data-plan-move-group="<%= group.public_id %>"<% end %>>
               <td class="budget-grid__name">
                 <div class="budget-grid__namecell">
                   <%# Same condition as the Cover link below: a negative payment category is not overspending.
@@ -215,7 +228,14 @@
                       <%= link_to "Edit", edit_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Edit category #{category.name}" %>
                       <%= link_to "Target", target_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Target for #{category.name}" %>
                       <%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %>
+                      <% if category_move_allowed %>
+                        <%= link_to "Move to group", new_users_budget_category_group_move_path(@budget.public_id, category.public_id), class: "budget-back-link", "aria-label": "Move #{category.name} to another group", data: { plan_move_link: true } %>
+                      <% end %>
                     </span>
+                  <% end %>
+                  <% if category_order_index && (order_categories.size > 1 || category_move_allowed) %>
+                    <%= render "users/budgets/order_controls", item: category, kind: "category", order_scope: group.public_id, up: category_order_index.positive?, down: category_order_index < order_categories.size - 1,
+                      move_url: (users_budget_category_group_move_path(@budget.public_id, category.public_id) if category_move_allowed) %>
                   <% end %>
                 </div>
               </td>
