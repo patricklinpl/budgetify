@@ -22,7 +22,7 @@ class PlanMenuTest < ActionDispatch::IntegrationTest
       assert_select "a[role=menuitem][href='#{settings_users_budget_path(@plan_a.public_id)}']", "Plan Settings"
       assert_select "a[role=menuitem][href='#{users_budget_export_path(@plan_a.public_id)}']", "Export Plan"
       assert_select "a[role=menuitem][href='#{users_budgets_path}']", "View All Plans"
-      assert_select "a[role=menuitem][href=?]", users_budgets_path(new: 1, anchor: "new-plan"), "Create New Plan"
+      assert_select "a[role=menuitem][href=?]", users_budgets_path(new: 1, from_plan: @plan_a.public_id, anchor: "new-plan"), "Create New Plan"
       assert_select "[role=group][aria-labelledby=plan-menu-open-label] a[role=menuitem]", count: 2
       assert_select "a[role=menuitem][href='#{users_budget_path(@plan_a.public_id)}'][aria-current=true]", /TEST Plan A\s*Current/
       assert_select "a[role=menuitem][href='#{users_budget_path(@plan_b.public_id)}']:not([aria-current])", "TEST Plan B"
@@ -100,6 +100,32 @@ class PlanMenuTest < ActionDispatch::IntegrationTest
     get users_budgets_path(new: 1)
 
     assert_select "form#new-plan input#new_plan_name[autofocus]"
+  end
+
+  test "only an owned originating plan provides a New Plan Cancel link" do
+    get users_budgets_path(new: 1, from_plan: @plan_a.public_id)
+    assert_response :success
+    assert_select "#new-plan a[href=?]", users_budget_path(@plan_a.public_id), "Cancel"
+    assert_select "#new-plan input[name=from_plan][value=?]", @plan_a.public_id
+
+    [ {}, { new: 1 }, { new: 1, from_plan: @foreign.public_id }, { new: 1, from_plan: { id: @plan_a.public_id } } ].each do |query|
+      get users_budgets_path, params: query
+      assert_response :success
+      assert_select "#new-plan a", text: "Cancel", count: 0
+      assert_select "#new-plan input[name=from_plan]", count: 0
+      assert_select "#new-plan button[type=submit]", "Create plan"
+    end
+  end
+
+  test "a rejected New Plan retains its owned Cancel destination" do
+    assert_no_difference -> { Budget.count } do
+      post users_budgets_path, params: { from_plan: @plan_a.public_id, budget: { name: "   " } }
+    end
+
+    assert_response :unprocessable_entity
+    assert_select "#new-plan a[href=?]", users_budget_path(@plan_a.public_id), "Cancel"
+    assert_select "#new-plan input[name=from_plan][value=?]", @plan_a.public_id
+    assert_select "#new-plan input[aria-invalid=true]"
   end
 
   test "a rejected new plan keeps the audience statement and points at the error, without autofocus" do
