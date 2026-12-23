@@ -29,6 +29,8 @@ class RepeatingDatedTargetPrivacyTest < ApplicationSystemTestCase
       assert_equal "2026-12-31", find_field("Custom: due date").value
       assert_field "Repeat every (months)", with: "2"
       page.driver.browser.manage.window.resize_to(390, 844)
+      # The phone media query collapses the sidebar asynchronously after resize.
+      assert_selector ".app-shell.app-shell--collapsed"
       assert_equal true, page.evaluate_script("[...document.querySelectorAll('#target_custom_date, #target_repeat_interval')].every(e => e.getBoundingClientRect().right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth")
       page.driver.browser.manage.window.resize_to(1400, 1257)
       visit preview
