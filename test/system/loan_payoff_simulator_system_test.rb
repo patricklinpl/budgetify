@@ -25,6 +25,30 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
+  test "first render and reset use actual principal and interest around the final installment" do
+    # [engineering] The final amount due is $100.50 at 6%, excluding escrow.
+    [ [ 6, 100_490, 0, "$100.50", "$100.45" ],
+      [ 6, 100_500, 0, "$100.50", "$100.45" ],
+      [ 6, 300_000, 0, "$100.50", "$100.45" ],
+      [ 0, 300_000, 0, "$100.00", "$100.00" ],
+      [ 6, 320_000, 20_000, "$100.50", "$100.45" ] ].each_with_index do |(rate, minimum, escrow, total, edited), index|
+      type = escrow.positive? ? "mortgage" : "personalLoan"
+      loan = Account.open!(budget: @plan, attributes: { "name" => "Final #{index}", "type" => type, "balance" => -100_000 })
+      loan.update!(interest_rate: rate, minimum_payment: minimum, escrow: escrow)
+      visit edit_users_budget_account_path(@plan.public_id, loan.public_id)
+      within "#loan-simulator" do
+        assert_text "Remaining to Pay #{total}"
+        find("#simulator_extra").set("10").send_keys(:tab)
+        assert_button "Reset all changes"
+        assert_text "Remaining to Pay #{edited}"
+        click_button "Reset all changes"
+        assert_text "Remaining to Pay #{total}"
+        assert_field "simulator_extra", with: ""
+      end
+      assert_equal(-100_000, loan.reload.balance)
+    end
+  end
+
   test "an immediate payoff caps surplus and leaves no scheduled payoff month [engineering]" do
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
     within "#loan-simulator" do

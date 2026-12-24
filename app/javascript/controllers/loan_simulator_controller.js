@@ -139,9 +139,8 @@ export default class extends Controller {
       // against a never-paying one the savings figures are meaningless.
       this.comparisonBlockTarget.hidden = neutral.status !== "paid_off"
 
-      // [reference, 2026-11-30] the remaining total amortizes the NET
-      // payment (payment minus escrow), matching the server's
-      // plan.total_payment; the gross amount was double-counting escrow.
+      // A final installment can be smaller than the scheduled payment.
+      // Only principal and accrued interest are owed, excluding escrow.
       this.remainingTotalTarget.textContent = this.money(this.principalValue + result.interest)
       this.principalFigureTarget.textContent = this.money(this.principalValue)
       this.interestFigureTotalTarget.textContent = this.money(result.interest)

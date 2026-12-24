@@ -114,7 +114,8 @@
     </div>
 
     <div data-loan-simulator-target="totalsBlock">
-      <p>Remaining to Pay <strong data-loan-simulator-target="remainingTotal"><%= paying ? shell_money(plan.total_payment) : "$" %></strong></p>
+      <%# A final installment can be smaller than the scheduled payment. Match the client preview. %>
+      <p>Remaining to Pay <strong data-loan-simulator-target="remainingTotal"><%= paying ? shell_money(sim[:principal] + plan.interest_accrued) : "$" %></strong></p>
       <p>Principal <strong data-loan-simulator-target="principalFigure"><%= paying ? shell_money(sim[:principal]) : "$" %></strong></p>
       <p>Interest <strong data-loan-simulator-target="interestFigureTotal"><%= paying ? shell_money(plan.interest_accrued) : "$" %></strong></p>
     </div>
