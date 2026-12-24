@@ -165,6 +165,7 @@
   <div class="data-table-wrap" data-controller="data-table">
     <%# DISPLAY-BARS-01: document-level and remembered in this browser; amounts are untouched. [engineering] %>
     <label class="budget-grid__bars-toggle"><input type="checkbox" checked data-action="data-table#toggleBars"> Progress bars</label>
+    <%= render "users/budgets/collapse_controls", budget: @budget %>
     <% order_mode = !@show_hidden && !@active_view && @filter == "all" %>
     <% order_groups = order_mode ? @grid.filter_map { |entry| entry[:group].id if @editable_group_ids&.include?(entry[:group].id) } : [] %>
     <table class="data-table" aria-label="Budget grid" data-controller="plan-order" data-plan-order-focus-value="<%= params[:reorder_focus] if order_mode %>"

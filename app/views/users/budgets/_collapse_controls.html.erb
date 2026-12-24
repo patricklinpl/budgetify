@@ -1,0 +1,6 @@
+<%# #59 GRID-COLLAPSE-01: Collapse all / Expand all for the plan grid. State and
+    storage are the per-group ones in data-table; the key is per plan [engineering]. %>
+<div class="budget-grid__collapse" role="group" aria-label="Group visibility" data-data-table-target="bulk" data-storage-key="budgetify.collapsedGroups.<%= budget.public_id %>">
+  <button type="button" class="btn btn--secondary" data-data-table-target="collapseAll" data-action="data-table#collapseAll">Collapse all</button>
+  <button type="button" class="btn btn--secondary" data-data-table-target="expandAll" data-action="data-table#expandAll" hidden>Expand all</button>
+</div>

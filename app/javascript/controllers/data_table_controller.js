@@ -6,7 +6,7 @@ import { Controller } from "@hotwired/stimulus"
 const BARS_KEY = "budgetify.tableBars"
 
 export default class extends Controller {
-  static targets = [ "table" ]
+  static targets = [ "table", "bulk", "collapseAll", "expandAll" ]
 
   connect() {
     const stored = window.localStorage.getItem(BARS_KEY)
@@ -14,6 +14,7 @@ export default class extends Controller {
     const on = document.documentElement.getAttribute("data-table-bars") !== "off"
     this.element.querySelectorAll("[data-action~='data-table#toggleBars']").forEach((box) => { box.checked = on })
     this.syncEditorSpan()
+    this.restoreGroups()
   }
 
   // The editor row spans every visible column, including after columns hide.
@@ -26,10 +27,65 @@ export default class extends Controller {
   // TAB-02: collapse hides member rows only; the group row and its totals stay.
   toggleGroup(event) {
     const button = event.currentTarget
-    const expanded = button.getAttribute("aria-expanded") !== "true"
-    button.setAttribute("aria-expanded", String(expanded))
-    const id = button.closest("tr").dataset.groupId
+    this.setGroup(button.closest("tr").dataset.groupId, button.getAttribute("aria-expanded") !== "true")
+    this.saveGroups()
+    this.syncBulk()
+  }
+
+  // GRID-COLLAPSE-01: Collapse all / Expand all drive the same per-group state.
+  collapseAll(event) { this.setAll(false, event) }
+  expandAll(event) { this.setAll(true, event) }
+
+  setAll(expanded, event) {
+    this.groupRows().forEach((tr) => this.setGroup(tr.dataset.groupId, expanded))
+    this.saveGroups()
+    this.syncBulk()
+    // The clicked button hides itself; keep keyboard focus on a visible control.
+    const clicked = event?.currentTarget
+    if (clicked?.hidden) {
+      const other = expanded ? this.collapseAllTarget : this.expandAllTarget
+      if (!other.hidden) other.focus()
+    }
+  }
+
+  groupRows() { return [ ...this.element.querySelectorAll("tr[data-group-id]") ] }
+
+  setGroup(id, expanded) {
+    const tr = this.groupRows().find((row) => row.dataset.groupId === id)
+    if (!tr) return
+    tr.querySelector("[data-action~='data-table#toggleGroup']")?.setAttribute("aria-expanded", String(expanded))
     this.element.querySelectorAll(`[data-group="${id}"]`).forEach((row) => { row.hidden = !expanded })
+  }
+
+  // Per plan and per browser, like the sidebar CLOSED section [engineering]; the
+  // stored value is only the collapsed group ids, so other plans are untouched.
+  get storageKey() { return this.hasBulkTarget ? this.bulkTarget.dataset.storageKey : null }
+
+  storedCollapsed() {
+    try { return new Set(JSON.parse(window.localStorage.getItem(this.storageKey)) || []) } catch { return new Set() }
+  }
+
+  saveGroups() {
+    if (!this.storageKey) return
+    const collapsed = this.storedCollapsed()
+    this.groupRows().forEach((tr) => {
+      const open = tr.querySelector("[data-action~='data-table#toggleGroup']")?.getAttribute("aria-expanded") === "true"
+      if (open) collapsed.delete(tr.dataset.groupId); else collapsed.add(tr.dataset.groupId)
+    })
+    window.localStorage.setItem(this.storageKey, JSON.stringify([ ...collapsed ]))
+  }
+
+  restoreGroups() {
+    if (this.storageKey) this.storedCollapsed().forEach((id) => this.setGroup(id, false))
+    this.syncBulk()
+  }
+
+  syncBulk() {
+    if (!this.hasBulkTarget) return
+    const states = this.groupRows().map((tr) => tr.querySelector("[data-action~='data-table#toggleGroup']")?.getAttribute("aria-expanded") === "true")
+    this.collapseAllTarget.hidden = !states.some(Boolean)
+    this.expandAllTarget.hidden = states.every(Boolean)
+    this.bulkTarget.hidden = states.length === 0
   }
 
   // TAB-04: document-level toggle, amounts untouched.
