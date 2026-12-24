@@ -6,7 +6,7 @@ require "test_helper"
 # independent copy. Synthetic data.
 # [reference T] VIEW-01: "Save a custom view and navigate away/back. It retains
 # its category predicate. Fresh Start preserves an independent copy."
-# [engineering] The name rules, the at-least-one-category rule, plan scoping and
+# [engineering] The name rules, plan scoping and
 # the views row above the grid are this app's own choices.
 class SavedViewsTest < ActionDispatch::IntegrationTest
   setup do
@@ -69,7 +69,26 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     assert_equal before, after
   end
 
-  test "bad input writes nothing: blank name, no categories, a duplicate name, another plan's category" do
+  test "a new view without category IDs is active and unfiltered in its own plan" do
+    other = PlanLifecycle.create_plan(@user, name: "Other plan")
+    get users_budget_path(@budget.public_id)
+    all_rows = listed
+    figures = css_select(".app-shell-inspector .shell-panel-row dd").map(&:text)
+    assert_not_empty figures
+
+    post users_budget_saved_views_path(@budget.public_id), params: { saved_view: { name: "Empty" } }
+    view = @budget.saved_views.sole
+    assert_empty view.category_ids
+    assert_redirected_to users_budget_path(@budget.public_id, view: view.public_id)
+    follow_redirect!
+    assert_equal all_rows, listed
+    assert_equal figures, css_select(".app-shell-inspector .shell-panel-row dd").map(&:text)
+    assert_empty other.saved_views
+    get users_budget_path(other.public_id, view: view.public_id)
+    assert_response :not_found
+  end
+
+  test "bad input writes nothing: blank name, invalid categories, a duplicate name, another plan's category" do
     other = PlanLifecycle.create_plan(@user, name: "Other plan")
     foreign = other.category_groups.create!(name: "G").categories.create!(budget: other, name: "Foreign")
 
@@ -78,9 +97,12 @@ class SavedViewsTest < ActionDispatch::IntegrationTest
     follow_redirect!
     assert_select "[role=alert]", text: /Name can't be blank/
 
-    save_view(name: "Empty", categories: [])
-    follow_redirect!
-    assert_select "[role=alert]", text: /Choose at least one category/
+    deleted = @budget.categories.find_by!(deleted: true)
+    [ [ "" ], [ "unknown" ], [ deleted.public_id ], [ foreign.public_id ] ].each do |ids|
+      post users_budget_saved_views_path(@budget.public_id), params: { saved_view: { name: "Invalid", category_ids: ids } }
+      follow_redirect!
+      assert_select "[role=alert]", text: /Choose categories from this plan/
+    end
 
     save_view(name: "Mixed", categories: [ @groceries, foreign ])
     follow_redirect!
