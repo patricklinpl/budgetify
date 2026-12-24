@@ -4,6 +4,7 @@ require "test_helper"
 # list/create/show/update/delete with delta support (spec:
 # ScheduledTransactionsResponse, ScheduledTransactionResponse).
 class ScheduledTransactionsApiTest < ActionDispatch::IntegrationTest
+  include ActiveSupport::Testing::TimeHelpers
   setup do
     Rails.cache.clear
     @user = User.create!(email_address: "scheduled-transactions@example.com", password: "password123")
@@ -363,6 +364,139 @@ class ScheduledTransactionsApiTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal @future, scheduled.reload.date_next
     assert_equal(-900, scheduled.amount)
+  end
+
+  # Scheduled transfer integrity [engineering, #483 follow-up, related to #61]:
+  # a payee name never makes, breaks or redirects a scheduled transfer.
+  def transfer_fixture
+    @savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    @reserve = @plan.accounts.create!(name: "Reserve", type: "checking")
+    @path = "/v1/plans/#{@plan.public_id}/scheduled_transactions"
+  end
+
+  def balances = [ @account, @savings, @reserve ].map { |a| a.reload.balance }
+
+  def assert_name_refused(method, path, body)
+    send(method, path, params: { scheduled_transaction: body }, headers: auth_headers, as: :json)
+    assert_response :bad_request
+    error = response.parsed_body.fetch("error")
+    assert_equal [ "400", "bad_request" ], error.values_at("id", "name")
+    assert_match(/payee_id/, error["detail"])
+  end
+
+  test "POST and PUT refuse a payee name that would make or redirect a transfer, and change nothing" do
+    transfer_fixture
+    base = { account_id: @account.public_id, date: @future.iso8601, amount: -30000, frequency: "monthly" }
+    [ "Transfer : Savings", "transfer : savings", "TRANSFER : SAVINGS" ].each do |name|
+      [ { payee_name: name }, { payee_id: nil, payee_name: name } ].each do |extra|
+        2.times { assert_name_refused(:post, @path, base.merge(extra)) }
+      end
+    end
+    assert_equal 0, @plan.scheduled_transactions.count
+
+    ordinary = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, memo: "kept")
+    transfer = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, transfer_account: @savings, payee: @savings.transfer_payee)
+    split = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000)
+    split.scheduled_sub_transactions.create!(amount: -20000, category: @groceries)
+    split.scheduled_sub_transactions.create!(amount: -10000, transfer_account: @savings, payee: @savings.transfer_payee)
+    knowledge = @plan.reload.server_knowledge
+    snapshot = [ ordinary, transfer, split ].map { |row| row.reload.attributes }
+    lines = split.scheduled_sub_transactions.order(:id).map(&:attributes)
+
+    [
+      [ ordinary, { payee_name: "Transfer : Savings", memo: "changed" } ],
+      [ transfer, { payee_name: "Transfer : Reserve", memo: "changed" } ],
+      [ split, { payee_name: "Transfer : Savings", memo: "changed" } ],
+      [ split, { payee_name: "transfer : savings", memo: "changed" } ]
+    ].each do |row, extra|
+      2.times { assert_name_refused(:put, "#{@path}/#{row.public_id}", { account_id: @account.public_id, date: @future.iso8601 }.merge(extra)) }
+    end
+    assert_equal snapshot, [ ordinary, transfer, split ].map { |row| row.reload.attributes }
+    assert_equal lines, split.scheduled_sub_transactions.order(:id).map(&:attributes)
+    assert_equal knowledge, @plan.reload.server_knowledge
+  end
+
+  test "an unsplit transfer keeps both links when its own payee name is sent, and saves the memo" do
+    transfer_fixture
+    transfer = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, transfer_account: @savings, payee: @savings.transfer_payee)
+    [ "Transfer : Savings", "transfer : savings" ].each_with_index do |name, index|
+      put "#{@path}/#{transfer.public_id}", params: { scheduled_transaction: { account_id: @account.public_id, date: @future.iso8601, payee_name: name, memo: "m#{index}" } }, headers: auth_headers, as: :json
+      assert_response :ok
+      assert_equal [ @savings.id, @savings.transfer_payee.id, "m#{index}" ], transfer.reload.then { |t| [ t.transfer_account_id, t.payee_id, t.memo ] }
+    end
+    put "#{@path}/#{transfer.public_id}", params: { scheduled_transaction: { account_id: @account.public_id, date: @future.iso8601, memo: "omitted" } }, headers: auth_headers, as: :json
+    assert_response :ok
+    assert_equal @savings.id, transfer.reload.transfer_account_id
+  end
+
+  test "explicit ids, ordinary names and conversion away from a transfer still work; bad ids do not fall back" do
+    transfer_fixture
+    transfer = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, transfer_account: @savings, payee: @savings.transfer_payee)
+    put_with = ->(extra) { put "#{@path}/#{transfer.public_id}", params: { scheduled_transaction: { account_id: @account.public_id, date: @future.iso8601 }.merge(extra) }, headers: auth_headers, as: :json }
+
+    put_with.call(payee_id: @reserve.transfer_payee.public_id, payee_name: "Bakery")
+    assert_response :ok
+    assert_equal @reserve.id, transfer.reload.transfer_account_id
+    put_with.call(transfer_account_id: @savings.public_id, payee_name: "Bakery")
+    assert_equal [ @savings.id, @savings.transfer_payee.id ], transfer.reload.then { |t| [ t.transfer_account_id, t.payee_id ] }
+    put_with.call(payee_id: "00000000-0000-0000-0000-000000000000", payee_name: "Bakery")
+    assert_response :bad_request
+    put_with.call(transfer_account_id: "00000000-0000-0000-0000-000000000000", payee_name: "Bakery")
+    assert_response :bad_request
+    assert_equal @savings.id, transfer.reload.transfer_account_id
+    put_with.call(payee_name: "Bakery")
+    assert_response :ok
+    assert_equal [ nil, "Bakery" ], transfer.reload.then { |t| [ t.transfer_account_id, t.payee.name ] }
+    post @path, params: { scheduled_transaction: { account_id: @account.public_id, date: @future.iso8601, amount: -100, payee_name: "bakery" } }, headers: auth_headers, as: :json
+    assert_response :created
+    assert_equal transfer.payee_id, @plan.scheduled_transactions.order(:id).last.payee_id
+  end
+
+  test "Enter Now and the due run post exactly the saved transfer, and a refused name edit cannot add credit" do
+    transfer_fixture
+    split = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000)
+    split.scheduled_sub_transactions.create!(amount: -20000, category: @groceries)
+    split.scheduled_sub_transactions.create!(amount: -10000, transfer_account: @savings, payee: @savings.transfer_payee)
+    assert_name_refused(:put, "#{@path}/#{split.public_id}", { account_id: @account.public_id, date: @future.iso8601, payee_name: "Transfer : Savings" })
+
+    entry = ScheduledEntry.new(@plan)
+    entry.enter_now!(split, on: Date.current, expected: @future.iso8601)
+    assert_equal [ -30000, 10000, 0 ], balances
+    assert_equal 1, @plan.transactions.not_deleted.where(account: @savings).count
+    assert_raises(ScheduledEntry::Unsupported) { entry.enter_now!(split, on: Date.current, expected: @future.iso8601) }
+    assert_equal [ -30000, 10000, 0 ], balances
+
+    pair = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -5000, frequency: "monthly", transfer_account: @reserve, payee: @reserve.transfer_payee)
+    travel_to(@future) { ScheduledPosting.run! }
+    assert_equal [ -35000, 10000, 5000 ], balances
+    assert_equal @future >> 1, pair.reload.date_next
+  end
+
+  test "existing schedules whose transfer payee has no matching account fail closed at Enter Now and the due run, without blocking others" do
+    transfer_fixture
+    legacy = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, payee: @savings.transfer_payee, memo: "legacy")
+    split = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000, payee: @savings.transfer_payee)
+    split.scheduled_sub_transactions.create!(amount: -20000, category: @groceries)
+    split.scheduled_sub_transactions.create!(amount: -10000, transfer_account: @savings, payee: @savings.transfer_payee)
+    line_bad = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -30000)
+    line_bad.scheduled_sub_transactions.create!(amount: -30000, category: @groceries, payee: @reserve.transfer_payee)
+    control = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -700, frequency: "monthly", payee: @plan.payees.create!(name: "Bakery"))
+    before = [ legacy, split, line_bad ].map { |row| row.reload.attributes }
+
+    [ legacy, split, line_bad ].each do |row|
+      error = assert_raises(ScheduledEntry::Unsupported) { ScheduledEntry.new(@plan).enter_now!(row, on: Date.current, expected: @future.iso8601) }
+      assert_match(/no matching transfer account/, error.message)
+    end
+    travel_to(@future) { ScheduledPosting.run! }
+    assert_equal before, [ legacy, split, line_bad ].map { |row| row.reload.attributes }
+    assert_equal [ -700, 0, 0 ], balances
+    assert_equal 1, @plan.transactions.not_deleted.count
+    assert_equal @future >> 1, control.reload.date_next
+
+    put "#{@path}/#{legacy.public_id}", params: { scheduled_transaction: { account_id: @account.public_id, date: @future.iso8601, transfer_account_id: @savings.public_id } }, headers: auth_headers, as: :json
+    assert_response :ok
+    ScheduledEntry.new(@plan).enter_now!(legacy.reload, on: Date.current, expected: @future.iso8601)
+    assert_equal [ -30700, 30000, 0 ], balances
   end
 
   private

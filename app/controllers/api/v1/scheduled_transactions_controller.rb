@@ -140,8 +140,17 @@ module Api
             scheduled.payee = payee
             scheduled.transfer_account = payee.transfer_account
           elsif attributes["payee_name"].present?
-            scheduled.payee = plan.payees.not_deleted.find_or_create_named!(attributes["payee_name"])
-            scheduled.transfer_account = nil
+            # [engineering, #483 follow-up] A name never makes or breaks a
+            # transfer: it would save a transfer payee with no transfer
+            # account, and posting would then move money the schedule does
+            # not show. Only a transfer's own payee name is accepted, as a no-op.
+            named = plan.payees.not_deleted.named(attributes["payee_name"]).first
+            if named&.transfer_account_id
+              return render_bad_request(PAYEE_NAME_TRANSFER) unless own_transfer_name?(scheduled, named)
+            else
+              scheduled.payee = named || plan.payees.not_deleted.find_or_create_named!(attributes["payee_name"])
+              scheduled.transfer_account = nil
+            end
           elsif attributes.key?("payee_id")
             scheduled.payee = nil
             scheduled.transfer_account = nil
@@ -181,6 +190,14 @@ module Api
           else
             true
           end
+        end
+
+        PAYEE_NAME_TRANSFER = "A payee name cannot make or change a transfer. To schedule a transfer, send the account's transfer payee as payee_id or the account as transfer_account_id. Nothing was changed.".freeze
+
+        # The saved, unsplit transfer whose payee and target both match the name.
+        def own_transfer_name?(scheduled, payee)
+          scheduled.persisted? && !scheduled.split? && scheduled.payee_id == payee.id &&
+            scheduled.transfer_account_id.present? && scheduled.transfer_account_id == payee.transfer_account_id
         end
 
         def render_not_found(detail)

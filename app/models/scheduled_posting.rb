@@ -45,10 +45,20 @@ class ScheduledPosting
     def post(id)
       ScheduledTransaction.transaction do
         scheduled = ScheduledTransaction.lock.find_by(id: id)
-        next unless scheduled && postable?(scheduled)
+        next unless scheduled
+
+        unless postable?(scheduled)
+          # Skipped without advancing, so it blocks nothing else; ids only.
+          Rails.logger.error("ScheduledPosting: scheduled transaction #{id} was skipped (transfer payee without matching account)") if mismatch?(scheduled)
+          next
+        end
 
         ScheduledEntry.new(scheduled.budget).post_due!(scheduled, on: @on)
       end
+    end
+
+    def mismatch?(scheduled)
+      !scheduled.deleted && ScheduledEntry.refusal(scheduled) == ScheduledEntry::PAYEE_TRANSFER_MISMATCH
     end
 
     def postable?(scheduled)
