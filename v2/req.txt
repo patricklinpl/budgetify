@@ -1,0 +1,42 @@
+### GET question
+=> HTTP 200
+hidden expected_cleared=100000 question=<h2>Is your account balance $100.00?</h2>
+
+### Stale Yes (shown 70000, actual 100000)
+POST {"answer" => "yes", "reconciled_stamp" => "", "expected_cleared" => "70000"}
+=> HTTP 409 
+error: plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"> Your cleared balance changed to $100.00 since this page was shown. Nothing was changed.
+question: <h2>Is your account balance $100.00?</h2>
+
+### Malformed expected_cleared=abc
+POST {"answer" => "yes", "reconciled_stamp" => "", "expected_cleared" => "abc"}
+=> HTTP 409 
+error: plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"> Your cleared balance changed to $100.00 since this page was shown. Nothing was changed.
+question: <h2>Is your account balance $100.00?</h2>
+
+### Malformed expected_cleared empty on finish
+POST {"answer" => "no", "step" => "finish", "balance" => "95", "reconciled_stamp" => "", "expected_cleared" => ""}
+=> HTTP 409 
+error: plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"> Your cleared balance changed to $100.00 since this page was shown. Nothing was changed.
+question: <h2>Difference</h2>
+
+### Stale finish (shown 70000, actual 100000)
+POST {"answer" => "no", "step" => "finish", "balance" => "95", "reconciled_stamp" => "", "expected_cleared" => "70000"}
+=> HTTP 409 
+error: plan-settings__errors" role="alert" tabindex="-1" data-controller="focus"> Your cleared balance changed to $100.00 since this page was shown. Nothing was changed.
+question: <h2>Difference</h2>
+
+### Fresh Yes (shown 100000)
+POST {"answer" => "yes", "reconciled_stamp" => "", "expected_cleared" => "100000"}
+=> HTTP 302 http://127.0.0.1:3973/users/budgets/f8349b9b-716f-44ec-b2fb-f94efd1cd9b8/accounts/f1cf86d0-d35f-4ecc-b16e-257d3d950d56/transactions
+
+### Replay of the same Yes form (old stamp)
+POST {"answer" => "yes", "reconciled_stamp" => "", "expected_cleared" => "100000"}
+=> HTTP 302 http://127.0.0.1:3973/users/budgets/f8349b9b-716f-44ec-b2fb-f94efd1cd9b8/accounts/f1cf86d0-d35f-4ecc-b16e-257d3d950d56/transactions
+
+### Unknown account id
+=> HTTP 404
+
+### Missing CSRF token
+=> HTTP 422
+

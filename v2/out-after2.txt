@@ -1,0 +1,3 @@
+A popover stale Yes: cleared=100000 reconciled_rows=0 adjustments=0 stamp=nil text=Your cleared balance changed to $100.
+B stale finish: cleared=100000 reconciled_rows=0 adjustments=0 stamp=nil text=Your cleared balance changed to $100. buttons=["Next"]
+C undo enabled after Cancel: true
