@@ -7,5 +7,10 @@
       <% field_errors.each do |id, message| %><li><a href="#<%= id %>"><%= message %></a></li><% end %>
       <% (@errors - field_errors.values).each do |message| %><li><%= message %></li><% end %>
     </ul>
+    <% if @metadata_conflict %>
+      <p>Current nickname: <%= @account.name %></p>
+      <p>Current note: <%= @account.note.presence || "(empty)" %></p>
+      <%= link_to "Open the current version", edit_users_budget_account_path(@budget.public_id, @account.public_id) %>
+    <% end %>
   </div>
 <% end %>

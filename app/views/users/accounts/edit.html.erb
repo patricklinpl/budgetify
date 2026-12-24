@@ -11,6 +11,7 @@
   <%= render "users/accounts/errors", heading: "The account was not changed." %>
   <%= form_with url: users_budget_account_path(@budget.public_id, @account.public_id), method: :patch, scope: :account, class: "plan-settings__form",
         data: { controller: "escrow-gate form", action: "input->form#update change->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>
+    <%= hidden_field_tag :metadata_version, @metadata_version %>
     <%# ACCT-03: Save stays disabled while the nickname is blank; a refused
         field keeps its text and shows its message beside it. %>
     <div class="<%= account_field_class("account_name") %>" data-controller="field" data-field-kind-value="text">
