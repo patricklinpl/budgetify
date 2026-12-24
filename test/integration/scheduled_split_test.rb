@@ -53,8 +53,8 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     post "/users/budgets/#{@budget.public_id}/#{direction}", headers: TURBO
   end
 
-  def history_step(direction)
-    step_history = UndoHistory.new(user: @user, budget: @budget, session_key: UndoStep.last.session_key, token: UndoStep.last.token)
+  def history_step(direction, step: UndoStep.last)
+    step_history = UndoHistory.new(user: @user, budget: @budget, session_key: step.session_key, token: step.token)
     UndoStep.transaction { step_history.public_send("#{direction}!") }
   end
 
@@ -515,9 +515,9 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     end
   end
 
-  def assert_refused(direction = :undo)
+  def assert_refused(direction = :undo, step: UndoStep.last)
     before = [ @sched.reload.attributes, lines, rows.count, UndoStep.order(:id).pluck(:id, :undone) ]
-    error = assert_raises(UndoHistory::Refused) { history_step(direction) }
+    error = assert_raises(UndoHistory::Refused) { history_step(direction, step: step) }
     assert_equal UndoHistory::STALE, error.message
     assert_equal before, [ @sched.reload.attributes, lines, rows.count, UndoStep.order(:id).pluck(:id, :undone) ]
   end
@@ -536,12 +536,39 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
     gamma = @groceries.category_group.categories.create!(budget: @budget, name: "Gamma")
     @sched.update!(category: gamma)
     split!
-    delete users_budget_category_path(@budget.public_id, gamma.public_id), params: { impact_digest: CategoryRemoval.digest([ gamma ]) }, headers: TURBO
+    split_step = UndoStep.sole
+    other = open_session
+    other.sign_in_as(@user)
+    other.delete users_budget_category_path(@budget.public_id, gamma.public_id), params: { impact_digest: CategoryRemoval.digest([ gamma ]) }, headers: TURBO
     assert gamma.reload.deleted
+    assert_not_equal split_step.session_key, UndoStep.last.session_key
 
-    assert_refused
+    assert_refused(step: split_step)
+    assert gamma.reload.deleted
     assert @sched.reload.split?
     assert_nil @sched.category_id
+    assert_enters
+  end
+
+  test "same-session Undo restores the category before reversing the scheduled split" do
+    gamma = @groceries.category_group.categories.create!(budget: @budget, name: "Gamma")
+    @sched.update!(category: gamma)
+    split!
+    original_lines = lines
+    delete users_budget_category_path(@budget.public_id, gamma.public_id), params: { impact_digest: CategoryRemoval.digest([ gamma ]) }, headers: TURBO
+    assert gamma.reload.deleted
+    assert_equal %w[split_scheduled delete_category], UndoStep.order(:position).pluck(:kind)
+
+    undo!
+    assert_not gamma.reload.deleted
+    assert_equal original_lines, lines
+    assert @sched.reload.split?
+    assert_nil @sched.category_id
+
+    undo!
+    assert_not @sched.reload.split?
+    assert_equal gamma.id, @sched.category_id
+    assert_empty lines
     assert_enters
   end
 
