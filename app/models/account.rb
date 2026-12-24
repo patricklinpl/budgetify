@@ -259,6 +259,28 @@ class Account < ApplicationRecord
     raise Blocked, e.message
   end
 
+  # #66 LOAN-05: the Update Balance wizard's No path [reference, fixture
+  # update_balance/no_creates_adjustment.json]. The wizard's Difference step
+  # posts one automatic adjustment, and the same sync leaves the loan's rows
+  # Reconciled and stamps last_reconciled_at. All of it commits together or not
+  # at all. The balance is read again inside the write lock, so a replay or a
+  # stale tab finds the target reached, writes no second adjustment and
+  # reconciles nothing; it only advances the Updated timestamp, like Yes.
+  # Uncleared and deleted rows are left alone. Returns the adjustment or nil.
+  def update_loan_balance!(target, memo:)
+    transaction do
+      entry = adjust_balance!(target, memo: memo)
+      if entry
+        budget.transactions.not_deleted.where(account_id: id, cleared: "cleared").find_each do |row|
+          row.update!(cleared: "reconciled")
+        end
+        update!(last_reconciled_at: Time.current)
+      end
+      mark_balance_checked!
+      entry
+    end
+  end
+
   # #66 LOAN-08 (#298): the Update Balance wizard's Yes path writes no
   # transaction but advances the account's "Updated" timestamp [reference,
   # captured 2026-12-02].

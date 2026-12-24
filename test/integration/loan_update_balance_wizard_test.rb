@@ -86,6 +86,100 @@ class LoanUpdateBalanceWizardTest < ActionDispatch::IntegrationTest
     assert row.balance_adjustment?
   end
 
+  # #66 LOAN-05 [reference, update_balance/no_creates_adjustment.json]: the No
+  # path leaves the loan's rows Reconciled and stamps last_reconciled_at.
+  def seed_loan_activity
+    @cash = @plan.accounts.create!(name: "Cash", type: "cash")
+    { interest: "50", fee: "20", credit: "10" }.each do |kind, amount|
+      post "#{@base}/accounts/#{@loan.public_id}/loan_activity",
+        params: { activity: { kind: kind, amount: amount, date: Date.current.iso8601, request_id: SecureRandom.uuid } }
+    end
+    post "#{@base}/accounts/#{@loan.public_id}/loan_payment",
+      params: { payment: { from_account_id: @cash.public_id, amount: "300", date: Date.current.iso8601, request_id: SecureRandom.uuid } }
+    @loan.reload
+  end
+
+  test "No reconciles the cleared rows, the adjustment and the stamp together, leaving money exact [LOAN-05]" do
+    seed_loan_activity
+    cash_before = @cash.reload.balance
+    loan_before = @loan.balance
+    cat_before = @cat.reload.attributes
+    ids = @loan.transactions.not_deleted.pluck(:id)
+    assert_nil @loan.last_reconciled_at
+    assert_equal [ "cleared" ], @loan.transactions.not_deleted.pluck(:cleared).uniq
+
+    target = loan_before + 10_000
+    steps = UndoStep.count
+    post @wizard, params: { step: 4, balance: (target / 1000).to_s, rate: "6", keep: "1" }
+    assert_response :unprocessable_entity
+    assert_includes response.body, "Your balance has been updated!"
+
+    @loan.reload
+    adj = @loan.transactions.not_deleted.where.not(id: ids).sole
+    assert_equal 10_000, adj.amount
+    assert_equal Account::WIZARD_ADJUSTMENT_MEMO, adj.memo
+    assert_equal target, @loan.balance
+    assert_equal "reconciled", adj.cleared
+    assert_equal [ "reconciled" ], @loan.transactions.not_deleted.pluck(:cleared).uniq
+    assert @loan.last_reconciled_at.present?
+    assert @loan.balance_checked_at.present?
+    assert_equal cash_before, @cash.reload.balance
+    assert_equal cat_before, @cat.reload.attributes
+    assert_equal steps, UndoStep.count
+
+    get "#{@base}/accounts/#{@loan.public_id}/transactions"
+    assert_not_includes response.body, "Not Yet Reconciled"
+  end
+
+  test "a replayed or stale step 4 writes no second adjustment and reconciles nothing new [LOAN-05]" do
+    seed_loan_activity
+    params = { step: 4, balance: ((@loan.balance + 10_000) / 1000).to_s, rate: "6", keep: "1" }
+    post @wizard, params: params
+    stamp = @loan.reload.last_reconciled_at
+    count = Transaction.count
+    # A row recorded after the first run stays cleared on the replay.
+    later = @loan.transactions.create!(budget: @plan, payee: @plan.payees.find_or_create_named!("Later"), date: Date.current,
+      amount: 0, cleared: "cleared", approved: true)
+    travel 1.minute do
+      assert_no_difference -> { Transaction.count - 1 } do
+        post @wizard, params: params
+      end
+    end
+    assert_equal count + 1, Transaction.count
+    assert_equal stamp, @loan.reload.last_reconciled_at
+    assert_equal "cleared", later.reload.cleared
+  end
+
+  test "uncleared and deleted rows are not reconciled [LOAN-05]" do
+    seed_loan_activity
+    unc = @loan.transactions.create!(budget: @plan, payee: @plan.payees.find_or_create_named!("U"), date: Date.current,
+      amount: 0, cleared: "uncleared", approved: true)
+    gone = @loan.transactions.create!(budget: @plan, payee: @plan.payees.find_or_create_named!("G"), date: Date.current,
+      amount: 0, cleared: "cleared", approved: true, deleted: true)
+    post @wizard, params: { step: 4, balance: ((@loan.balance + 10_000) / 1000).to_s, rate: "6", keep: "1" }
+    assert_equal "uncleared", unc.reload.cleared
+    assert_equal "cleared", gone.reload.cleared
+  end
+
+  test "a failure after the adjustment rolls everything back [LOAN-05]" do
+    seed_loan_activity
+    before = @loan.transactions.pluck(:id, :cleared)
+    balance = @loan.balance
+    Account.class_eval { alias_method :__orig_mark, :mark_balance_checked! }
+    Account.class_eval { define_method(:mark_balance_checked!) { raise ActiveRecord::StatementInvalid, "boom" } }
+    begin
+      assert_raises(ActiveRecord::StatementInvalid) do
+        post @wizard, params: { step: 4, balance: ((balance + 10_000) / 1000).to_s, rate: "6", keep: "1" }
+      end
+    ensure
+      Account.class_eval { alias_method :mark_balance_checked!, :__orig_mark; remove_method :__orig_mark }
+    end
+    @loan.reload
+    assert_equal balance, @loan.balance
+    assert_equal before, @loan.transactions.pluck(:id, :cleared)
+    assert_nil @loan.last_reconciled_at
+  end
+
   test "an unchecked keep leaves the rate unchanged [unverified]" do
     post @wizard, params: { step: 4, balance: "-9749", rate: "5.5", keep: "0" }
     assert_equal(-9_749_000, @loan.reload.balance)
