@@ -22,6 +22,7 @@ export default class extends Controller {
     const destination = new URL(url)
     if (destination.origin !== window.location.origin || destination.pathname !== this.pathValue) return
 
+    event.target.closest("#register-view")?.hidePopover()
     this.pending.set(param, destination.searchParams.get(param))
     const renderedDestination = destination.href
     for (const [ key, value ] of this.pending) {
