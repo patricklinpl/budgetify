@@ -1,0 +1,17 @@
+<%# #58 TARGET-02 and TARGET-05. Next month has its own assignments.
+    Neither this month's snooze nor its carryover reduces the preview need. %>
+<% weekly = MonthlyTarget.weekly_on_day?(category) %>
+<% target = weekly ? MonthlyTarget.weekly_month_need(category, month) : category.goal_target %>
+<% need = MonthlyTarget.ceil_to_cent([target - assigned, 0].max) %>
+<div class="budget-grid__need-text">
+  <% if MonthlyTarget.refill?(category) %>
+    Refill up to <%= preview_amount(fmt, target) %>.
+    <%= (assigned * 100 / target).clamp(0, 100) %>% funded (<%= preview_amount(fmt, assigned) %>).
+    <%= preview_amount(fmt, need) %> to go.
+  <% elsif need.positive? %>
+    <%= preview_amount(fmt, need) %> more needed this month
+  <% else %>
+    Target met
+  <% end %>
+</div>
+<button type="button" class="btn btn--secondary" disabled aria-pressed="false" aria-label="Snooze target for this month for <%= category.name %>">Snooze target for this month</button>
