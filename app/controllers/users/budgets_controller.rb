@@ -37,11 +37,17 @@ module Users
       end
     end
 
-    # Recent Moves (#57 MONEY-03): a read-only list of this plan's money
-    # movements, newest first. The reference tabs and actor filter were only
-    # inspected (predicates unknown), so none are built here.
     def moves
       scope = @budget.money_movements.not_deleted
+      @actors = User.where(id: scope.select(:performed_by_user_id)).order(:email_address)
+      @kind = params[:kind].in?(%w[moved assigned]) ? params[:kind] : "all"
+      @actor = params[:actor].presence
+      @actor = "unknown" if @actor && !@actor.is_a?(String)
+      scope = scope.of_kind(@kind)
+      if @actor
+        @selected_actor = @actors.find { |user| user.public_id == @actor }
+        scope = @selected_actor ? scope.where(performed_by_user: @selected_actor) : scope.none
+      end
       @moves_total = scope.count
       @moves = scope.includes(:from_category, :to_category, :performed_by_user)
         .order(moved_at: :desc, id: :desc).limit(100)
