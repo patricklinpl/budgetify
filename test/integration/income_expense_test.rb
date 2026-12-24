@@ -121,4 +121,16 @@ class IncomeExpenseTest < ActionDispatch::IntegrationTest
     assert_includes response.body.split("\r\n"), '"Uncategorized",0.00,0.00,-7.00,-2.33,-7.00'
     assert_includes response.body.split("\r\n"), '"Net Income",0.00,16.79,-7.00,3.26,9.79'
   end
+
+  test "explicitly selecting no accounts excludes both income and expenses from the CSV" do
+    post users_budget_reflect_income_expense_export_path(@plan.public_id), params: { accounts_filtered: "1" }
+    assert_response :success
+    assert_equal <<~CSV.chomp.gsub("\n", "\r\n"), response.body
+      "Category","Oct 2026","Nov 2026","Dec 2026","Average","Total"
+      "All Income Sources",0.00,0.00,0.00,0.00,0.00
+      "Total Income",0.00,0.00,0.00,0.00,0.00
+      "Total Expenses",0.00,0.00,0.00,0.00,0.00
+      "Net Income",0.00,0.00,0.00,0.00,0.00
+    CSV
+  end
 end

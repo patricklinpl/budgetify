@@ -4,7 +4,7 @@
 <% cents = ->(value) { ReportQuery::Rounding.cents(value) * 10 } %>
 <%# [reference] expenses are negative with a real minus sign and a dollar sign (expenses −$300.00), zero is $0.00, Average = Total / months in range, Total is the sum of the months. Income sign was not captured (no income in the plan) [unverified]; income shows positive. %>
 <% signed = ->(value) { cents.call(value).negative? ? "−#{money.call(cents.call(value).abs)}" : money.call(cents.call(value)) } %>
-<% keep = request.query_parameters.slice("accounts", "categories", "filtered", "uncategorized") %>
+<% keep = request.query_parameters.slice("accounts", "accounts_filtered", "categories", "filtered", "uncategorized") %>
 <% content_for :shell_header do %>
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
     <p class="shell-eyebrow"><%= @budget.name %></p>

@@ -125,7 +125,11 @@ class ReflectTrendsTest < ActionDispatch::IntegrationTest
     assert_select "p", text: /Range: October 2026 to December 2026/
     other = User.create!(email_address: "other-trends@example.com", password: "password123")
     plan = PlanLifecycle.create_plan(other, name: "Other plan")
-    page(accounts: [ plan.accounts.first&.public_id || "zzz" ], categories: [ "zzz" ])
+    foreign = Account.open!(budget: plan, attributes: { "name" => "Foreign", "type" => "cash", "balance" => 0 })
+    page(accounts_filtered: "1", accounts: [ foreign.public_id, "zzz" ])
+    assert_select "#trends-accounts summary", text: "All Accounts"
+    assert_select "#trends-total", text: "$333.21"
+    page(accounts: [ foreign.public_id ], categories: [ "zzz" ])
     assert_response :success
     get users_budget_reflect_trends_path(plan.public_id)
     assert_response :not_found
