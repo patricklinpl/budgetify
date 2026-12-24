@@ -392,13 +392,10 @@ class MonthlyTarget
     held = carried(category, month)
     row = month_row(category, month)
     allocated = row&.budgeted.to_i
-    if have_balance?(category)
-      # TARGET-MODE-01: spending covered by this month's assignment still
-      # raises the amount to split. Keep the existing floor for overspent
-      # categories, whose deficit AutoAssign considers separately.
-      held += row&.activity.to_i
-      held = [ held, 0 ].max if (held + allocated).negative?
-    end
+    # TARGET-MODE-01: keep spending in the split even below zero available.
+    # Underfunded takes the larger of this need and the deficit, so applying
+    # the assignment covers both without adding the deficit twice.
+    held += row&.activity.to_i if have_balance?(category)
     dated_installment_shortfall(category.goal_target.to_i, months, held, allocated)
   end
 
