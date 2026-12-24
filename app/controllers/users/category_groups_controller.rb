@@ -77,7 +77,7 @@ module Users
       @selected = params[:replacement_id].to_s
       @removal_error = true
       load_form
-      @errors << error.message
+      @errors << error.message unless @errors.include?(error.message)
       render :edit, status: :unprocessable_entity
     end
 
@@ -95,7 +95,12 @@ module Users
 
       def load_empty
         categories = @group.categories.not_deleted.to_a
-        @impact = CategoryRemoval.impact(categories)
+        begin
+          @impact = CategoryRemoval.impact(categories)
+        rescue CategoryRemoval::Blocked => e
+          (@errors ||= []) << e.message unless @errors&.include?(e.message)
+          @impact = CategoryRemoval.impact(categories, check: false)
+        end
         @digest = CategoryRemoval.digest(categories)
         @state = CategoryRemoval.state(@impact)
         @replacements = CategoryRemoval.replacements(@budget, categories.map(&:id))
