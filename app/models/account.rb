@@ -318,6 +318,17 @@ class Account < ApplicationRecord
   # retried request or a second tab), so it writes nothing.
   class AlreadyReconciled < StandardError; end
 
+  # A reconcile form also carries the cleared balance (milliunits) that was
+  # shown. If another write changed it since, confirming would lock rows or
+  # record an adjustment the user never saw, so nothing is written (#63 REC-06).
+  class ClearedBalanceChanged < StandardError
+    attr_reader :cleared
+    def initialize(cleared)
+      @cleared = cleared
+      super("The cleared balance changed since it was shown.")
+    end
+  end
+
   # The stamp a reconcile form carries: microseconds, UTC, "" when never reconciled.
   def reconciled_stamp = last_reconciled_at&.utc&.iso8601(6).to_s
 
@@ -337,7 +348,7 @@ class Account < ApplicationRecord
   # second reconcile at an unchanged balance marks nothing and adds no
   # adjustment, yet moves the headline and is its own Undo step; Undo puts the
   # earlier stamp back. So every reconciliation records a step, even an empty one.
-  def reconcile!(entered: nil, history: nil, expected_stamp: nil)
+  def reconcile!(entered: nil, history: nil, expected_stamp: nil, expected_cleared: nil)
     raise Blocked, "This account is closed. Reopen it before reconciling." if closed?
 
     # SQLite takes the write lock when this transaction opens, so nothing else
@@ -351,6 +362,7 @@ class Account < ApplicationRecord
       current = self.class.find(id)
       raise Blocked, "This account is closed. Reopen it before reconciling." if current.closed?
       raise AlreadyReconciled if !expected_stamp.nil? && expected_stamp != current.reconciled_stamp
+      raise ClearedBalanceChanged.new(current.cleared_balance) if !expected_cleared.nil? && expected_cleared != current.cleared_balance
 
       difference = entered.nil? ? 0 : entered - current.cleared_balance
       AmountRange.check!(difference, message: ADJUSTMENT_TOO_LARGE)

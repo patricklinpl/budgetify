@@ -32,7 +32,7 @@ class ReconciliationTest < ActionDispatch::IntegrationTest
     assert_equal [ 1_000_000, -10_000, 990_000 ], balances
     get path
     assert_response :success
-    assert_select "h2", text: /Is your account balance \$1000\.00\?/
+    assert_select "h2", text: /Is your account balance \$1,000\.00\?/
   end
 
   test "REC-01 yes marks cleared rows reconciled, leaves uncleared and balances, and hides reconciled by default" do
