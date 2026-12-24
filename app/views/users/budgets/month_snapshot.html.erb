@@ -16,7 +16,7 @@
 <section class="budget-grid" aria-labelledby="snapshot-title">
   <% if @snapshot_preview %>
     <h2 id="snapshot-title"><%= month_title %> preview</h2>
-    <p>This preview shows next month’s recorded amounts and carryover. You can assign money to a category in it; the amounts stay a preview, they do not predict new activity, and no rollover happens. Return to Today for Move money, Cover, targets and Auto-Assign.</p>
+    <p>This preview shows next month’s recorded amounts and carryover. You can assign money to a category in it; the amounts stay a preview, they do not predict new activity, and no rollover happens. Return to Today for Move money, Cover, target edits and Auto-Assign.</p>
     <% if notice %><p class="plan-settings__notice" role="status"><%= notice %></p><% end %>
   <% else %>
     <h2 id="snapshot-title"><%= month_title %> snapshot</h2>
@@ -57,17 +57,19 @@
                 <% if @snapshot_preview && category.payment_account_id.nil? %>
                   <span class="budget-grid__actions"><%= link_to "Quick assign", quick_assign_users_budget_category_path(@budget.public_id, category.public_id, month: @snapshot_month.strftime("%Y-%m")), class: "budget-back-link", "aria-label": "Quick assign for #{category.name}" %></span>
                 <% end %>
-                <% if @snapshot_preview && MonthlyTarget.repeating_dated?(category) %>
+                <% if @snapshot_preview && (MonthlyTarget.monthly?(category) || MonthlyTarget.weekly_on_day?(category)) %>
+                  <%= render "users/budgets/recurring_target_preview", category: category, assigned: row[:assigned], month: @snapshot_month, fmt: fmt %>
+                <% elsif @snapshot_preview && MonthlyTarget.repeating_dated?(category) %>
                   <% carried = row[:available] - row[:activity] - row[:assigned] %>
                   <% need = MonthlyTarget.repeating_dated_due_preview(category, month: @snapshot_month, assigned: row[:assigned], carried: carried) %>
                   <div class="budget-grid__need-text">
                     <% repeat = MonthlyTarget.repeat_preview(category, month: @snapshot_month, assigned: row[:assigned]) unless need %>
                     <% if need %>
                       <%# The row header keeps label masking, so identify the complete amount explicitly. %>
-                      <span class="money" data-private-text="<%= DataTableHelper::HIDDEN_AMOUNT %>"><%= money_with_exact(fmt, need, element: false) %></span> needed by <%= category.goal_target_date.strftime("%b %-d %Y") %>
+                      <%= preview_amount(fmt, need) %> needed by <%= category.goal_target_date.strftime("%b %-d %Y") %>
                     <% elsif repeat %>
                       <%# The first repeat after the saved date, display only (#412). %>
-                      <span class="money" data-private-text="<%= DataTableHelper::HIDDEN_AMOUNT %>"><%= money_with_exact(fmt, repeat[:need], element: false) %></span> needed by <%= repeat[:due].strftime("%b %-d %Y") %>
+                      <%= preview_amount(fmt, repeat[:need]) %> needed by <%= repeat[:due].strftime("%b %-d %Y") %>
                     <% else %>
                       <%= repeating_dated_unavailable_text(category) %>
                     <% end %>

@@ -160,6 +160,12 @@ module DataTableHelper
     safe_join([ money_span(text), tag.span("exact #{exact}", class: "budget-grid__exact") ], " ")
   end
 
+  # Row headers preserve category labels. Mark the complete amount explicitly,
+  # including any exact milliunit value, for Hide Amounts.
+  def preview_amount(format, milliunits)
+    tag.span(money_with_exact(format, milliunits, element: false), class: "money", data: { private_text: HIDDEN_AMOUNT })
+  end
+
   # Amount for confirmations and prose: the plan-format text, plus the exact
   # value when it is finer than the display digits, so the amount a confirm
   # button commits is never only shown rounded. A money element by default, so
