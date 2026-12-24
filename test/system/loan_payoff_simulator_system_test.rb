@@ -25,6 +25,181 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
+  test "one pointer click closes or resets a pending month without shifting the action" do
+    @loan.adjust_balance!(-9_750_000)
+    MonthlyTarget.set_debt!(@cat, 400_000, month: Date.current.beginning_of_month)
+    path = edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    # Use exactly one WebDriver pointer sequence. No Capybara click retry.
+    click_once = ->(element) { page.driver.browser.action.move_to(element.native).click.perform }
+
+    cases = [
+      [ nil, [ "d" ], "2029-12" ],
+      [ nil, [ :right, "203" ], "0203-02" ],
+      [ nil, [ :right, "2025" ], "2025-02" ],
+      [ "9749.99", [ :right, "2029" ], "2029-12" ]
+    ]
+    cases.each do |extra, keys, pending_month|
+      visit path
+      find("#simulator_extra").set(extra).send_keys(:tab) if extra
+      find_field("Payoff month").send_keys(*keys)
+      assert_field "Payoff month", with: pending_month
+      assert_field "Monthly Payment", with: "$400.00"
+      click_once.call(find("#loan-simulator a", text: "Close"))
+      assert_current_path users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    end
+
+    visit path
+    find("#simulator_extra").set("1").send_keys(:tab)
+    find_field("Payoff month").send_keys("d")
+    click_once.call(find_button("Reset all changes"))
+    assert_field "simulator_extra", with: ""
+    assert_field "Payoff month", with: "2029-02"
+    assert_no_button "Reset all changes"
+    find_field("Payoff month").send_keys("d")
+    click_once.call(find("#simulator_payment"))
+    assert_selector "#simulator_payment:focus"
+    assert_field "Monthly Payment", with: "289.30"
+    assert_equal 400_000, @cat.reload.goal_target
+    assert_equal(-9_750_000, @loan.reload.balance)
+  end
+
+  test "segmented payoff month edits keep the typed year until Enter or blur" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    within "#loan-simulator" do
+      month = find_field("Payoff month")
+      month.send_keys("s", :right, "203")
+      assert_field "Payoff month", with: "0203-09"
+      assert_selector "#simulator_month_error[hidden]", visible: :all
+      assert_selector "[data-loan-simulator-target=reset][hidden]", visible: :all
+      month.send_keys("0")
+      assert_field "Payoff month", with: "2030-09"
+      assert_field "Monthly Payment", with: "$300.00"
+      month.send_keys(:enter)
+      assert_text "Payoff Date Sep 2030"
+      click_button "Reset all changes"
+
+      find("#simulator_extra").set("9999.99").send_keys(:tab)
+      month.send_keys(:right, "2029")
+      assert_field "Payoff month", with: "2029-12"
+      assert_field "Monthly Payment", with: "$300.00"
+      find("h2").click
+      assert_field "Monthly Payment", with: "0.01"
+      assert_field "Payoff month", with: "2026-12"
+      assert_text "Remaining to Pay $10,000.00"
+    end
+  end
+
+  test "first render and reset use actual principal and interest around the final installment" do
+    # [engineering] The final amount due is $100.50 at 6%, excluding escrow.
+    [ [ 6, 100_490, 0, "$100.50", "$100.45" ],
+      [ 6, 100_500, 0, "$100.50", "$100.45" ],
+      [ 6, 300_000, 0, "$100.50", "$100.45" ],
+      [ 0, 300_000, 0, "$100.00", "$100.00" ],
+      [ 6, 320_000, 20_000, "$100.50", "$100.45" ] ].each_with_index do |(rate, minimum, escrow, total, edited), index|
+      type = escrow.positive? ? "mortgage" : "personalLoan"
+      loan = Account.open!(budget: @plan, attributes: { "name" => "Final #{index}", "type" => type, "balance" => -100_000 })
+      loan.update!(interest_rate: rate, minimum_payment: minimum, escrow: escrow)
+      visit edit_users_budget_account_path(@plan.public_id, loan.public_id)
+      within "#loan-simulator" do
+        assert_text "Remaining to Pay #{total}"
+        find("#simulator_extra").set("10").send_keys(:tab)
+        assert_button "Reset all changes"
+        assert_text "Remaining to Pay #{edited}"
+        click_button "Reset all changes"
+        assert_text "Remaining to Pay #{total}"
+        assert_field "simulator_extra", with: ""
+      end
+      assert_equal(-100_000, loan.reload.balance)
+    end
+  end
+
+  test "an immediate payoff caps surplus and leaves no scheduled payoff month [engineering]" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    within "#loan-simulator" do
+      %w[10000 10001].each do |amount|
+        find("#simulator_extra").set(amount).send_keys(:tab)
+        assert_text "Payoff Date Nov 2026"
+        assert_field "Payoff month", with: ""
+        assert_no_selector "#simulator_month:invalid"
+        find_field("Payoff month").send_keys("d", :right, "2029", :enter)
+        assert_text "The one-time extra covers the entire balance."
+        assert_field "Monthly Payment", with: "$300.00"
+        assert_field "Payoff month", with: ""
+        assert_text "0 payments remaining"
+        assert_text "Remaining to Pay $10,000.00"
+        assert_text "Interest $0.00"
+        assert_no_text "below your required minimum"
+        assert_no_text "can't estimate"
+        click_button "Reset all changes"
+        assert_field "Payoff month", with: "2029-12"
+      end
+      find("#simulator_extra").set("9999.99").send_keys(:tab)
+      assert_text "1 payments remaining"
+      assert_field "Payoff month", with: "2026-12"
+      assert_text "Remaining to Pay $10,000.00"
+    end
+    page.refresh
+    assert_field "simulator_extra", with: ""
+    assert_equal(-10_000_000, @loan.reload.balance)
+    assert_equal 1, @loan.transactions.not_deleted.count
+  end
+
+  test "a mortgage payoff includes escrow until the extra covers principal [engineering]" do
+    home = Account.open!(budget: @plan, attributes: { "name" => "Home", "type" => "mortgage", "balance" => -1_000_000 })
+    home.update!(interest_rate: 0, minimum_payment: 120_000, escrow: 20_000)
+    visit edit_users_budget_account_path(@plan.public_id, home.public_id)
+    within "#loan-simulator" do
+      find_field("Payoff month").send_keys("d", :enter)
+      assert_field "Monthly Payment", with: "96.93"
+      find("#simulator_extra").set("1000").send_keys(:tab)
+      assert_text "0 payments remaining"
+      assert_no_text "below your required minimum"
+      assert_text "Remaining to Pay $1,000.00"
+      click_button "Reset all changes"
+      assert_field "Monthly Payment", with: "$120.00"
+    end
+    assert_equal(-1_000_000, home.reload.balance)
+    assert_equal 20_000, home.escrow
+  end
+
+  test "choosing December previews the below-minimum payment without changing the loan or target" do
+    @loan.adjust_balance!(-9_750_000)
+    MonthlyTarget.set_debt!(@cat, 400_000, month: Date.current.beginning_of_month)
+    path = edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    visit path
+    within "#loan-simulator" do
+      assert_field "Payoff month", with: "2029-02"
+      assert_field "Monthly Payment", with: "$400.00"
+      find_field("Payoff month").send_keys("d", :enter)
+      assert_field "Monthly Payment", with: "289.30"
+      assert_text "Payoff Date Dec 2029"
+      assert_text "below your required minimum of $300.00"
+      assert_text "$37.32 Additional Interest"
+      assert_text "1 month Additional Time"
+      assert_text "Remaining to Pay $10,703.94"
+      assert_text "Principal $9,750.00"
+      assert_text "Interest $953.94"
+      click_button "Reset all changes"
+      assert_field "Monthly Payment", with: "$400.00"
+      assert_field "Payoff month", with: "2029-02"
+      assert_no_text "below your required minimum"
+      find_field("Payoff month").send_keys("d", :enter)
+      assert_text "$37.32 Additional Interest"
+      click_link "Close"
+    end
+
+    assert_current_path users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    visit path
+    page.refresh
+    assert_field "Monthly Payment", with: "$400.00"
+    assert_field "Payoff month", with: "2029-02"
+    assert_equal(-9_750_000, @loan.reload.balance)
+    assert_equal 300_000, @loan.minimum_payment
+    assert_equal 400_000, @cat.reload.goal_target
+    assert_nil @cat.goal_target_date
+    assert_equal 2, @loan.transactions.not_deleted.count
+  end
+
   test "simulating a higher payment recomputes the projection and Reset all changes restores the defaults" do
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
     page.execute_script("document.querySelector('#loan-simulator').scrollIntoView({ block: 'center' })")
