@@ -114,7 +114,7 @@ module Users
           redirect_to register_path, alert: STALE_FORM
           return
         end
-        unless keep_dates || date_in_range?
+        unless range_exempt? || date_in_range?
           @errors = [ DATE_RANGE ]
           return render_form(:edit)
         end
@@ -209,8 +209,38 @@ module Users
         split? ? sent.(:outflow, :inflow, :category_id) : !sent.(:outflow, :inflow)
       end
 
+      # The date field shows date_next. Leaving it as shown keeps date_next
+      # whatever else changed, and an edit that does not change the frequency
+      # keeps date_first too (#427). A frequency-only edit restarts the cadence
+      # from the displayed occurrence [reference: enter_now/opt9-opt14, Every
+      # other month, Every 3 months ... each counted from the date shown], so
+      # date_first follows it, except that the schedule's own day survives:
+      # when the displayed date is not on date_first's day (a Jan 31 schedule
+      # now due Feb 28, or a twice-a-month schedule on its 16th) date_first
+      # stays, and the next occurrence keeps the month end (#61 D-1,
+      # [engineering]; the reference never edited a frequency across a clamped
+      # date).
       def untouched_dates?
-        @scheduled.present? && @date == @scheduled.date_next && @form[:frequency] == @scheduled.frequency
+        @scheduled.present? && @date == @scheduled.date_next
+      end
+
+      # A frequency change is a real edit, so an out-of-range date still
+      # refuses it; only a save that touches neither date nor frequency
+      # skips the range check.
+      def frequency_changed?(scheduled) = @form[:frequency] != scheduled.frequency
+
+      # Off-day anchor preservation applies only between month-based cadences
+      # (MONTH_STEPS and twiceAMonth), where a day other than date_first's is a
+      # clamp or the other slot. A day-based cadence (daily, weekly, ...) moves
+      # the day of the month without any anchor, and "never" has no cadence, so
+      # those restart from the date shown [engineering, #61 R4].
+      def keeps_anchor?(scheduled)
+        month_based = ->(frequency) { frequency == "twiceAMonth" || ScheduledTransaction::MONTH_STEPS.key?(frequency) }
+        month_based.(scheduled.frequency) && month_based.(@form[:frequency]) && scheduled.date_first.day != scheduled.date_next.day
+      end
+
+      def range_exempt?
+        untouched_dates? && !frequency_changed?(@scheduled)
       end
 
       # [engineering] also keeps a crafted date out of the posting and the
@@ -275,7 +305,7 @@ module Users
           end
           if @date.nil?
             errors << "The date is not valid; use ISO format (e.g. 2016-12-01)."
-          elsif !date_in_range? && !untouched_dates?
+          elsif !date_in_range? && !range_exempt?
             errors << DATE_RANGE
           end
         end
@@ -315,7 +345,7 @@ module Users
         ScheduledTransaction.transaction(requires_new: true) do
           # #427: the form shows date_next, so writing it back as date_first
           # would move a Jan 31 schedule to the 28th [engineering].
-          scheduled.date_first = @date unless keep_dates
+          scheduled.date_first = @date unless keep_dates && (!frequency_changed?(scheduled) || keeps_anchor?(scheduled))
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i unless split?
           scheduled.memo = @form[:memo].presence
