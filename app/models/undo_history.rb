@@ -74,12 +74,14 @@ class UndoHistory
 
   private
     def label(step)
+      return "deleting the category" if step.kind == "delete_category"
       return "deleting unused payees" if step.kind == "delete_payees"
 
       { "create" => "adding the transaction", "edit" => "the transaction edit", "delete" => "deleting the transaction", "create_scheduled" => "adding the scheduled transaction", "split_scheduled" => "the scheduled split", "edit_scheduled" => "the scheduled transaction edit", "delete_scheduled" => "deleting the scheduled transaction", "enter" => "entering the scheduled transaction", "reset" => "resetting the available amount", "underfunded" => "the Underfunded assignment", "reset_available" => "Reset Available Amounts", "reset_assigned" => "Reset Assigned Amounts", "import" => "the file import", "reconcile" => "reconciling the account", "target" => "the target change", "target_snooze" => "the target snooze", "combine_payees" => "combining the payees", "assign" => "the assigned amount", "move" => "the money move", "category_group_move" => "moving the category", "cover" => "covering the overspending", "bulk_memo" => "changing the memos", "bulk_clear" => "clearing the transactions", "bulk_flag" => "changing the flags", "bulk_categorize" => "categorizing the transactions", "bulk_duplicate" => "duplicating the transactions", "bulk_delete" => "deleting the transactions", "expected_income" => "the expected income", "bulk_approve" => "approving the transactions", "bulk_reject" => "rejecting the transactions", "match" => "matching the transactions", "unmatch" => "unmatching the transactions", "payee_rule" => "the renaming rule change" }.fetch(step.kind)
     end
 
     def apply!(step, from:, to:, undone:)
+      return CategoryRemovalHistory.replay!(@budget, @user, step, undone: undone) if step.kind == "delete_category"
       return UnusedPayeeCleanup.replay!(@budget, step, undone: undone) if step.kind == "delete_payees"
       return apply_combine!(step, undone) if step.kind == "combine_payees"
       return apply_payee_rule!(step, from: from, to: to, undone: undone) if step.kind == "payee_rule"
