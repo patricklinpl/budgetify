@@ -1,8 +1,6 @@
 require "test_helper"
 
 # Recent Moves (#57 MONEY-03): a read-only list of the plan's money movements.
-# Tabs and the actor filter were only inspected in the reference (predicates
-# unknown), so they are not built or asserted here.
 class RecentMovesTest < ActionDispatch::IntegrationTest
   setup do
     @user = User.create!(email_address: "moves@example.com", password: "password123")
@@ -57,5 +55,55 @@ class RecentMovesTest < ActionDispatch::IntegrationTest
     get moves_users_budget_path(@budget.public_id)
     assert_equal 100, css_select("tbody tr").size
     assert_select "p", text: "Showing the 100 newest of 101 moves. Older moves are not listed. Times are in UTC."
+    @budget.money_movements.create!(month: @month, moved_at: at - 1, from_category: @a, to_category: @b, amount: 2_000)
+    get moves_users_budget_path(@budget.public_id, kind: "moved")
+    assert_equal [ "Moved: Alpha to Beta" ], move_labels
+    assert_select "p", text: "Showing all 1 move. Times are in UTC."
   end
+
+  test "types partition live entries including removals from deleted categories" do
+    removed = @budget.categories.find_by!(name: "Groceries")
+    removed.update!(deleted: true)
+    [ [ nil, @a ], [ @a, nil ], [ @a, @b ], [ removed, nil ] ].each do |from, to|
+      @budget.money_movements.create!(month: @month, moved_at: @month, from_category: from, to_category: to, amount: 1_000)
+    end
+    get moves_users_budget_path(@budget.public_id, kind: "moved")
+    assert_select "nav[aria-label='Move type'] a[aria-current=page]", text: "Moved"
+    assert_equal [ "Removed: deleted category", "Moved: Alpha to Beta" ], move_labels
+    get moves_users_budget_path(@budget.public_id, kind: "assigned")
+    assert_equal [ "Removed: Alpha", "Assigned: Alpha" ], move_labels
+    get moves_users_budget_path(@budget.public_id, kind: "all")
+    assert_equal 4, move_labels.size
+  end
+
+  test "actor and type intersect without exposing other plans or changing money" do
+    guest = users(:two)
+    outsider = users(:one)
+    other = PlanLifecycle.create_plan(outsider, name: "Separate")
+    MonthAssignment.set!(budget: other, category: other.categories.find_by!(name: "Groceries"), month: @month, amount: 7_000, user: outsider)
+    MonthAssignment.set!(budget: @budget, category: @a, month: @month, amount: 10_000, user: @user)
+    MonthAssignment.set!(budget: @budget, category: @b, month: @month, amount: 20_000, user: guest)
+    MoneyMove.move!(budget: @budget, source: @a, destination: @b, month: @month, amount: 1_000, user: @user)
+    @budget.money_movements.create!(month: @month, performed_by_user: outsider, amount: 7_000, deleted: true)
+    before = @budget.money_movements.order(:id).map(&:attributes)
+    get moves_users_budget_path(@budget.public_id, actor: guest.public_id, kind: "assigned")
+    assert_equal [ "Assigned: Beta" ], move_labels
+    assert_select "select#actor option[selected]", text: guest.email_address
+    assert_select "select#actor option", count: 3
+    assert_select "option", text: outsider.email_address, count: 0
+    get moves_users_budget_path(@budget.public_id, actor: guest.public_id, kind: "moved")
+    assert_select "[role=status]", text: "No moves match these filters."
+    get moves_users_budget_path(@budget.public_id, actor: outsider.public_id)
+    assert_empty move_labels
+    assert_select "option", text: outsider.email_address, count: 0
+    get moves_users_budget_path(@budget.public_id)
+    assert_equal 3, move_labels.size
+    assert_equal before, @budget.money_movements.order(:id).map(&:attributes)
+    assert_equal [ 9_000, 21_000 ], [ @a, @b ].map { |c| c.month_category_for(@month).budgeted }
+  end
+
+  private
+    def move_labels
+      css_select("td[data-label=Move]").map { |cell| cell.text.squish }
+    end
 end

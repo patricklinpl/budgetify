@@ -9,7 +9,29 @@
 
 <section class="budget-grid" aria-label="Recent Moves">
   <p><%= link_to "Back to the plan", users_budget_path(@budget.public_id), class: "budget-back-link" %></p>
-  <% if @moves.empty? %>
+  <nav class="shell-toolbar" aria-label="Move type">
+    <% %w[all moved assigned].each do |kind| %>
+      <%= link_to kind.capitalize, moves_users_budget_path(@budget.public_id, kind: kind, actor: @actor),
+            class: class_names("shell-button", "shell-button--primary": @kind == kind),
+            aria: { current: ("page" if @kind == kind) } %>
+    <% end %>
+  </nav>
+  <%= form_with url: moves_users_budget_path(@budget.public_id), method: :get, class: "shell-toolbar move-filters" do |form| %>
+    <%= form.hidden_field :kind, value: @kind %>
+    <%= form.label :actor, "Actor" %>
+    <%= form.select :actor, nil, {}, class: "field__input" do %>
+      <option value="">Everyone</option>
+      <% if @actor && !@selected_actor %>
+        <option value="unknown" selected>Unavailable actor</option>
+      <% end %>
+      <%= options_from_collection_for_select(@actors, :public_id, :email_address, @actor) %>
+    <% end %>
+    <%= form.button "Apply", class: "shell-button" %>
+    <%= link_to "Reset filters", moves_users_budget_path(@budget.public_id), class: "budget-back-link" %>
+  <% end %>
+  <% if @moves.empty? && (@kind != "all" || @actor) %>
+    <p role="status">No moves match these filters.</p>
+  <% elsif @moves.empty? %>
     <p>No money has been moved yet.</p>
   <% else %>
     <div class="data-table-wrap">

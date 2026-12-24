@@ -9,6 +9,21 @@ class MoneyMovement < ApplicationRecord
 
   scope :not_deleted, -> { where(deleted: false) }
 
+  # assignments/recent_moves/tab_moved.json includes removals from deleted
+  # categories. Use the source's current deletion flag for that distinction.
+  def self.of_kind(kind)
+    return all if kind == "all"
+
+    deleted_sources = Category.where(deleted: true).select(:id)
+    if kind == "moved"
+      where.not(from_category_id: nil)
+        .where.not(to_category_id: nil).or(where(from_category_id: deleted_sources))
+    else
+      where(from_category_id: nil).where.not(to_category_id: nil)
+        .or(where(to_category_id: nil).where.not(from_category_id: deleted_sources))
+    end
+  end
+
   before_validation :assign_public_id, on: :create
   before_save :stamp_knowledge
 
