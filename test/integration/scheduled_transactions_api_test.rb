@@ -125,6 +125,62 @@ class ScheduledTransactionsApiTest < ActionDispatch::IntegrationTest
     assert_equal(-3000, body["amount"])
   end
 
+  test "PUT echoing date_next preserves an early monthly advance across edits and retries [engineering]" do
+    travel_to Date.new(2027, 1, 10) do
+      path = "/v1/plans/#{@plan.public_id}/scheduled_transactions"
+      fields = { account_id: @account.public_id, date: "2027-01-31", frequency: "monthly", amount: -1000 }
+      post path, params: { scheduled_transaction: fields }, headers: auth_headers, as: :json
+      assert_response :created
+      scheduled = @plan.scheduled_transactions.find_by!(public_id: response.parsed_body.dig("data", "scheduled_transaction", "id"))
+      entry = ScheduledEntry.new(@plan)
+      entry.enter_now!(scheduled, on: Date.current, expected: "2027-01-31")
+      assert_equal "2027-02-28", scheduled.reload.date_next.iso8601
+
+      fields.merge!(date: scheduled.date_next.iso8601, amount: -2500)
+      [ fields, fields, fields.except(:frequency) ].each do |attributes|
+        put "#{path}/#{scheduled.public_id}", params: { scheduled_transaction: attributes }, headers: auth_headers, as: :json
+        assert_response :ok
+        body = response.parsed_body.dig("data", "scheduled_transaction")
+        assert_equal [ "2027-01-31", "2027-02-28", -2500 ], body.values_at("date_first", "date_next", "amount")
+      end
+      assert_equal(-1000, @account.reload.balance)
+      entry.enter_now!(scheduled.reload, on: Date.current, expected: "2027-02-28")
+      assert_equal "2027-03-31", scheduled.reload.date_next.iso8601
+      assert_equal(-3500, @account.reload.balance)
+    end
+  end
+
+  test "PUT reanchors on a different date or a different frequency even when the date is echoed" do
+    [ [ @future + 1, "monthly" ], [ @future, "weekly" ] ].each do |date, frequency|
+      scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future.prev_month,
+        date_next: @future, amount: -1000, frequency: "monthly")
+      put "/v1/plans/#{@plan.public_id}/scheduled_transactions/#{scheduled.public_id}",
+        params: { scheduled_transaction: { account_id: @account.public_id, date: date.iso8601, frequency: frequency } },
+        headers: auth_headers, as: :json
+      assert_response :ok
+      assert_equal [ date, date, frequency ], [ scheduled.reload.date_first, scheduled.date_next, scheduled.frequency ]
+    end
+  end
+
+  test "PUT still requires a valid future date and access to the schedule" do
+    scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future.prev_month,
+      date_next: @future, amount: -1000, frequency: "monthly")
+    path = "/v1/plans/#{@plan.public_id}/scheduled_transactions/#{scheduled.public_id}"
+    fields = { account_id: @account.public_id, amount: -2500 }
+    [ nil, "invalid", Date.current.iso8601, (Date.current.advance(years: 5) + 1).iso8601 ].each do |date|
+      put path, params: { scheduled_transaction: fields.merge(date: date).compact }, headers: auth_headers, as: :json
+      assert_response :bad_request
+    end
+    payload = { scheduled_transaction: fields.merge(date: @future.iso8601) }
+    put path, params: payload, as: :json
+    assert_response :unauthorized
+    other = User.create!(email_address: "other-schedule@example.com", password: "password123")
+    token = other.sessions.create!(ip_address: "127.0.0.1", user_agent: "test").generate_api_token!
+    put path, params: payload, headers: { "Authorization" => "Bearer #{token}" }, as: :json
+    assert_response :not_found
+    assert_equal [ @future.prev_month, @future, -1000 ], [ scheduled.reload.date_first, scheduled.date_next, scheduled.amount ]
+  end
+
   test "PUT with a past date gets a 400" do
     scheduled = @plan.scheduled_transactions.create!(account: @account, date_first: @future, date_next: @future, amount: -1000)
 

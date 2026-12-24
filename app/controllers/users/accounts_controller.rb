@@ -67,6 +67,7 @@ module Users
     end
 
     def update
+      @metadata_version = params.fetch(:metadata_version) { metadata_version }.to_s
       attrs = params[:account].is_a?(ActionController::Parameters) ? params[:account].permit(:name, :note, :type, :rate, :payment, :escrow, :pair_category) : ActionController::Parameters.new.permit
       @form = { name: attrs[:name].to_s.strip, note: attrs[:note].to_s }
       # [reference, captured 2026-12-01] Edit Account on a loan also takes the
@@ -88,6 +89,8 @@ module Users
           escrow: attrs.key?(:escrow) ? attrs[:escrow].to_s.strip : current[:escrow],
           pair_category: attrs.key?(:pair_category) ? attrs[:pair_category].to_s : current[:pair_category])
       end
+      return metadata_conflict if stale_metadata?
+
       @field_errors = {}
       name_error = account_name_error(@form[:name], record: @account)
       @field_errors["account_name"] = name_error if name_error
@@ -122,10 +125,17 @@ module Users
       end
       # The loan settings and their ledger hold must commit together. The
       # hold helper joins this transaction and re-reads under the same lock.
-      Account.transaction do
+      saved = Account.transaction do
+        @account = @budget.accounts.not_deleted.lock.find(@account.id)
+        next false if stale_metadata?
+        next true if !@account.loan? && unchanged_metadata?
+
         @account.update!(updates)
         @account.sync_escrow_hold!(updates[:escrow]) if @account.loan?
+        true
       end
+      return metadata_conflict unless saved
+
       redirect_to users_budget_path(@budget.public_id, account: @account.public_id), notice: "Account saved."
     end
 
@@ -419,7 +429,33 @@ module Users
 
       # The edit form covers name and note for every account, plus the loan
       # fields (rate, minimum payment, mortgage escrow) for loan accounts.
+      # #55 ACCT-03 engineering policy, following #622. Ledger activity
+      # alone must not invalidate a nickname or note draft.
+      def metadata_version
+        Digest::SHA256.hexdigest([ @account.public_id, @account.name, @account.note ].to_json)
+      end
+
+      def stale_metadata?
+        return false if @metadata_version == metadata_version
+        # An identical retry has nothing to overwrite. Loans carry additional settings.
+        @account.loan? || !unchanged_metadata?
+      end
+
+      def unchanged_metadata?
+        @form[:name] == @account.name && @form[:note].presence == @account.note
+      end
+
+      def metadata_conflict
+        @metadata_version = metadata_version
+        @metadata_conflict = true
+        @errors = [ "Another edit changed this account. Saving again will replace the current values with your draft." ]
+        render :edit, status: :unprocessable_entity
+      end
+
       def edit_form
+        # Refused account actions also rebuild the editor from this record.
+        # Loan validation reads these defaults too, so preserve any submitted version.
+        @metadata_version ||= metadata_version
         form = { name: @account.name, note: @account.note.to_s }
         if @account.loan?
           form[:type] = @account.type

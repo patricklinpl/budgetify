@@ -99,9 +99,6 @@ module Api
           nil
         end
 
-        # Assigns SaveScheduledTransaction input. date maps to date_first;
-        # date_next is recomputed from date_first and frequency (spec:
-        # ScheduledTransactionSummary.date_next).
         def assign_attributes_for(scheduled, attributes)
           return render_bad_request("The account_id and date are required.") if attributes["account_id"].blank? || attributes["date"].blank?
           if attributes["account_id"].present?
@@ -111,15 +108,12 @@ module Api
             scheduled.account = account
           end
 
-          if attributes["date"].present?
-            date = begin
-              Date.iso8601(attributes["date"].to_s)
-            rescue ArgumentError, TypeError
-              return render_bad_request("The date is not valid; use ISO format (e.g. 2016-12-01).")
-            end
-            return render_bad_request("The date must be in the future and no more than five years ahead.") unless date > Date.current && date <= Date.current.advance(years: 5)
-            scheduled.date_first = date
+          date = begin
+            Date.iso8601(attributes["date"].to_s)
+          rescue ArgumentError, TypeError
+            return render_bad_request("The date is not valid; use ISO format (e.g. 2016-12-01).")
           end
+          return render_bad_request("The date must be in the future and no more than five years ahead.") unless date > Date.current && date <= Date.current.advance(years: 5)
 
           scheduled.amount = attributes["amount"] if attributes.key?("amount") && !attributes["amount"].nil?
           scheduled.memo = attributes["memo"] if attributes.key?("memo")
@@ -168,7 +162,13 @@ module Api
 
           return false unless split_kept_whole?(scheduled)
 
-          scheduled.recompute_date_next!
+          # [engineering, #61] PUT requires a date. Echoing the next occurrence
+          # keeps both the original anchor and any early Enter Now advances.
+          # YNAB's behavior for this case is unverified.
+          if scheduled.new_record? || date != scheduled.date_next || scheduled.frequency_changed?
+            scheduled.date_first = date
+            scheduled.recompute_date_next!
+          end
           true
         end
 

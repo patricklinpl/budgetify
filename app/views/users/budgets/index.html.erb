@@ -33,6 +33,7 @@
     <% end %>
 
     <%= form_with url: users_budgets_path, method: :post, id: "new-plan", class: "plan-settings__form plan-new" do %>
+      <%= hidden_field_tag :plan_intent, PlanSubmission.issue(Current.user) %>
       <h2>New plan</h2>
       <div class="field<%= ' field--invalid' if @new_plan_error %>">
         <label class="field__label" for="new_plan_name">Plan name</label>
