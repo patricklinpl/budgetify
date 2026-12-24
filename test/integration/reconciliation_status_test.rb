@@ -135,9 +135,14 @@ class ReconciliationStatusTest < ActionDispatch::IntegrationTest
   test "the review page keeps the stamp it was asked with, so a reconciliation finished meanwhile stops the final step" do
     post path, params: { answer: "no", step: "review", balance: "95", reconciled_stamp: "" }
     assert_response :success
-    assert_select "input[name=step][value=finish] ~ input[name=reconciled_stamp][value='']"
+    assert_select "input[name=step][value=confirm_adjustment] ~ input[name=reconciled_stamp][value='']"
     @account.reconcile!
     reconciled_at = @account.reload.last_reconciled_at
+    post path, params: { answer: "no", step: "confirm_adjustment", balance: "95", reconciled_stamp: "" }
+    assert_response :success
+    assert_select "input[name=step][value=finish] ~ input[name=reconciled_stamp][value='']"
+    assert_equal 0, adjustments.count
+    assert_equal reconciled_at, @account.reload.last_reconciled_at
     post path, params: { answer: "no", step: "finish", balance: "95", reconciled_stamp: "" }
     assert_redirected_to register
     assert_equal 0, adjustments.count

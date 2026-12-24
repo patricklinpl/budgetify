@@ -530,7 +530,12 @@ module Users
       end
 
       def load_removal
-        @impact = CategoryRemoval.impact([ @category ])
+        begin
+          @impact = CategoryRemoval.impact([ @category ])
+        rescue CategoryRemoval::Blocked => e
+          (@errors ||= []) << e.message unless @errors&.include?(e.message)
+          @impact = CategoryRemoval.impact([ @category ], check: false)
+        end
         @digest = CategoryRemoval.digest([ @category ])
         @state = CategoryRemoval.state(@impact)
         @replacements = CategoryRemoval.replacements(@budget, [ @category.id ])

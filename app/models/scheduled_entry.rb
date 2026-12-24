@@ -44,13 +44,18 @@ class ScheduledEntry
   # was already entered (a replayed Enter Now lands here).
   ALREADY_GONE = "That scheduled transaction was already entered or deleted. Nothing was changed.".freeze
   SPLIT_TRANSFER = "That schedule is both a split and a transfer, so it cannot be entered.".freeze
-  LINES_MISMATCH = "The split lines of that schedule do not add up to its total, so it cannot be entered.".freeze
+  # [engineering] Saved by a payee name that cleared the link: posting would
+  # move money the schedule does not show. Refused, never repaired.
+  PAYEE_TRANSFER_MISMATCH = "That schedule has a transfer payee but no matching transfer account, so it cannot be entered. Edit it to choose the account or another payee. Nothing was changed.".freeze
+  LINES_MISMATCH ="The split lines of that schedule do not add up to its total, so it cannot be entered.".freeze
 
   # Why this schedule's accounts or lines keep it from posting, or nil. Enter
   # Now, a save with a date that has come and the posting job all ask here.
   def self.refusal(scheduled)
     lines = scheduled.lines.includes(:transfer_account).to_a
     return SPLIT_TRANSFER if scheduled.transfer_account_id && lines.any?
+
+    return PAYEE_TRANSFER_MISMATCH if [ scheduled, *lines ].any? { |row| row.payee&.transfer_account_id && row.payee.transfer_account_id != row.transfer_account_id }
 
     others = [ scheduled.transfer_account, *lines.map(&:transfer_account) ].compact
     return "The transfer account of that schedule was deleted, so it cannot be entered." if others.any?(&:deleted)

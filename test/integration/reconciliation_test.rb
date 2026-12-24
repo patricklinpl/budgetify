@@ -57,16 +57,32 @@ class ReconciliationTest < ActionDispatch::IntegrationTest
   test "REC-02 no with 945 shows difference -5 and one adjustment finishes" do
     add(950_000, "cleared")
     add(-10_000, "uncleared")
-    post path, params: { answer: "no", step: "review", balance: "945" }
-    assert_response :success
-    assert_select "dd", text: "-$5.00"
-    assert_select "button", text: "Create Adjustment & Finish"
-    assert_select "p", text: /recorded as reconciled in Ready to Assign\./
-    assert_equal [ 950_000, -10_000, 940_000 ], balances
+    stamp = @account.reload.reconciled_stamp
+    opened = { answer: "no", balance: "945", reconciled_stamp: stamp }
+    before = @account.transactions.order(:id).map(&:attributes)
+    assert_no_difference -> { UndoStep.where(budget: @budget).count } do
+      post path, params: opened.merge(step: "review")
+      assert_response :success
+      assert_select "dd", text: "-$5.00"
+      assert_select "button", text: "Next"
+      assert_select "button", text: "Create Adjustment & Finish", count: 0
+      assert_select "input[name=reconciled_stamp][value=?]", stamp
+
+      post path, params: opened.merge(step: "confirm_adjustment")
+      assert_response :success
+      assert_select "h2", "Confirm adjustment"
+      assert_select "dd", text: "-$5.00"
+      assert_select "button", text: "Create Adjustment & Finish"
+      assert_select "p", text: /recorded as reconciled in Ready to Assign\./
+      assert_select "input[name=reconciled_stamp][value=?]", stamp
+      assert_equal before, @account.transactions.order(:id).map(&:attributes)
+      assert_nil @account.reload.last_reconciled_at
+      assert_equal [ 950_000, -10_000, 940_000 ], balances
+    end
 
     rta = -> { MonthSerializer.summary_as_json(@budget, Date.current.beginning_of_month).fetch(:to_be_budgeted) }
     rta_before = rta.call
-    post path, params: { answer: "no", step: "finish", balance: "945" }
+    post path, params: opened.merge(step: "finish")
     assert_redirected_to register
     assert_equal rta_before - 5_000, rta.call, "the outflow adjustment lowers Ready to Assign by 5"
     assert_equal [ 945_000, -10_000, 935_000 ], balances
@@ -183,6 +199,9 @@ class ReconciliationTest < ActionDispatch::IntegrationTest
 
   test "matching entered balance needs no adjustment" do
     seed_rec01
+    post path, params: { answer: "no", step: "review", balance: "1000" }
+    assert_select "button", "Finish reconciling"
+    assert_select "button", text: "Next", count: 0
     post path, params: { answer: "no", step: "finish", balance: "1000" }
     assert_redirected_to register
     assert_equal 0, @account.transactions.where(memo: Account::RECONCILIATION_MEMO).count

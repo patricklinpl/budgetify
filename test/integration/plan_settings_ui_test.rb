@@ -8,6 +8,45 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
     @plan = @user.budgets.create!(name: "Household")
   end
 
+  test "deleted plans stay out of navigation even after failed creation" do
+    removed = @user.budgets.create!(name: "Removed", deleted: true)
+
+    get users_budgets_path(new: 1, from_plan: removed.public_id)
+    assert_response :success
+    assert_select ".budget-selection-name", "Household"
+    assert_not_includes response.body, removed.public_id
+
+    post users_budgets_path, params: { budget: { name: "" }, from_plan: removed.public_id }
+    assert_response :unprocessable_entity
+    assert_not_includes response.body, removed.public_id
+
+    get users_budget_path(@plan.public_id)
+    assert_response :success
+    assert_select "#plan-menu a[href=?]", users_budget_path(removed.public_id), count: 0
+  end
+
+  test "owned deleted plans reject direct reads and writes without changing persisted state" do
+    @plan.update!(deleted: true)
+    id = @plan.public_id
+    original = @plan.reload.attributes
+
+    [ users_budget_path(id), settings_users_budget_path(id), moves_users_budget_path(id),
+      users_budget_export_path(id) ].each do |path|
+      get path
+      assert_response :not_found
+    end
+
+    assert_no_difference [ -> { Budget.count }, -> { Account.count }, -> { @user.reload.server_knowledge } ] do
+      patch users_budget_path(id), params: { budget: { name: "Renamed", date_format: "YYYY-MM-DD" } }
+      assert_response :not_found
+      post fresh_start_users_budget_path(id)
+      assert_response :not_found
+      post users_budget_accounts_path(id), params: { account: { name: "Blocked", account_type: "checking" } }
+      assert_response :not_found
+    end
+    assert_equal original, @plan.reload.attributes
+  end
+
   test "View All Plans lists owned plans only and offers a new plan form" do
     users(:two).budgets.create!(name: "Not mine")
 

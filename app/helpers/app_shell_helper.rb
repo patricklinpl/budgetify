@@ -41,7 +41,7 @@ module AppShellHelper
 
   # Returns [plans, count of plans left out].
   def shell_plan_menu_plans(budget)
-    others = budget.user.budgets.where.not(id: budget.id)
+    others = budget.user.budgets.not_deleted.where.not(id: budget.id)
     shown = others.order(:name, :id).limit(PLAN_MENU_LIMIT - 1).to_a
     plans = (shown + [ budget ]).sort_by { |plan| [ plan.name, plan.id ] }
     [ plans, others.count - shown.size ]

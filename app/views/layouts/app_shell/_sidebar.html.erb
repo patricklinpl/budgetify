@@ -66,6 +66,7 @@
     </li>
   </ul>
 
+  <% balance_format = @budget.currency_format %>
   <% groups = shell_account_groups(@budget) %>
   <% if groups.empty? %>
     <p class="app-shell-empty" role="status">No accounts yet.</p>
@@ -74,7 +75,7 @@
       <details class="app-shell-account-group" open>
         <summary class="app-shell-account-group-header">
           <span class="app-shell-account-group-name"><%= group[:label] %></span>
-          <span class="<%= shell_money_class(group[:total]) %>"><%= shell_money(group[:total]) %></span>
+          <span class="<%= shell_money_class(group[:total]) %>"><%= balance_format.format_milliunits(group[:total]) %></span>
         </summary>
         <ul class="app-shell-accounts">
           <% group[:accounts].each do |account| %>
@@ -84,7 +85,7 @@
                           class: "app-shell-account#{' app-shell-account--selected' if selected}",
                           aria: { current: (selected ? "page" : nil) } do %>
                 <span class="app-shell-account-name"><%= account.name %></span>
-                <span class="<%= shell_money_class(account.balance) %>"><%= shell_money(account.balance) %></span>
+                <span class="<%= shell_money_class(account.balance) %>"><%= balance_format.format_milliunits(account.balance) %></span>
               <% end %>
             </li>
           <% end %>
@@ -108,7 +109,7 @@
                         class: "app-shell-account#{' app-shell-account--selected' if selected}",
                         aria: { current: (selected ? "page" : nil) } do %>
               <span class="app-shell-account-name"><%= account.name %></span>
-              <span class="<%= shell_money_class(account.balance) %>"><%= shell_money(account.balance) %></span>
+              <span class="<%= shell_money_class(account.balance) %>"><%= balance_format.format_milliunits(account.balance) %></span>
             <% end %>
           </li>
         <% end %>

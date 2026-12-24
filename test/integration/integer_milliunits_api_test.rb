@@ -83,7 +83,7 @@ class IntegerMilliunitsApiTest < ActionDispatch::IntegrationTest
     assert_response :created
     assert_equal 0, response.parsed_body.dig("data", "scheduled_transaction", "amount")
     post "#{@path}/transactions/import", headers: @headers, as: :json
-    assert_response :created
+    assert_response :ok
     assert_equal [], response.parsed_body.dig("data", "transaction_ids")
   end
 
