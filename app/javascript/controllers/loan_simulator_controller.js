@@ -14,6 +14,7 @@ import { Controller } from "@hotwired/stimulus"
 // total remaining to pay.
 export default class extends Controller {
   static targets = [
+    "month", "monthError", "minimumWarning",
     "payment", "extra", "paymentError", "extraError", "payableBlock", "payoffDate", "paymentsRemaining",
     "noPayoff", "neverNote", "paymentHint", "originalPayoff", "comparisonBlock", "comparisonHeading",
     "interestFigure", "interestLabel", "timeFigure", "timeLabel",
@@ -37,9 +38,40 @@ export default class extends Controller {
     if (event.key === "Enter") { event.preventDefault(); this.recalculate() }
   }
 
+  chooseMonth() {
+    const input = this.monthTarget
+    if (!input.value || !input.validity.valid) {
+      this.setInputError(input, this.monthErrorTarget, true)
+      this.resetTarget.hidden = false
+      return
+    }
+
+    const extra = this.extraAmount()
+    if (extra === null) {
+      this.recalculate()
+      return
+    }
+
+    // #66: same inclusive month count and cent ceiling as the debt editor.
+    // [engineering] apply the one-time extra before solving, then add escrow
+    // back to the net payment. Neither input changes the saved target.
+    const [year, month] = input.value.split("-").map(Number)
+    const [firstYear, firstMonth] = this.firstMonthValue.split("-").map(Number)
+    const months = (year - firstYear) * 12 + month - firstMonth + 1
+    const principal = Math.max(0, this.principalValue - extra)
+    const rate = this.rateValue / 100 / 12
+    const net = rate === 0 ? principal / months : rate * principal / (1 - Math.pow(1 + rate, -months))
+    this.paymentTarget.value = ((Math.ceil(net / 10) * 10 + this.escrowValue) / 1000).toFixed(2)
+    this.recalculate()
+  }
+
+  extraAmount() {
+    return this.extraTarget.value.trim() === "" ? 0 : this.parseMoney(this.extraTarget.value)
+  }
+
   recalculate() {
     const payment = this.parseMoney(this.paymentTarget.value)
-    const extra = this.extraTarget.value.trim() === "" ? 0 : this.parseMoney(this.extraTarget.value)
+    const extra = this.extraAmount()
     this.setInputError(this.paymentTarget, this.paymentErrorTarget, payment === null)
     this.setInputError(this.extraTarget, this.extraErrorTarget, extra === null)
     if (payment === null || extra === null) {
@@ -47,6 +79,8 @@ export default class extends Controller {
       return
     }
 
+    this.setInputError(this.monthTarget, this.monthErrorTarget, false)
+    this.minimumWarningTarget.hidden = payment >= this.minimumValue
     const extraApplied = Math.min(extra, this.principalValue)
     const t = this.principalValue - extraApplied
     const e = this.rateValue / 100 / 12
@@ -66,6 +100,7 @@ export default class extends Controller {
       const count = Math.ceil(result.c)
       const first = new Date(this.firstMonthValue + "T00:00:00")
       const payoff = new Date(first.getFullYear(), first.getMonth() + count - 1, 1)
+      this.monthTarget.value = `${payoff.getFullYear()}-${String(payoff.getMonth() + 1).padStart(2, "0")}`
       this.payoffDateTarget.textContent = this.monthYear(payoff)
       this.paymentsRemainingTarget.textContent = count
       this.payableBlockTarget.hidden = false
@@ -83,23 +118,18 @@ export default class extends Controller {
         this.interestLabelTarget.textContent = "Interest Remaining"
         this.timeFigureTarget.textContent = this.timeSpan(neutralCount)
         this.timeLabelTarget.textContent = "Time Remaining"
-      } else if (payment >= this.minimumValue) {
-        this.comparisonHeadingTarget.textContent =
-          `Paying +${this.money(payment - this.minimumValue)} extra every month`
-        this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
-        this.interestLabelTarget.textContent = "Interest Savings"
-        this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
-        this.timeLabelTarget.textContent = "Time Savings"
       } else {
-        // [engineering] below-minimum payments are unobserved in the
-        // reference; the comparison stays against the minimum and can go
-        // negative.
-        this.comparisonHeadingTarget.textContent =
-          `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
-        this.interestFigureTarget.textContent = this.money(this.cent(neutral.interest) - this.cent(result.interest))
-        this.interestLabelTarget.textContent = "Interest Savings"
-        this.timeFigureTarget.textContent = this.timeSpan(neutralCount - count)
-        this.timeLabelTarget.textContent = "Time Savings"
+        // [reference, #66 November] Dec 2029 adds $37.32 and one month.
+        // [engineering] with an extra payment the two deltas can differ in sign.
+        const interest = this.cent(result.interest) - this.cent(neutral.interest)
+        const months = count - neutralCount
+        this.comparisonHeadingTarget.textContent = payment >= this.minimumValue
+          ? `Paying +${this.money(payment - this.minimumValue)} extra every month`
+          : `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
+        this.interestFigureTarget.textContent = this.money(Math.abs(interest))
+        this.interestLabelTarget.textContent = interest > 0 ? "Additional Interest" : "Interest Savings"
+        this.timeFigureTarget.textContent = this.timeSpan(Math.abs(months))
+        this.timeLabelTarget.textContent = months > 0 ? "Additional Time" : "Time Savings"
       }
       // [engineering] the comparison needs a paying neutral (minimum) plan;
       // against a never-paying one the savings figures are meaningless.
@@ -121,6 +151,7 @@ export default class extends Controller {
       // fully paid." (the figure is the exact interest rounded up to the
       // cent plus one cent), and the totals keep their labels with a bare
       // "$".
+      this.monthTarget.value = ""
       this.payableBlockTarget.hidden = true
       this.noPayoffTarget.hidden = false
       // [engineering] at a 0% rate the exact interest is 0 and the note
