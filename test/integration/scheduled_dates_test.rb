@@ -700,6 +700,46 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     assert_equal [ Date.new(2026, 12, 23), Date.new(2026, 12, 23) ], dates(scheduled)
   end
 
+  # #61 R4: off-day anchor preservation is for month-based cadences only. A
+  # day-based cadence moves the day of the month with no anchor, and "never"
+  # has no cadence, so those restart from the date shown, as main did.
+  [
+    [ "weekly", Date.new(2027, 1, 1), Date.new(2027, 1, 8), "everyOtherWeek", Date.new(2027, 1, 22) ],
+    [ "weekly", Date.new(2027, 1, 1), Date.new(2027, 1, 8), "monthly", Date.new(2027, 2, 8) ],
+    [ "every4Weeks", Date.new(2027, 1, 1), Date.new(2027, 1, 29), "monthly", Date.new(2027, 2, 28) ],
+    [ "everyOtherWeek", Date.new(2027, 1, 5), Date.new(2027, 1, 19), "twiceAMonth", Date.new(2027, 2, 4) ],
+    [ "monthly", Date.new(2027, 1, 31), Date.new(2027, 4, 30), "weekly", Date.new(2027, 5, 7) ],
+    [ "daily", Date.new(2027, 1, 1), Date.new(2027, 1, 9), "weekly", Date.new(2027, 1, 16) ]
+  ].each do |from, first, shown, to, following|
+    test "changing only the repeat from #{from} to #{to} on #{shown} restarts from the date shown [engineering, #61 R4]" do
+      travel_to Date.new(2027, 1, 1)
+      scheduled = create_schedule!(first, shown, from)
+      edit_schedule scheduled, shown, to
+      assert_equal [ to, shown, shown ], [ scheduled.reload.frequency, *dates(scheduled) ]
+      ENTER.(self, scheduled, shown)
+      assert_equal following, scheduled.reload.date_next
+      assert_equal 1, rows.size
+    end
+  end
+
+  test "changing a monthly schedule shown on a clamped date to never restarts from the date shown [engineering, #61 R4]" do
+    scheduled = create_schedule!(Date.new(2026, 1, 31), Date.new(2026, 2, 28))
+    edit_schedule scheduled, Date.new(2026, 2, 28), "never"
+    assert_equal [ "never", Date.new(2026, 2, 28), Date.new(2026, 2, 28) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+  end
+
+  test "changing a never schedule to monthly restarts from the date shown [engineering, #61 R4]" do
+    scheduled = create_schedule!(Date.new(2026, 1, 31), Date.new(2026, 2, 28), "never")
+    edit_schedule scheduled, Date.new(2026, 2, 28), "monthly"
+    assert_equal [ "monthly", Date.new(2026, 2, 28), Date.new(2026, 2, 28) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+  end
+
+  test "a same-frequency edit on an off-day date still keeps both dates for a weekly schedule [engineering, #61 R4]" do
+    scheduled = create_schedule!(Date.new(2027, 1, 1), Date.new(2027, 1, 8), "weekly")
+    edit_schedule scheduled, Date.new(2027, 1, 8), memo: "new memo"
+    assert_equal [ Date.new(2027, 1, 1), Date.new(2027, 1, 8) ], dates(scheduled)
+  end
+
   test "Undo and Redo of a frequency-only edit restore the frequency with both dates [engineering, #61 D-1]" do
     scheduled = create_schedule!(Date.new(2026, 1, 31), Date.new(2026, 2, 28))
     edit_schedule scheduled, Date.new(2026, 2, 28), "everyOtherMonth"
@@ -722,18 +762,18 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
 
   test "a frequency-only edit of an overdue schedule posts nothing and keeps both dates; the job posts it once [engineering, #61 D-1]" do
     scheduled = create_schedule!(Date.new(2026, 10, 31), TODAY - 15)
-    edit_schedule scheduled, TODAY - 15, "weekly"
+    edit_schedule scheduled, TODAY - 15, "everyOtherMonth"
     assert_redirected_to register_path
     assert_empty rows
-    assert_equal [ "weekly", Date.new(2026, 10, 31), TODAY - 15 ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    assert_equal [ "everyOtherMonth", Date.new(2026, 10, 31), TODAY - 15 ], [ scheduled.reload.frequency, *dates(scheduled) ]
     2.times { ScheduledPosting.run! }
     assert_equal [ TODAY - 15 ], rows.pluck(:date)
   end
 
   test "the same frequency-only edit sent twice changes and posts nothing more [engineering, #61 D-1]" do
     scheduled = create_schedule!(Date.new(2026, 10, 31), TODAY - 15)
-    2.times { edit_schedule scheduled, TODAY - 15, "weekly", expected: TODAY - 15 }
-    assert_equal [ "weekly", Date.new(2026, 10, 31), TODAY - 15 ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    2.times { edit_schedule scheduled, TODAY - 15, "everyOtherMonth", expected: TODAY - 15 }
+    assert_equal [ "everyOtherMonth", Date.new(2026, 10, 31), TODAY - 15 ], [ scheduled.reload.frequency, *dates(scheduled) ]
     assert_empty rows
   end
 

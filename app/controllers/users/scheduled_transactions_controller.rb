@@ -229,6 +229,16 @@ module Users
       # skips the range check.
       def frequency_changed?(scheduled) = @form[:frequency] != scheduled.frequency
 
+      # Off-day anchor preservation applies only between month-based cadences
+      # (MONTH_STEPS and twiceAMonth), where a day other than date_first's is a
+      # clamp or the other slot. A day-based cadence (daily, weekly, ...) moves
+      # the day of the month without any anchor, and "never" has no cadence, so
+      # those restart from the date shown [engineering, #61 R4].
+      def keeps_anchor?(scheduled)
+        month_based = ->(frequency) { frequency == "twiceAMonth" || ScheduledTransaction::MONTH_STEPS.key?(frequency) }
+        month_based.(scheduled.frequency) && month_based.(@form[:frequency]) && scheduled.date_first.day != scheduled.date_next.day
+      end
+
       def range_exempt?
         untouched_dates? && !frequency_changed?(@scheduled)
       end
@@ -335,7 +345,7 @@ module Users
         ScheduledTransaction.transaction(requires_new: true) do
           # #427: the form shows date_next, so writing it back as date_first
           # would move a Jan 31 schedule to the 28th [engineering].
-          scheduled.date_first = @date unless keep_dates && (!frequency_changed?(scheduled) || scheduled.date_first.day != scheduled.date_next.day)
+          scheduled.date_first = @date unless keep_dates && (!frequency_changed?(scheduled) || keeps_anchor?(scheduled))
           scheduled.frequency = @form[:frequency]
           scheduled.amount = @amounts[:inflow].to_i - @amounts[:outflow].to_i unless split?
           scheduled.memo = @form[:memo].presence
