@@ -25,6 +25,55 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
+  test "an immediate payoff caps surplus and leaves no scheduled payoff month [engineering]" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    within "#loan-simulator" do
+      %w[10000 10001].each do |amount|
+        find("#simulator_extra").set(amount).send_keys(:tab)
+        assert_text "Payoff Date Nov 2026"
+        assert_field "Payoff month", with: ""
+        assert_no_selector "#simulator_month:invalid"
+        find_field("Payoff month").send_keys("d", :right, "2029", :tab)
+        assert_text "The one-time extra covers the entire balance."
+        assert_field "Monthly Payment", with: "$300.00"
+        assert_field "Payoff month", with: ""
+        assert_text "0 payments remaining"
+        assert_text "Remaining to Pay $10,000.00"
+        assert_text "Interest $0.00"
+        assert_no_text "below your required minimum"
+        assert_no_text "can't estimate"
+        click_button "Reset all changes"
+        assert_field "Payoff month", with: "2029-12"
+      end
+      find("#simulator_extra").set("9999.99").send_keys(:tab)
+      assert_text "1 payments remaining"
+      assert_field "Payoff month", with: "2026-12"
+      assert_text "Remaining to Pay $10,000.00"
+    end
+    page.refresh
+    assert_field "simulator_extra", with: ""
+    assert_equal(-10_000_000, @loan.reload.balance)
+    assert_equal 1, @loan.transactions.not_deleted.count
+  end
+
+  test "a mortgage payoff includes escrow until the extra covers principal [engineering]" do
+    home = Account.open!(budget: @plan, attributes: { "name" => "Home", "type" => "mortgage", "balance" => -1_000_000 })
+    home.update!(interest_rate: 0, minimum_payment: 120_000, escrow: 20_000)
+    visit edit_users_budget_account_path(@plan.public_id, home.public_id)
+    within "#loan-simulator" do
+      find_field("Payoff month").send_keys("d", :tab)
+      assert_field "Monthly Payment", with: "96.93"
+      find("#simulator_extra").set("1000").send_keys(:tab)
+      assert_text "0 payments remaining"
+      assert_no_text "below your required minimum"
+      assert_text "Remaining to Pay $1,000.00"
+      click_button "Reset all changes"
+      assert_field "Monthly Payment", with: "$120.00"
+    end
+    assert_equal(-1_000_000, home.reload.balance)
+    assert_equal 20_000, home.escrow
+  end
+
   test "choosing December previews the below-minimum payment without changing the loan or target" do
     @loan.adjust_balance!(-9_750_000)
     MonthlyTarget.set_debt!(@cat, 400_000, month: Date.current.beginning_of_month)

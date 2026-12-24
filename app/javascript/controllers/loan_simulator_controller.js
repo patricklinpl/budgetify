@@ -47,7 +47,7 @@ export default class extends Controller {
     }
 
     const extra = this.extraAmount()
-    if (extra === null) {
+    if (extra === null || extra >= this.principalValue) {
       this.recalculate()
       return
     }
@@ -58,7 +58,7 @@ export default class extends Controller {
     const [year, month] = input.value.split("-").map(Number)
     const [firstYear, firstMonth] = this.firstMonthValue.split("-").map(Number)
     const months = (year - firstYear) * 12 + month - firstMonth + 1
-    const principal = Math.max(0, this.principalValue - extra)
+    const principal = this.principalValue - extra
     const rate = this.rateValue / 100 / 12
     const net = rate === 0 ? principal / months : rate * principal / (1 - Math.pow(1 + rate, -months))
     this.paymentTarget.value = ((Math.ceil(net / 10) * 10 + this.escrowValue) / 1000).toFixed(2)
@@ -80,9 +80,12 @@ export default class extends Controller {
     }
 
     this.setInputError(this.monthTarget, this.monthErrorTarget, false)
-    this.minimumWarningTarget.hidden = payment >= this.minimumValue
     const extraApplied = Math.min(extra, this.principalValue)
     const t = this.principalValue - extraApplied
+    // [engineering] An immediate payoff leaves no scheduled month to choose.
+    // Cap surplus at the debt and preserve the recurring payment for editing.
+    const covered = t === 0
+    this.minimumWarningTarget.hidden = covered || payment >= this.minimumValue
     const e = this.rateValue / 100 / 12
     // [reference, 2026-11-30] YNAB's toAmortizationParams amortizes
     // paymentAmount - escrowAmount; the payment input stays the full lender
@@ -96,11 +99,11 @@ export default class extends Controller {
     const exactInterest = Math.round(t * e * 1000) / 1000
     const result = this.project(t, e, payment - this.escrowValue)
 
-    if (payment - this.escrowValue > exactInterest + 0.005) {
+    if (covered || payment - this.escrowValue > exactInterest + 0.005) {
       const count = Math.ceil(result.c)
       const first = new Date(this.firstMonthValue + "T00:00:00")
-      const payoff = new Date(first.getFullYear(), first.getMonth() + count - 1, 1)
-      this.monthTarget.value = `${payoff.getFullYear()}-${String(payoff.getMonth() + 1).padStart(2, "0")}`
+      const payoff = covered ? new Date(this.element.dataset.extraMonth + "T00:00:00") : new Date(first.getFullYear(), first.getMonth() + count - 1, 1)
+      this.monthTarget.value = covered ? "" : `${payoff.getFullYear()}-${String(payoff.getMonth() + 1).padStart(2, "0")}`
       this.payoffDateTarget.textContent = this.monthYear(payoff)
       this.paymentsRemainingTarget.textContent = count
       this.payableBlockTarget.hidden = false
@@ -126,6 +129,7 @@ export default class extends Controller {
         this.comparisonHeadingTarget.textContent = payment >= this.minimumValue
           ? `Paying +${this.money(payment - this.minimumValue)} extra every month`
           : `Paying ${this.money(this.minimumValue - payment)} less than the minimum every month`
+        if (covered) this.comparisonHeadingTarget.textContent = "The one-time extra covers the entire balance."
         this.interestFigureTarget.textContent = this.money(Math.abs(interest))
         this.interestLabelTarget.textContent = interest > 0 ? "Additional Interest" : "Interest Savings"
         this.timeFigureTarget.textContent = this.timeSpan(Math.abs(months))
@@ -138,7 +142,7 @@ export default class extends Controller {
       // [reference, 2026-11-30] the remaining total amortizes the NET
       // payment (payment minus escrow), matching the server's
       // plan.total_payment; the gross amount was double-counting escrow.
-      this.remainingTotalTarget.textContent = this.money(extraApplied + Math.round((payment - this.escrowValue) * result.c))
+      this.remainingTotalTarget.textContent = this.money(this.principalValue + result.interest)
       this.principalFigureTarget.textContent = this.money(this.principalValue)
       this.interestFigureTotalTarget.textContent = this.money(result.interest)
     } else {
