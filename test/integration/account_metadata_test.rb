@@ -63,6 +63,39 @@ class AccountMetadataTest < ActionDispatch::IntegrationTest
     end
   end
 
+  %w[close adjust loan_activity loan_payment destroy].each do |action|
+    test "refused #{action} allows a fresh edit but guards against later changes" do
+      if action.start_with?("loan_")
+        post users_budget_accounts_path(@plan.public_id), params: { account: {
+          name: "Car", type: "autoLoan", balance: "9750", rate: "6", payment: "300", pair: "none"
+        } }
+        @account = @plan.accounts.find_by!(name: "Car")
+        @path = users_budget_account_path(@plan.public_id, @account.public_id)
+      end
+
+      case action
+      when "close" then post "#{@path}/close", params: { shown_balance: 999 }
+      when "adjust" then post "#{@path}/adjust", params: { adjustment: { balance: "abc" } }
+      when "destroy"
+        @account.adjust_balance!(900_000)
+        delete @path
+      else post "#{@path}/#{action}"
+      end
+      assert_response :unprocessable_entity
+      @version = version
+      assert_predicate @version, :present?
+      save("Renamed", "First")
+      assert_response :redirect
+      assert_equal [ "Renamed", "First" ], [ @account.reload.name, @account.note ]
+
+      assert_no_changes -> { snapshot } do
+        save("Old draft", "Second")
+        assert_response :unprocessable_entity
+        assert_select "[role=alert]", /Another edit changed/
+      end
+    end
+  end
+
   private
     def checking(plan, name)
       Account.open!(budget: plan, attributes: { "name" => name, "type" => "checking", "balance" => 1_000_000 })

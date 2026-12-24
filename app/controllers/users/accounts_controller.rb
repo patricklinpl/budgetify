@@ -62,7 +62,6 @@ module Users
     end
 
     def edit
-      @metadata_version = metadata_version
       @form = edit_form
       @errors = []
     end
@@ -454,6 +453,9 @@ module Users
       end
 
       def edit_form
+        # Refused account actions also rebuild the editor from this record.
+        # Loan validation reads these defaults too, so preserve any submitted version.
+        @metadata_version ||= metadata_version
         form = { name: @account.name, note: @account.note.to_s }
         if @account.loan?
           form[:type] = @account.type
