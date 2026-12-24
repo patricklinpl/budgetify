@@ -5,6 +5,10 @@ module Users
   class BudgetsController < ApplicationController
     include PlanSnapshot
 
+    rescue_from PlanSubmission::Conflict do
+      render plain: "This form cannot be reused. Open a new form to start another plan.", status: :conflict
+    end
+
     layout "app_shell", only: %i[show settings update fresh_start moves]
 
     before_action :set_budget, only: %i[show settings update fresh_start moves]
@@ -56,7 +60,7 @@ module Users
     def create
       name = PlanLifecycle.clean_name(budget_params[:name])
       if name
-        created = PlanLifecycle.create_plan(Current.user, name: name)
+        created = submit_plan { PlanLifecycle.create_plan(Current.user, name: name) }
         redirect_to users_budget_path(created.public_id), notice: "Plan created."
       else
         @budgets = Current.user.budgets.not_deleted.order(:name)
@@ -105,7 +109,7 @@ module Users
         return render :settings, status: :unprocessable_entity
       end
 
-      fresh = PlanLifecycle.fresh_start(@budget, name: name)
+      fresh = submit_plan(source: @budget) { |source| PlanLifecycle.fresh_start(source, name: name) }
       redirect_to users_budget_path(fresh.public_id),
         notice: "Fresh Start created a new plan. The original is kept as #{@budget.reload.name}."
     rescue PlanLifecycle::UnsupportedCarry => e
@@ -115,6 +119,13 @@ module Users
     end
 
     private
+      def submit_plan(source: nil, &operation)
+        # Forms opened before deployment have no intent.
+        return operation.call(source) unless params.key?(:plan_intent)
+
+        PlanSubmission.submit(Current.user, token: params[:plan_intent], name: budget_params[:name], source: source, &operation)
+      end
+
       # The menu passes a plan ID, never a return URL. Only an owned plan can
       # be the destination, including after a rejected form submission.
       def load_new_plan_origin

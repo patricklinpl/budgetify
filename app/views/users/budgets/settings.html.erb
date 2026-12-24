@@ -123,6 +123,7 @@
           <button type="submit" class="btn btn--secondary" autofocus data-dialog-close data-action="dialog#dismiss">Cancel</button>
         </form>
         <%= form_with url: fresh_start_users_budget_path(@budget.public_id), method: :post, id: "fresh_start_form", class: "plan-settings__fresh-form" do %>
+          <%= hidden_field_tag :plan_intent, PlanSubmission.issue(Current.user, source: @budget) %>
           <button type="submit" class="btn btn--destructive" data-dialog-confirm disabled>Create fresh plan</button>
         <% end %>
       </div>
