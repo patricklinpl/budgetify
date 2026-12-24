@@ -390,12 +390,13 @@ class MonthlyTarget
     return 0 if months < 1
 
     held = carried(category, month)
-    # [inferred] A balance by a date follows the same rule on the balance, so
-    # this month's spending counts against it; set aside and fill up to do not.
-    # [engineering] The balance is floored at 0: overspending is counted once, by
-    # the overspent line of Underfunded, not again by the target.
-    held = [ held + month_row(category, month)&.activity.to_i, 0 ].max if have_balance?(category)
-    dated_installment_shortfall(category.goal_target.to_i, months, held, assigned(category, month))
+    row = month_row(category, month)
+    allocated = row&.budgeted.to_i
+    # TARGET-MODE-01: keep spending in the split even below zero available.
+    # Underfunded takes the larger of this need and the deficit, so applying
+    # the assignment covers both without adding the deficit twice.
+    held += row&.activity.to_i if have_balance?(category)
+    dated_installment_shortfall(category.goal_target.to_i, months, held, allocated)
   end
 
   def self.dated_installment_shortfall(goal, months, carried, assigned)
