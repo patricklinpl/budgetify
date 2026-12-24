@@ -361,6 +361,37 @@ class YearlyCustomTargetsTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "TARGET-MODE-01 dated balance and Fill agree across grid, API and Underfunded" do
+    seed_assigned_and_spent
+    [ [ "balance", 48_210, 153_210, 23 ], [ "fill_up", 43_210, 143_210, 28 ] ].each do |mode, installment, left, percent|
+      custom(mode, date: "2027-01-31", custom_has_date: "1")
+      assert_redirected_to path(:target)
+      assert_equal installment, need
+      assert_equal [ installment, 56_790, left, percent ],
+        api_category.values_at("goal_under_funded", "goal_overall_funded", "goal_overall_left", "goal_percentage_complete")
+      get users_budget_path(@budget.public_id)
+      assert_select ".budget-grid__need-text", text: "$#{format('%.2f', installment / 1000.0)} more needed this month"
+      assert_equal installment, AutoAssign.underfunded_total(@budget, month: DEC)
+      assert_equal [ [ @cat, installment ] ], AutoAssign.build(@budget, "underfunded").lines.map { |line| [ line.category, line.delta ] }
+    end
+  end
+
+  test "dated balance uses prior retained money and current activity before cent rounding" do
+    custom("balance", date: "2027-01-31", custom_has_date: "1")
+    prior = @cat.month_category_for(DEC.prev_month)
+    prior.update!(budgeted: 30_000, activity: -10_000)
+    current = @cat.month_category_for(DEC)
+    current.update!(budgeted: 56_790, activity: -10_000)
+    assert_equal 38_210, need
+    current.update!(activity: 10_000)
+    assert_equal 28_210, need
+    prior.update!(activity: -40_000)
+    assert_equal 38_210, need
+    current.update!(activity: -10_001)
+    assert_equal 48_220, need
+    assert_equal 153_220, need(JAN)
+  end
+
   test "[engineering] have a balance by a date floors the balance at 0 so overspending is counted once" do
     custom("balance", amount: "300", date: "2027-02-05", has_date: "1", custom_has_date: "1")
     MonthAssignment.set!(budget: @budget, category: @cat, month: DEC, amount: 50_000, user: @user)
