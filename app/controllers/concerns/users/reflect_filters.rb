@@ -6,6 +6,7 @@ module Users
   # default range and unknown ids are ignored [engineering].
   module ReflectFilters
     extend ActiveSupport::Concern
+    include ReflectCategoryFilters
 
     PRESETS = [
       [ "this_month", "This Month" ], [ "last_3", "Last 3 Months" ], [ "last_6", "Last 6 Months" ],
@@ -24,9 +25,6 @@ module Users
         @span = (@end_month.year * 12 + @end_month.month) - (@start_month.year * 12 + @start_month.month) + 1
         @months = (0...@span).map { |offset| @start_month.next_month(offset) }
         @accounts = @budget.accounts.not_deleted.where(on_budget: true, closed: false).order(:name)
-        @category_options = PlanOrder.categories(
-          @budget.categories.not_deleted.where(internal: false, payment_account_id: nil)
-        )
         # An unchecked picker submits its marker without any account IDs.
         # Supplied but unrecognized IDs still fall back to the unfiltered report.
         @account_filter = @accounts.where(public_id: Array(params[:accounts])).to_a
@@ -36,13 +34,7 @@ module Users
         else
           picker_submitted && @account_filter.size == @accounts.size
         end
-        # [reference, capture 2026-12-04] "Uncategorized Transactions" is checked by
-        # default under All Categories. A submitted picker carries filtered=1 so an
-        # empty selection means nothing is selected, not everything.
-        @category_filtered = params[:filtered] == "1" || params[:categories].present?
-        @category_filter = @category_filtered ? @category_options.where(public_id: Array(params[:categories])).to_a : @category_options.to_a
-        @include_uncategorized = @category_filtered ? params[:uncategorized] == "1" : true
-        @all_categories = @category_filter.size == @category_options.size && @include_uncategorized
+        set_category_filters
       end
 
       def build_report

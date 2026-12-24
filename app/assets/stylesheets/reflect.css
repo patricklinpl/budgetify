@@ -1,8 +1,8 @@
 /* Reflect (#64 slice 2). Colors come from the token sheet; the chart is a CSS
    conic-gradient built from the same slices as the table. */
 .reflect-filters { display: grid; gap: var(--space-2, 8px); margin-bottom: 16px; }
-.reflect-filters fieldset { border: 1px solid var(--color-border); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.reflect-filters select[multiple] { min-width: 16rem; min-height: 6rem; }
+.reflect-filters > fieldset { border: 1px solid var(--color-border); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.reflect-filters > .filter-picker { justify-self: start; }
 .reflect-summary { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 16px 0; }
 .reflect-summary dt { color: var(--color-text-muted); font-size: 0.875rem; }
 .reflect-summary dd { margin: 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -18,7 +18,7 @@
 .reflect-swatch--3 { background: var(--color-status-negative); }
 .reflect-swatch--4 { background: var(--color-accent-light); }
 .reflect-swatch--5 { background: var(--color-border-strong); }
-@media (max-width: 640px) { .reflect-filters select[multiple] { min-width: 100%; } .reflect-donut { width: 10rem; height: 10rem; } .reflect-donut__hole { width: 6.75rem; height: 6.75rem; } }
+@media (max-width: 640px) { .reflect-donut { width: 10rem; height: 10rem; } .reflect-donut__hole { width: 6.75rem; height: 6.75rem; } }
 .reflect-tabs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 16px; }
 .reflect-tabs [aria-current="page"] { font-weight: 600; text-decoration: underline; }
 .reflect-tabs [aria-disabled="true"] { color: var(--color-text-muted); }

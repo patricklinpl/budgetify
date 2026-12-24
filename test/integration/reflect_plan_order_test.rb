@@ -38,7 +38,7 @@ class ReflectPlanOrderTest < ActionDispatch::IntegrationTest
     ours = @categories.values.index_by(&:public_id)
     names = ->(ids) { ids.filter_map { |id| ours[id]&.name } }
     pickers = {
-      users_budget_reflect_path(@plan.public_id) => [ "#reflect_categories option", "#reflect_categories option[selected]", "#reflect-total", "$10.00" ],
+      users_budget_reflect_path(@plan.public_id) => [ "#breakdown-categories input[name='categories[]']", "#breakdown-categories input[name='categories[]'][checked]", "#reflect-total", "$10.00" ],
       users_budget_reflect_trends_path(@plan.public_id) => [ "details[id$='-categories'] input[type=checkbox][name='categories[]']", "details[id$='-categories'] input[type=checkbox][name='categories[]'][checked]", "#trends-total", "$10.00" ],
       users_budget_reflect_income_expense_path(@plan.public_id) => [ "details[id$='-categories'] input[type=checkbox][name='categories[]']", "details[id$='-categories'] input[type=checkbox][name='categories[]'][checked]", "#ive-total-expenses td:last-child", "−$10.00" ]
     }
