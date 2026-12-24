@@ -193,8 +193,8 @@ module Users
       @search = params[:q].to_s.delete("\u0000").strip.first(200)
       @period = PERIODS.key?(params[:period]) ? params[:period] : "all"
       before = scope.count
-      range = period_range(@period)
-      scope = scope.where(date: range) if range
+      @period_range = period_range(@period)
+      scope = scope.where(date: @period_range) if @period_range
       if @search.present?
         pattern = "%#{ActiveRecord::Base.sanitize_sql_like(@search.downcase)}%"
         # #459 names are matched by NameCheck.key, as SQLite's lower() only folds ASCII.
@@ -220,7 +220,7 @@ module Users
         scope = scope.where(matching)
       end
       @hidden_by_filters = before - scope.count
-      @filtered = @search.present? || range.present?
+      @filtered = @search.present? || @period_range.present?
       scope
     end
     private :apply_register_filters

@@ -52,9 +52,26 @@
     <%= form.submit "Search", name: nil, class: "shell-button" %>
     <% if @search.present? %><%= link_to "Clear search", users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.except(:q)), class: "shell-button" %><% end %>
   <% end %>
+  <% periods = Users::TransactionsController::PERIODS.map do |key, label|
+       path = users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(period: (key == "all" ? nil : key)))
+       [ label, path, key == @period ]
+     end %>
   <nav class="register-page__periods" aria-label="Dates">
-        <% Users::TransactionsController::PERIODS.each do |key, label| %>
-      <%= link_to label, users_budget_account_transactions_path(@budget.public_id, @account.public_id, register_params.merge(period: (key == "all" ? nil : key))), class: "shell-button", data: { register_display_param: "period" }, "aria-current": (@period == key ? "true" : nil) %>
+    <button type="button" class="shell-button" popovertarget="register-view">View</button>
+    <% periods.each do |label, path, current| %>
+      <%= link_to label, path, class: "shell-button", data: { register_display_param: "period" }, "aria-current": (current ? "true" : nil) %>
+    <% end %>
+  </nav>
+  <nav id="register-view" class="register-view" popover aria-label="View by date">
+    <strong>
+      <% if @period_range %>
+        <%= @period_range.begin.strftime("%b %Y") %> to <%= @period_range.end.strftime("%b %Y") %>
+      <% else %>
+        All dates
+      <% end %>
+    </strong>
+    <% periods.each do |label, path, current| %>
+      <%= link_to label.titleize, path, class: "shell-button", data: { register_display_param: "period" }, "aria-current": (current ? "true" : nil) %>
     <% end %>
   </nav>
   </div>

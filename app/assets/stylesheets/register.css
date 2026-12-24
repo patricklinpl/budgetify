@@ -18,6 +18,24 @@
 .register-page__search label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .register-page__search input[type="search"] { flex: 1 1 8rem; min-width: 0; max-width: 24rem; padding: 0.4rem 0.6rem; border: 1px solid var(--color-border); border-radius: 6px; }
 .register-page__periods { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.register-view {
+  width: min(18rem, 80vw);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  padding: 1rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 15%);
+}
+.register-view:popover-open { display: grid; gap: 0.5rem; }
+@supports (top: anchor(bottom)) {
+  .register-view {
+    inset: anchor(bottom) auto auto anchor(left);
+    margin: 0.5rem 0;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+.register-view a[aria-current="true"],
 .register-page__periods a[aria-current="true"] { background: var(--color-primary, #4f4fff); color: #fff; }
 
 /* Register layout, desktop only. Body text keeps the base 14px size and the
