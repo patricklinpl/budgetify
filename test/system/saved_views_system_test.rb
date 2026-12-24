@@ -70,6 +70,61 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
   end
 
   # fixtures/undocumented/views/saved_view/activate_view.json
+  # December 14 saved_view/create_view_groceries_vacation and edit_rename_and_select_categories.
+  test "a new view with no checks shows All until categories are selected in Edit View" do
+    wants = @plan.category_groups.create!(name: "Wants")
+    wants.categories.create!(budget: @plan, name: "Vacation")
+    rent = @plan.categories.find_by!(name: "Rent", deleted: false)
+    month = Date.current.beginning_of_month
+    MonthAssignment.set!(budget: @plan, category: rent, month: month, amount: 12_340, user: @user)
+    visit users_budget_path(@plan.public_id)
+    assert_rows %w[Groceries Rent Vacation]
+    wait_for_dialog_controller
+    click_button "New View…"
+    within("#dlg-new-view") do
+      fill_in "View Name", with: "AUD View A"
+      click_button "Cancel"
+    end
+    assert_no_selector "#dlg-new-view[open]"
+    assert_empty @plan.saved_views.reload
+
+    click_button "New View…"
+    within("#dlg-new-view") do
+      fill_in "View Name", with: "AUD View A"
+      click_button "Save"
+    end
+    assert_selector "nav a[aria-current=true]", text: "AUD View A"
+    view = @plan.saved_views.reload.sole
+    assert_empty view.category_ids
+    page.refresh
+    assert_current_path users_budget_path(@plan.public_id, view: view.public_id)
+    assert_selector "nav a[aria-current=true]", text: "AUD View A"
+    assert_rows %w[Groceries Rent Vacation]
+    assert_no_selector "[data-view-notice]"
+    assert_selector "tr.data-table__row", text: /Rent.*\$12\.34/m
+
+    wait_for_dialog_controller
+    click_button "Manage Views"
+    within("#dlg-manage-views") do
+      find("summary", text: "Edit View").click
+      assert_selector "input[type=checkbox]:not(:checked)", count: 3
+      fill_in "View Name", with: "AUD View B"
+      check "Groceries"
+      check "Vacation"
+      click_button "Save"
+    end
+    assert_selector "nav a[aria-current=true]", text: "AUD View B"
+    page.refresh
+    assert_current_path users_budget_path(@plan.public_id, view: view.public_id)
+    assert_rows %w[Groceries Vacation]
+    assert_equal "AUD View B", view.reload.name
+    assert_equal %w[Groceries Vacation], view.categories.order(:name).pluck(:name)
+    within("[data-view-notice]") { click_link "View All" }
+    assert_rows %w[Groceries Rent Vacation]
+    assert_selector "tr.data-table__row", text: /Rent.*\$12\.34/m
+    assert_equal 12_340, rent.month_category_for(month).reload.budgeted
+  end
+
   test "clicking the active saved view returns to All without changing the month, amounts or membership" do
     groceries = @plan.categories.find_by!(name: "Groceries", deleted: false)
     rent = @plan.categories.find_by!(name: "Rent", deleted: false)

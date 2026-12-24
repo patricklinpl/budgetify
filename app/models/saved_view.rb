@@ -1,10 +1,9 @@
 require "securerandom"
 
 # #59 VIEW-01: a saved, named set of categories that narrows the plan grid.
-# [engineering] The reference audit pinned only that a view keeps its category
-# predicate; the name rules (1 to 50 characters, unique within the plan ignoring
-# case) and the at-least-one-category rule are this app's choices. A view is
-# presentation only: it never writes to a category, an amount or an assignment.
+# A new view with no categories shows the full grid until categories are chosen.
+# Name limits and requiring a selection on edit are local choices. Views never
+# write to categories, amounts or assignments.
 class SavedView < ApplicationRecord
   MAX_NAME_LENGTH = 50
   NAME_TAKEN = "is already used by another view".freeze
@@ -60,11 +59,11 @@ class SavedView < ApplicationRecord
   # view; check #persisted? and #errors.
   def self.create_for(budget, name:, category_public_ids:)
     view = budget.saved_views.new(name: name)
-    ids = Array(category_public_ids).map(&:to_s).reject(&:blank?).uniq
+    # New View submits no category IDs when all boxes are unchecked. Explicit
+    # invalid IDs must still fail lookup, even if none are valid.
+    ids = Array(category_public_ids).map(&:to_s).uniq
     found = selectable_categories(budget).where(public_id: ids).to_a
-    if ids.empty?
-      view.errors.add(:base, "Choose at least one category.")
-    elsif found.size != ids.size
+    if found.size != ids.size
       view.errors.add(:base, "Choose categories from this plan.")
     end
     begin
@@ -85,7 +84,7 @@ class SavedView < ApplicationRecord
   end
 
   # Renames the view and replaces its categories together, or changes nothing.
-  # Same name and category rules as create_for. Returns self; check #errors.
+  # Editing still requires a selection. Returns self; check #errors.
   def update_for(name:, category_public_ids:)
     ids = Array(category_public_ids).map(&:to_s).reject(&:blank?).uniq
     found = self.class.selectable_categories(budget).where(public_id: ids).to_a

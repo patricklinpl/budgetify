@@ -158,8 +158,10 @@ module Users
         @view_rows = SavedView.ordered_rows(@budget, @saved_views)
         @saved_views = @view_rows.filter_map(&:third)
         @active_view = @budget.saved_views.find_by!(public_id: params[:view]) if params[:view].present?
+        # The December 14 New View capture shows all rows until a category is selected.
+        view_category_ids = @active_view&.saved_view_categories&.pluck(:category_id).presence
         @plan_summary = PlanFigures.build(@budget, PlanGrid.build(@budget, show_hidden: true).first,
-          view_category_ids: @active_view&.saved_view_categories&.pluck(:category_id))
+          view_category_ids: view_category_ids)
         # Count before the preset filters run so switching chips doesn't change the count.
         # A saved view or Show Hidden keeps its former chip until its scope is verified.
         unless @active_view || @show_hidden
@@ -167,7 +169,7 @@ module Users
         end
         @filter = PlanGrid::FILTER_LABELS.key?(params[:filter]) ? params[:filter] : "all"
         @view_hidden = 0
-        @grid, @view_hidden = PlanGrid.restrict_to(@grid, @active_view.saved_view_categories.pluck(:category_id)) if @active_view
+        @grid, @view_hidden = PlanGrid.restrict_to(@grid, view_category_ids) if view_category_ids
         @filtered_out = 0
         @grid, @filtered_out = PlanGrid.filter(@grid, @filter, month: @month) unless @filter == "all"
       end
