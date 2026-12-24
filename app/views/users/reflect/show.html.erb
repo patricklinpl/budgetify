@@ -17,7 +17,7 @@
 
   <%# #64 [reference]: Previous/Next were exercised on a single month, not a custom span. %>
   <% if @start_month == @end_month %>
-    <% keep = request.query_parameters.slice("accounts", "categories", "by") %>
+    <% keep = request.query_parameters.slice("accounts", "categories", "filtered", "uncategorized", "by") %>
     <% month_path = ->(month) { period = month.strftime("%Y-%m"); users_budget_reflect_path(@budget.public_id, keep.merge("start" => period, "end" => period)) } %>
     <nav class="reflect-range" aria-label="Spending month">
       <%= link_to "‹", month_path.call(@start_month.prev_month), rel: "prev", "aria-label": "Previous range", class: "reflect-range__arrow" %>
@@ -44,14 +44,8 @@
         <label><input type="checkbox" name="accounts[]" value="<%= account.public_id %>" <%= "checked" if @account_filter.include?(account) %>> <%= account.name %></label>
       <% end %>
     </fieldset>
-    <p>
-      <label for="reflect_categories">Categories</label>
-      <select class="field__input" id="reflect_categories" name="categories[]" multiple>
-        <% @category_options.each do |category| %>
-          <option value="<%= category.public_id %>" <%= "selected" if @category_filter.include?(category) %>><%= category.category_group.name %>: <%= category.name %></option>
-        <% end %>
-      </select>
-    </p>
+    <input type="hidden" name="filtered" value="1">
+    <%= render "users/reflect/category_picker", id_prefix: "breakdown" %>
     <p>
       <label><input type="radio" name="by" value="categories" <%= "checked" if @by == "categories" %>> Categories</label>
       <label><input type="radio" name="by" value="groups" <%= "checked" if @by == "groups" %>> Groups</label>

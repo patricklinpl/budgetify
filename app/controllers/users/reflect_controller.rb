@@ -5,6 +5,8 @@ module Users
   # params fall back to the default month [engineering]. Trends, Income v
   # Expense, Net Worth and Age of Money are not built yet.
   class ReflectController < ApplicationController
+    include ReflectCategoryFilters
+
     layout "app_shell"
 
     before_action :set_budget
@@ -15,14 +17,13 @@ module Users
       @last3_start = last_three_months_start
       @by = params[:by] == "groups" ? "groups" : "categories"
       @accounts = @budget.accounts.not_deleted.where(on_budget: true).order(:name)
-      @category_options = PlanOrder.categories(
-        @budget.categories.not_deleted.where(internal: false, payment_account_id: nil)
-      )
+      set_category_filters(ignore_unknown_only: true)
       @account_filter = @accounts.where(public_id: Array(params[:accounts])).to_a
-      @category_filter = @category_options.where(public_id: Array(params[:categories])).to_a
+      # [engineering, #64] Mirror Trends standalone outflows. Breakdown parity is unverified.
       @report = ReportQuery.new(@budget, start_month: @start_month, end_month: @end_month,
         account_ids: (@account_filter.map(&:id) if @account_filter.any?),
-        category_ids: (@category_filter.map(&:id) if @category_filter.any?))
+        category_ids: (@category_filter.map(&:id) unless @all_categories),
+        include_uncategorized: @include_uncategorized)
       @slices = build_slices
       @drill = @slices.find { |slice| slice[:key] == params[:drill] }
       @drill_rows = @drill ? @drill[:rows].sort_by { |row| [ row.date, row.transaction.id ] } : []
@@ -60,6 +61,16 @@ module Users
         nil
       end
 
+      # Synthetic slices have no database ID. Resolve the key only against
+      # this plan's filtered slices, just like a persisted category or group.
+      def slice_key(record)
+        case record
+        when ReportQuery::Uncategorized then "uncategorized-category"
+        when ReportQuery::UncategorizedGroup then "uncategorized-group"
+        else record.public_id
+        end
+      end
+
       # One slice per category (or per group), largest first, ties by name
       # [engineering]. Percent shares use ReportQuery::Rounding.
       def build_slices
@@ -77,7 +88,7 @@ module Users
         @chart_total = sums.values.select(&:positive?).sum
         grouped.map do |record, slice_rows|
           amount = sums.fetch(record)
-          { key: record.public_id, name: record.name, amount: amount, count: slice_rows.size, rows: slice_rows,
+          { key: slice_key(record), name: record.name, amount: amount, count: slice_rows.size, rows: slice_rows,
             percent: (amount.positive? ? ReportQuery::Rounding.percent_tenths(amount, @chart_total) : nil) }
         end.sort_by { |slice| [ -slice[:amount], slice[:name] ] }
       end

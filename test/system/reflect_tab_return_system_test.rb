@@ -52,7 +52,7 @@ class ReflectTabReturnSystemTest < ApplicationSystemTestCase
       assert_selector "nav[aria-label='Spending month']", text: "Nov 2026"
       assert_selector "#reflect-total", exact_text: "$30.00"
       assert_current_path users_budget_reflect_path(plan.public_id, start: "2026-11", end: "2026-11")
-      assert_no_selector "#reflect_categories option[selected]", visible: :all
+      assert_selector "#breakdown-categories-trigger", exact_text: "All Categories"
 
       click_link "Reset", exact: true
       assert_current_path users_budget_reflect_path(plan.public_id)

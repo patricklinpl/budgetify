@@ -35,6 +35,32 @@ class ReflectSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
+  test "Breakdown picker preserves only and empty, then resets to all" do
+    writer = TransactionWriter.new(@plan)
+    writer.persist_new!(writer.build("account_id" => @plan.accounts.find_by!(name: "Cash").public_id,
+      "date" => "2026-11-10", "amount" => -7_000))
+    visit users_budget_reflect_path(@plan.public_id)
+    assert_selector "#reflect-total", exact_text: "$340.21"
+    find("#breakdown-categories summary").click
+    click_button "Select None"
+    check "Uncategorized Transactions"
+    click_button "Done"
+    assert_selector "#reflect-total", exact_text: "$7.00"
+    choose "Groups"
+    click_button "Apply"
+    within("table[aria-label='Spending by group']") { click_link "Uncategorized Transactions" }
+    assert_selector "table[aria-label='Transactions for Uncategorized Transactions'] tbody tr", count: 1, text: "$7.00"
+    find("a[aria-label='Close transactions for Uncategorized Transactions']").click
+    assert_no_selector ".reflect-drilldown__head"
+    find("#breakdown-categories summary").click
+    click_button "Select None"
+    click_button "Done"
+    assert_selector "#reflect-total", exact_text: "$0.00"
+    click_link "Reset"
+    assert_selector "#breakdown-categories-trigger", exact_text: "All Categories"
+    assert_selector "#reflect-total", exact_text: "$340.21"
+  end
+
   def shot(name)
     dir = ENV["PROOF_DIR"]
     return unless dir
@@ -65,8 +91,12 @@ class ReflectSystemTest < ApplicationSystemTestCase
     click_button "Apply"
     assert_selector "#reflect-total", text: "$353.21"
 
-    select "Test Needs: Groceries", from: "Categories"
-    click_button "Apply"
+    find("#breakdown-categories summary").click
+    within("#breakdown-categories") do
+      click_button "Select None"
+      find("input[value='#{@groceries.public_id}']").check
+      click_button "Done"
+    end
     assert_selector "#reflect-total", text: "$53.21"
     assert_selector "ul[aria-label='Chart legend'] li", count: 1
     shot "03-groceries-filter"

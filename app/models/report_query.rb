@@ -22,7 +22,7 @@ class ReportQuery
   Row = Struct.new(:date, :amount, :category, :account, :transaction, keyword_init: true)
 
   # Stands in for the category of an uncategorized outflow (#312, Spending
-  # Trends only). [reference, Trends capture 2026-12-04] the chart segment and
+  # Trends, Income v Expense and Breakdown). [reference, Trends capture 2026-12-04] the chart segment and
   # tooltip read "Uncategorized Transactions".
   UncategorizedGroup = Struct.new(:name, keyword_init: true)
   Uncategorized = Struct.new(:name, :category_group, :internal, keyword_init: true) do

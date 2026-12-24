@@ -30,13 +30,64 @@ class ReflectTest < ActionDispatch::IntegrationTest
   teardown { travel_back }
 
   def put(account, amount, date, category, loan: false)
-    attrs = { "account_id" => account.public_id, "date" => date, "amount" => amount, "category_id" => category.public_id, "payee_name" => "Shop" }
+    attrs = { "account_id" => account.public_id, "date" => date, "amount" => amount, "category_id" => category&.public_id, "payee_name" => "Shop" }
     attrs["transfer_account_id"] = @loan.public_id if loan
     @writer.persist_new!(@writer.build(attrs))
   end
 
   def page(params = {}) = get(users_budget_reflect_path(@plan.public_id, params))
   def text(selector) = css_select(selector).first&.text.to_s.strip
+
+  test "[engineering] Breakdown mirrors Trends standalone outflows in both views and scopes drills to the plan" do
+    account = Account.open!(budget: @plan, attributes: { "name" => "Wallet", "type" => "cash", "balance" => 0 })
+    put(account, -260_000, "2026-11-10", @groceries)
+    put(account, -7_000, "2026-11-11", nil)
+    put(account, 3_000, "2026-11-12", nil)
+    foreign = PlanLifecycle.create_plan(@user, name: "Other plan")
+    wallet = Account.open!(budget: foreign, attributes: { "name" => "Private", "type" => "cash", "balance" => 0 })
+    writer = TransactionWriter.new(foreign)
+    writer.persist_new!(writer.build("account_id" => wallet.public_id, "date" => "2026-11-11", "amount" => -9_000))
+    ids = @plan.categories.not_deleted.where(internal: false, payment_account_id: nil).pluck(:public_id)
+
+    %w[category group].each do |kind|
+      args = { accounts: [ account.public_id ], by: kind.pluralize }
+      key = "uncategorized-#{kind}"
+      page(**args)
+      assert_equal "$267.00", text("#reflect-total")
+      assert_equal "All Categories", text("#breakdown-categories-trigger")
+      assert_equal "Uncategorized Transactions", text("#breakdown-categories .filter-picker__list > label:first-child")
+      assert_select "td[data-label=Share]", text: "2.6%"
+      assert_select "td[data-label=Share]", text: "97.4%"
+      page(**args, filtered: 1, categories: ids, uncategorized: 1)
+      assert_equal "$267.00", text("#reflect-total")
+      page(**args, filtered: 1, categories: ids, drill: key)
+      assert_equal "$260.00", text("#reflect-total")
+      assert_select "table[aria-label^='Transactions for']", count: 0
+
+      [ [ 1, "$7.00" ], [ nil, "$0.00" ] ].each do |flag, total|
+        page(**args, filtered: 1, uncategorized: flag)
+        get css_select("a[rel=prev]").first["href"]
+        get css_select("a[rel=next]").first["href"]
+        assert_equal total, text("#reflect-total")
+        assert_equal "#{flag || 0} Selected Categories", text("#breakdown-categories-trigger")
+        next unless flag
+
+        assert_select "td[data-label=Share]", text: "100.0%"
+        get css_select("table[aria-label='Spending by #{kind}'] a").first["href"]
+        assert_equal key, request.params["drill"]
+        assert_select "table[aria-label='Transactions for Uncategorized Transactions'] tbody tr", count: 1, text: /Wallet.*\$7\.00/
+        get css_select("a[aria-label='Close transactions for Uncategorized Transactions']").first["href"]
+        assert_equal "$7.00", text("#reflect-total")
+        assert_select "table[aria-label^='Transactions for']", count: 0
+      end
+
+      page(by: kind.pluralize, drill: key)
+      assert_select "table[aria-label^='Transactions for'] tbody tr", count: 1, text: /Wallet/
+      get users_budget_reflect_path(foreign.public_id, by: kind.pluralize, drill: key)
+      assert_select "table[aria-label^='Transactions for'] tbody tr", count: 1, text: /Private.*\$9\.00/
+    end
+  end
+
 
   test "[engineering] the sidebar links Reflect and marks it current on the page" do
     page
@@ -94,8 +145,8 @@ class ReflectTest < ActionDispatch::IntegrationTest
     assert_select "input#reflect_start[value='2026-10']"
     assert_select "input#reflect_end[value='2026-11']"
     assert_select "input[name='accounts[]'][value='#{@cash.public_id}'][checked]"
-    assert_select "select#reflect_categories option[selected]", count: 1
-    assert_select "select#reflect_categories option[value='#{@groceries.public_id}'][selected]"
+    assert_select "#breakdown-categories input[name='categories[]'][checked]", count: 1
+    assert_select "#breakdown-categories input[name='categories[]'][value='#{@groceries.public_id}'][checked]"
     assert_equal "$53.21", text("#reflect-total")
     assert_equal original, snapshot.call
   end
@@ -333,7 +384,7 @@ class ReflectTest < ActionDispatch::IntegrationTest
     page
     assert_select "label[for=reflect_start]"
     assert_select "input#reflect_start[type=month][value='2026-11']"
-    assert_select "select#reflect_categories[multiple]"
+    assert_select "#breakdown-categories input[name=uncategorized][checked]"
     assert_select "fieldset legend", text: "Accounts"
     assert_select "a[href='#{users_budget_reflect_path(@plan.public_id)}']", text: "Reset"
   end
