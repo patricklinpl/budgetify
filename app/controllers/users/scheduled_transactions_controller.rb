@@ -16,6 +16,7 @@ module Users
   # current user's plan and this account; other ids are a 404.
   class ScheduledTransactionsController < ApplicationController
     include TransferPayeeText
+    include ScheduledPayeeText
 
     layout "app_shell"
 
@@ -30,8 +31,6 @@ module Users
     }.freeze
 
     STALE_FORM = "That scheduled transaction was already entered or has changed. Reload the register to see its next date.".freeze
-
-    SPLIT_TRANSFER = "A split scheduled transaction can't be a transfer. To move money to another account, give a split row the To/From payee instead.".freeze
 
     DATE_RANGE = "The date must be within the last five years and no more than five years ahead.".freeze
 
@@ -322,6 +321,7 @@ module Users
           scheduled.memo = @form[:memo].presence
           category = category_options.find { |option| option.public_id == @form[:category_id] } if @form[:category_id].present? && !split?
           if payee_kept?(@form)
+            check_scheduled_payee!(scheduled.payee, current: scheduled)
             scheduled.category = category if scheduled.transfer_account_id.nil?
           elsif (target = transfer_target(@form[:payee]))
             # API semantics: the payee is the account's transfer payee and the
@@ -330,9 +330,14 @@ module Users
             scheduled.payee = target.transfer_payee
             scheduled.category = nil
           else
-            scheduled.transfer_account = nil
-            scheduled.payee = @form[:payee].present? ? @budget.payees.not_deleted.find_or_create_named!(@form[:payee]) : nil
-            scheduled.category = category
+            name = @form[:payee]
+            payee = scheduled_named_payee(name, current: scheduled)
+            unless payee&.transfer_payee?
+              scheduled.transfer_account = nil
+              payee ||= @budget.payees.create!(name: name) if name.present?
+              scheduled.payee = payee
+              scheduled.category = category
+            end
           end
           scheduled.date_next = @date unless keep_dates
           unless scheduled.save

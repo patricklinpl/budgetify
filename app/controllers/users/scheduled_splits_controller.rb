@@ -6,6 +6,7 @@ module Users
   # schedule's amount to the total and clears its category, as one Undo step.
   class ScheduledSplitsController < ApplicationController
     include SplitEditing
+    include ScheduledPayeeText
 
     before_action :set_scheduled
 
@@ -23,6 +24,10 @@ module Users
           raise TransactionWriter::Invalid, ScheduledEntry::ALREADY_GONE if @scheduled.deleted
           raise TransactionWriter::Invalid, TRANSFER_REFUSED if @scheduled.transfer_account_id
           raise TransactionWriter::Invalid, stale_message if stale?(@scheduled.lines.to_a)
+
+          if @scheduled.payee&.transfer_payee?
+            raise TransactionWriter::Invalid, "Edit the scheduled transaction to choose a different parent payee before saving split rows."
+          end
 
           before = images
           replace_lines(entries)
@@ -45,7 +50,9 @@ module Users
       # for a posted split; its unsaved lines are copied onto the schedule.
       def replace_lines(entries)
         draft = @budget.transactions.new(account: @account)
-        TransactionWriter.new(@budget).build_sub_transactions(draft, entries.map { |row| entry_for(row) })
+        attributes = entries.map { |row| entry_for(row) }
+        attributes.each { |entry| scheduled_named_payee(entry["payee_name"]) }
+        TransactionWriter.new(@budget).build_sub_transactions(draft, attributes)
         @scheduled.scheduled_sub_transactions.not_deleted.find_each { |line| line.update!(deleted: true) }
         draft.sub_transactions.each do |line|
           @scheduled.scheduled_sub_transactions.create!(line.slice(:amount, :memo, :payee_id, :category_id, :transfer_account_id))
