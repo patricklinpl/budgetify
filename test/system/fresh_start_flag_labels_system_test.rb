@@ -29,7 +29,10 @@ class FreshStartFlagLabelsSystemTest < ApplicationSystemTestCase
     assert_equal 2, user.budgets.count
 
     settled_click_button "Fresh Start…"
-    within("dialog[open]") { settled_click_button "Create fresh plan" }
+    within("dialog[open]") do
+      fill_in "New Plan Name", with: "Fresh with flags"
+      settled_click_button "Create fresh plan"
+    end
     assert_text "Fresh Start created a new plan"
     fresh = user.budgets.where.not(id: [ source.id, other.id ]).sole
     fresh_account = fresh.accounts.not_deleted.sole

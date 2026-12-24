@@ -90,7 +90,16 @@ module Users
     end
 
     def fresh_start
-      fresh = PlanLifecycle.fresh_start(@budget)
+      raw_name = budget_params[:name]
+      raw_name = nil unless raw_name.is_a?(String) && raw_name.present?
+      name = PlanLifecycle.clean_name(raw_name)
+      unless name
+        @form = form_from_budget
+        @errors = [ name_error(raw_name) ]
+        return render :settings, status: :unprocessable_entity
+      end
+
+      fresh = PlanLifecycle.fresh_start(@budget, name: name)
       redirect_to users_budget_path(fresh.public_id),
         notice: "Fresh Start created a new plan. The original is kept as #{@budget.reload.name}."
     rescue PlanLifecycle::UnsupportedCarry => e

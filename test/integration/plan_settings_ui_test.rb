@@ -134,18 +134,30 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
     assert_equal CurrencyFormat.default.as_json, @plan.currency_format.as_json
   end
 
-  test "Fresh Start creates a new plan, archives the original and opens the new plan" do
+  test "Fresh Start uses the supplied name, archives the original and opens the new plan" do
     @plan.accounts.create!(name: "Checking", type: "checking")
 
     assert_difference -> { @user.budgets.count }, 1 do
-      post fresh_start_users_budget_path(@plan.public_id)
+      post fresh_start_users_budget_path(@plan.public_id), params: { budget: { name: "  Household fresh  " } }
     end
 
     fresh = @user.budgets.where.not(id: @plan.id).sole
     assert_redirected_to users_budget_path(fresh.public_id)
-    assert_equal "Household", fresh.name
+    assert_equal "Household fresh", fresh.name
     assert_equal PlanLifecycle.archived_name("Household"), @plan.reload.name
     assert_equal [ "Checking" ], fresh.accounts.pluck(:name)
+  end
+
+  test "Fresh Start refuses a missing, blank, or invalid name without archiving the plan" do
+    before = @plan.attributes
+    [ {}, { budget: { name: "   " } }, { budget: { name: "bad\u0000name" } }, { budget: { name: [ "x" ] } } ].each do |parameters|
+      assert_no_difference -> { @user.budgets.count } do
+        post fresh_start_users_budget_path(@plan.public_id), params: parameters
+      end
+      assert_response :unprocessable_entity
+      assert_select ".plan-settings__errors[role=alert]"
+      assert_equal before, @plan.reload.attributes
+    end
   end
 
   test "malformed or control-character names are rejected without a 500" do
@@ -170,7 +182,7 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
     gone.update!(deleted: true)
 
     assert_no_difference -> { Budget.count } do
-      post fresh_start_users_budget_path(@plan.public_id)
+      post fresh_start_users_budget_path(@plan.public_id), params: { budget: { name: "Fresh plan" } }
     end
     assert_response :unprocessable_entity
     assert_select ".plan-settings__errors", /nothing changed/
@@ -202,7 +214,7 @@ class PlanSettingsUiTest < ActionDispatch::IntegrationTest
     @plan.scheduled_transactions.create!(account: checking, category: payment, transfer_account: visa,
       date_first: Date.current, date_next: Date.current, frequency: "monthly", amount: -15_000)
 
-    post fresh_start_users_budget_path(@plan.public_id)
+    post fresh_start_users_budget_path(@plan.public_id), params: { budget: { name: "Fresh plan" } }
 
     fresh = @user.budgets.where.not(id: @plan.id).sole
     assert_redirected_to users_budget_path(fresh.public_id)

@@ -67,26 +67,78 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     document.addEventListener("submit", (e) => stamp("submit " + (e.target.getAttribute("action") || e.target.getAttribute("method"))), true);
   JS
 
-  test "Fresh Start dialog Cancel creates nothing and Confirm creates the new plan" do
+  test "PLAN-04 Fresh Start takes the entered name without changing the archive or the Settings draft on dismissal" do
+    checking = Account.open!(budget: @plan, attributes: { "name" => "Checking", "type" => "checking", "balance" => 200_000 })
     visit settings_users_budget_path(@plan.public_id)
     assert_selector "[data-controller~=dialog][data-dialog-ready]"
-    page.execute_script(EVENT_LOG_JS)
-    install_input_log
-    assert_no_difference -> { @user.budgets.count } do
-      settled_click_button "Fresh Start…", name: "Fresh Start… (open)"
-      with_input_diagnostics("Fresh Start…", "Cancel") { assert_selector "dialog[open] .dialog__title", text: "Start fresh" }
-      within("dialog[open]") { settled_click_button "Cancel", name: "dialog Cancel" }
-      assert page.has_no_selector?("dialog[open]"), "Cancel left the dialog open. Event log: #{page.evaluate_script('window.__dialogLog').inspect}"
-      sleep 0.3
+    fill_in "Plan name", with: "Unsaved settings name"
+    select "YYYY-MM-DD", from: "Date format"
+    saved = @plan.reload.attributes
+
+    %i[cancel escape].each do |dismissal|
+      assert_no_difference -> { @user.budgets.count } do
+        settled_click_button "Fresh Start…"
+        within("dialog[open]") do
+          if dismissal == :cancel
+            assert_field "New Plan Name", with: ""
+            assert_button "Create fresh plan", disabled: true
+            if ENV["FRESH_START_NAME_PROOF"]
+              save_screenshot(File.join(ENV.fetch("FRESH_START_NAME_PROOF"), "fresh-start-name-required.png"))
+            end
+          end
+          fill_in "New Plan Name", with: "  "
+          assert_button "Create fresh plan", disabled: true
+          fill_in "New Plan Name", with: "Unconfirmed fresh name"
+          assert_button "Create fresh plan", disabled: false
+          if dismissal == :cancel
+            settled_click_button "Cancel"
+          else
+            find_field("New Plan Name").send_keys(:escape)
+          end
+        end
+        assert_no_selector "dialog[open]"
+      end
+      assert_current_path settings_users_budget_path(@plan.public_id)
+      assert_field "Plan name", with: "Unsaved settings name"
+      assert_equal "YYYY-MM-DD", find_field("Date format").value
+      assert_equal saved, @plan.reload.attributes
     end
-    assert_current_path settings_users_budget_path(@plan.public_id)
-    assert_equal "Household", @plan.reload.name
 
     settled_click_button "Fresh Start…"
-    within("dialog[open]") { settled_click_button "Create fresh plan" }
+    within("dialog[open]") do
+      fill_in "New Plan Name", with: "Household fresh"
+      assert_no_difference -> { @user.budgets.count } do
+        find_field("New Plan Name").send_keys(:enter)
+        assert_button "Create fresh plan", disabled: false
+        assert_equal saved, @plan.reload.attributes
+      end
+      if ENV["FRESH_START_NAME_PROOF"]
+        save_screenshot(File.join(ENV.fetch("FRESH_START_NAME_PROOF"), "fresh-start-name-entered.png"))
+      end
+      settled_click_button "Create fresh plan"
+    end
     assert_text "Fresh Start created a new plan"
+    fresh = @user.budgets.where.not(id: @plan.id).sole
+    assert_current_path users_budget_path(fresh.public_id)
+    assert_not_equal @plan.public_id, fresh.public_id
+    assert_equal "Household fresh", fresh.name
+    assert_equal saved.fetch("date_format"), fresh.date_format
+    assert_equal 0, fresh.accounts.find_by!(name: "Checking").balance
     assert_equal PlanLifecycle.archived_name("Household"), @plan.reload.name
-    assert_equal 2, @user.budgets.count
+    assert_equal 200_000, checking.reload.balance
+    page.refresh
+    assert_selector ".app-shell-plan-name", exact_text: "Household fresh"
+    if ENV["FRESH_START_NAME_PROOF"]
+      save_screenshot(File.join(ENV.fetch("FRESH_START_NAME_PROOF"), "fresh-start-name-after-reload.png"))
+    end
+    visit users_budget_path(@plan.public_id)
+    assert_selector ".app-shell-plan-name", exact_text: PlanLifecycle.archived_name("Household")
+    assert_equal 200_000, checking.reload.balance
+    if ENV["FRESH_START_NAME_PROOF"]
+      visit settings_users_budget_path(@plan.public_id)
+      assert_selector "h1", exact_text: PlanLifecycle.archived_name("Household")
+      save_screenshot(File.join(ENV.fetch("FRESH_START_NAME_PROOF"), "fresh-start-original-archive.png"))
+    end
   end
 
   test "Fresh Start exposes the archive and cancellation consequences as its accessible description" do
@@ -106,7 +158,7 @@ class PlanSettingsSystemTest < ApplicationSystemTestCase
     archive_name = PlanLifecycle.archived_name("Household")
     assert_equal "dialog", node.dig("role", "value")
     assert_includes node.dig("name", "value"), 'Start fresh from "Household"?'
-    assert_equal %(A new plan takes this plan's name. This plan stays, unchanged, as "#{archive_name}". Survives Cancel: nothing is created and this plan is unchanged.),
+    assert_equal %(The new plan uses the name you enter. This plan stays, unchanged, as "#{archive_name}". Survives Cancel: nothing is created and this plan is unchanged.),
       node.dig("description", "value")
 
     within("#dlg-fresh-start") { settled_click_button "Cancel" }
