@@ -224,6 +224,7 @@
 .register-flag-menu__name { flex: 1; }
 .register-flag-menu__key { font: inherit; font-size: 0.8em; padding: 0 0.4rem; border: 1px solid var(--color-border-strong); border-radius: 999px; }
 .register-flag-menu__edit { border-top: 1px solid var(--color-border); color: var(--color-accent, inherit); }
+.register-flag-edit__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .register-flag-edit { display: grid; gap: 0.5rem; }
 .register-flag-edit__row { display: flex; align-items: center; gap: 0.5rem; }
 .register-flag-edit__row input { flex: 1; }
