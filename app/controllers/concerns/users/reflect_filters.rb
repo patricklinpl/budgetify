@@ -27,7 +27,15 @@ module Users
         @category_options = PlanOrder.categories(
           @budget.categories.not_deleted.where(internal: false, payment_account_id: nil)
         )
+        # An unchecked picker submits its marker without any account IDs.
+        # Supplied but unrecognized IDs still fall back to the unfiltered report.
         @account_filter = @accounts.where(public_id: Array(params[:accounts])).to_a
+        picker_submitted = params[:accounts_filtered] == "1"
+        @all_accounts = if @account_filter.empty?
+          !picker_submitted || params.key?(:accounts)
+        else
+          picker_submitted && @account_filter.size == @accounts.size
+        end
         # [reference, capture 2026-12-04] "Uncategorized Transactions" is checked by
         # default under All Categories. A submitted picker carries filtered=1 so an
         # empty selection means nothing is selected, not everything.
@@ -39,7 +47,7 @@ module Users
 
       def build_report
         ReportQuery.new(@budget, start_month: @start_month, end_month: @end_month,
-          account_ids: (@account_filter.map(&:id) if @account_filter.any?),
+          account_ids: (@account_filter.map(&:id) unless @all_accounts),
           category_ids: (@category_filter.map(&:id) unless @all_categories),
           include_uncategorized: @include_uncategorized)
       end

@@ -129,4 +129,57 @@ class ReflectIncomeExpenseSystemTest < ApplicationSystemTestCase
     assert_no_selector "#ive-drilldown"
     assert_selector "#ive-total-expenses td", text: "−$353.21"
   end
+
+  test "account Select None survives reload, date changes and export on both reports" do
+    @add.call(-20_000, "2026-11-15", @groceries, account: @savings)
+    visit users_budget_reflect_trends_path(@plan.public_id)
+    { "trends" => "#trends-total", "income-expense" => "#ive-total-expenses" }.each do |id, total|
+      picker = "##{id}-accounts"
+      assert_selector "#{picker} summary", exact_text: "All Accounts"
+      assert_selector total, text: "$353.21"
+      find("#{picker} summary").click
+      within(picker) do
+        click_button "Select None"
+        check "Savings"
+        click_button "Done"
+      end
+      assert_selector "#{picker} summary", exact_text: "1 Selected Accounts"
+      assert_selector total, text: "$20.00"
+      shot "#{id}-savings"
+      find("#{picker} summary").click
+      within(picker) do
+        click_button "Select None"
+        shot "#{id}-staged"
+        click_button "Cancel"
+      end
+      find("#{picker} summary").click
+      within(picker) do
+        assert_checked_field "Savings"
+        click_button "Select None"
+        click_button "Done"
+      end
+      assert_selector "#{picker} summary", exact_text: "0 Selected Accounts"
+      page.refresh
+      find(".reflect-range__menu summary").click
+      click_link "Last 6 Months"
+      assert_selector "##{id}-range-trigger", text: "Jul 2026"
+      assert_selector "#{picker} summary", exact_text: "0 Selected Accounts"
+      assert_selector total, text: "$0.00"
+      assert_no_selector "a[aria-label*='Show transactions']"
+      shot "#{id}-empty"
+      click_link "Export"
+      assert_selector "input[name=accounts_filtered][value='1']", visible: :all
+      click_link "Cancel"
+      assert_selector "#{picker} summary", exact_text: "0 Selected Accounts"
+      find("#{picker} summary").click
+      within(picker) do
+        click_button "Select All"
+        click_button "Done"
+      end
+      assert_selector "#{picker} summary", exact_text: "All Accounts"
+      assert_selector total, text: "$353.21"
+      shot "#{id}-restored"
+      within(".reflect-tabs") { click_link "Income v Expense" } if id == "trends"
+    end
+  end
 end

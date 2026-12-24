@@ -118,6 +118,10 @@ class IncomeExpenseDrilldownTest < ActionDispatch::IntegrationTest
   end
 
   test "[engineering] the drilldown keeps the account and category filters, and a filtered-out cell has no drilldown" do
+    ive(accounts_filtered: "1", drill: @groceries.public_id, drill_month: "2026-10")
+    assert_select "#ive-drilldown", count: 0
+    assert_select "#ive-total-expenses td", text: "$0.00", count: 4
+
     ive(accounts: [ @cash.public_id ])
     assert_nil drill_link(@groceries.public_id, "2026-10")
     link = drill_link(@groceries.public_id, "2026-11")

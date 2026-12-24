@@ -143,4 +143,12 @@ class TrendsExportTest < ActionDispatch::IntegrationTest
     assert_select "h1", "Export Report"
     assert_select "form[action=?][method=post]", users_budget_reflect_trends_export_path(@plan.public_id)
   end
+
+  test "explicitly selecting no accounts exports two header-only files" do
+    post users_budget_reflect_trends_export_path(@plan.public_id), params: { accounts_filtered: "1" }
+    assert_response :success
+    files = unzip(response.body.b)
+    assert_equal 2, files.size
+    files.each_value { |csv| assert_equal 1, csv.lines.size }
+  end
 end

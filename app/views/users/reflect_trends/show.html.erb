@@ -3,7 +3,7 @@
 <% report = @report %>
 <% money = ->(milliunits) { fmt.format_milliunits(milliunits) } %>
 <% cents = ->(value) { ReportQuery::Rounding.cents(value) * 10 } %>
-<% keep = request.query_parameters.slice("accounts", "categories", "filtered", "uncategorized") %>
+<% keep = request.query_parameters.slice("accounts", "accounts_filtered", "categories", "filtered", "uncategorized") %>
 <% content_for :shell_header do %>
   <div class="shell-header"><div class="shell-header-row"><div class="shell-header-title">
     <p class="shell-eyebrow"><%= @budget.name %></p>
