@@ -61,6 +61,95 @@ class ScheduledSplitTest < ActionDispatch::IntegrationTest
   def rows = @budget.transactions.not_deleted
   def balance(account = @account) = account.reload.balance
   def activity(category, date = TODAY) = category.month_categories.find_by(month: date.beginning_of_month)&.activity.to_i
+
+  def schedule_state
+    [ @budget.reload.server_knowledge, @budget.scheduled_transactions.order(:id).map(&:attributes),
+      ScheduledSubTransaction.order(:id).map(&:attributes), @budget.payees.order(:id).map(&:attributes),
+      rows.count, @budget.accounts.order(:id).pluck(:balance), UndoStep.order(:id).pluck(:id, :undone) ]
+  end
+
+  def assert_name_refused
+    before = schedule_state
+    2.times do
+      yield
+      assert_response :unprocessable_entity
+      assert_select "[role=alert]", text: /To\/From/
+      assert_no_match(/payee_id|transfer_account_id/, response.body)
+      assert_equal before, schedule_state
+    end
+  end
+
+  test "a raw transfer name cannot create a future or immediately posted schedule, or change an ordinary payee" do
+    [ "Transfer : Savings", "transfer : SAVINGS" ].each do |name|
+      [ JAN, TODAY ].each do |date|
+        fields = { date: date.iso8601, frequency: "monthly", payee: name, outflow: "30", memo: "changed" }
+        assert_name_refused do
+          post users_budget_account_scheduled_transactions_path(*path_args.first(2)), params: { scheduled_transaction: fields }, headers: TURBO
+        end
+        assert_name_refused do
+          patch sched_path, params: { expected_date: JAN.iso8601, scheduled_transaction: fields }, headers: TURBO
+        end
+      end
+    end
+  end
+
+  test "own transfer name keeps both links but another account name cannot redirect or unlink" do
+    @budget.accounts.create!(name: "Reserve", type: "checking")
+    edit!(payee: "To/From Savings", category: nil)
+    submit_form!("false", payee: "transfer : SAVINGS", outflow: "30")
+    assert_redirected_to register_path
+    assert_equal [ @savings.id, @savings.transfer_payee.id, "from the form" ],
+      [ @sched.reload.transfer_account_id, @sched.payee_id, @sched.memo ]
+    assert_name_refused { submit_form!("false", payee: "Transfer : Reserve", outflow: "40") }
+    submit_form!("false", payee: "Market", outflow: "30")
+    assert_redirected_to register_path
+    assert_nil @sched.reload.transfer_account_id
+    assert_equal @payee, @sched.payee
+  end
+
+  test "raw names on split parents and rows leave all lines intact and enter only the intended transfer once" do
+    split!(row(-20_000, category: @groceries), row(-10_000, payee: "To/From Savings"))
+    assert_redirected_to register_path
+    assert_name_refused { submit_form!("true", payee: "transfer : SAVINGS") }
+    assert_name_refused { split!(row(-20_000, payee: "New", category: @groceries), row(-10_000, payee: "TRANSFER : savings")) }
+    assert_enters
+    assert_equal [ -30_000, 10_000, 2, FEB ], [ balance, balance(@savings), rows.count, @sched.reload.date_next ]
+    before = schedule_state
+    enter!(JAN)
+    assert_equal before, schedule_state
+  end
+
+  test "legacy split parent and line can be corrected without posting" do
+    split!
+    @sched.update!(payee: @savings.transfer_payee)
+    assert_name_refused { submit_form!("true", payee: "Transfer : Savings") }
+    before = schedule_state
+    split!
+    assert_response :unprocessable_entity
+    assert_equal before, schedule_state
+    submit_form!("true", payee: "Market")
+    assert_redirected_to register_path
+    @sched.reload.lines.last.update!(payee: @savings.transfer_payee)
+    assert_name_refused { split!(row(-20_000, category: @groceries), row(-10_000, payee: "Transfer : Savings")) }
+    split!(row(-20_000, category: @groceries), row(-10_000, payee: "To/From Savings"))
+    assert_redirected_to register_path
+    assert_equal @savings, @sched.reload.lines.last.transfer_account
+    assert_equal [ 0, 0, 0 ], [ balance, balance(@savings), rows.count ]
+  end
+
+  test "legacy unlinked payee requires an explicit correction and the due job posts it once" do
+    @sched.update!(payee: @savings.transfer_payee, category: nil)
+    assert_name_refused { submit_form!("false", payee: "Transfer : Savings", outflow: "30") }
+    edit!(payee: "To/From Savings", category: nil)
+    assert_equal @savings, @sched.reload.transfer_account
+    @sched.update!(date_first: TODAY, date_next: TODAY)
+    ScheduledPosting.run!
+    assert_equal [ -30_000, 30_000, 2, TODAY.next_month ], [ balance, balance(@savings), rows.count, @sched.reload.date_next ]
+    before = schedule_state
+    ScheduledPosting.run!
+    assert_equal before, schedule_state
+  end
+
   def lines = @sched.reload.lines.map { |line| [ line.amount, line.category&.name, line.memo ] }
 
   test "create: the split editor saves 20.00 Groceries and 10.00 Vacation on the schedule and posts nothing [reference]" do
