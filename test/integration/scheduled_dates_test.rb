@@ -2,7 +2,7 @@ require "test_helper"
 
 # #406 and #427: a future date in Add Transaction saves a one-time schedule, a
 # schedule saved with a date of today or earlier posts that occurrence, and an
-# edit that changes neither the date nor the frequency keeps the schedule's
+# edit that leaves the date as shown (whatever else changes, frequency included) keeps the schedule's
 # dates. Today is pinned to Dec 15, 2026, the day of the YNAB recordings.
 class ScheduledDatesTest < ActionDispatch::IntegrationTest
   TURBO = { "X-Turbo-Request-Id" => "t1" }.freeze
@@ -660,10 +660,89 @@ class ScheduledDatesTest < ActionDispatch::IntegrationTest
     assert_equal [ Date.new(2027, 1, 12), Date.new(2027, 1, 12) ], dates(scheduled)
   end
 
-  test "changing the frequency starts again from the date shown" do
+  ENTER = ->(test, scheduled, expected) {
+    test.post test.enter_now_users_budget_account_scheduled_transaction_path(test.instance_variable_get(:@budget).public_id, test.instance_variable_get(:@account).public_id, scheduled.public_id), params: { expected_date: expected.iso8601 }, headers: TURBO
+  }
+
+  test "changing only the frequency keeps both dates and the Jan 31 anchor: every other month leads to Mar 31 [engineering, #61 D-1]" do
+    travel_to Date.new(2027, 2, 10)
+    scheduled = create_schedule!(Date.new(2027, 1, 31), Date.new(2027, 2, 28))
+    edit_schedule scheduled, Date.new(2027, 2, 28), "everyOtherMonth"
+    assert_redirected_to register_path
+    assert_equal "everyOtherMonth", scheduled.reload.frequency
+    assert_equal [ Date.new(2027, 1, 31), Date.new(2027, 2, 28) ], dates(scheduled)
+    ENTER.(self, scheduled, Date.new(2027, 2, 28))
+    assert_equal Date.new(2027, 3, 31), scheduled.reload.date_next
+    assert_equal 1, rows.size
+  end
+
+  test "changing a twice-a-month schedule to monthly keeps the Jan 31 anchor: Feb 16 leads to Feb 28 then Mar 31 [engineering, #61 D-1]" do
+    travel_to Date.new(2027, 2, 10)
+    scheduled = create_schedule!(Date.new(2027, 1, 31), Date.new(2027, 2, 16), "twiceAMonth")
+    edit_schedule scheduled, Date.new(2027, 2, 16), "monthly"
+    assert_equal [ Date.new(2027, 1, 31), Date.new(2027, 2, 16) ], dates(scheduled)
+    ENTER.(self, scheduled, Date.new(2027, 2, 16))
+    assert_equal Date.new(2027, 2, 28), scheduled.reload.date_next
+    ENTER.(self, scheduled, Date.new(2027, 2, 28))
+    assert_equal Date.new(2027, 3, 31), scheduled.reload.date_next
+    assert_equal 2, rows.size
+  end
+
+  test "changing the frequency and the date together re-anchors on the chosen date" do
     scheduled = create_schedule!(Date.new(2026, 1, 31), Date.new(2026, 12, 31))
-    edit_schedule scheduled, Date.new(2026, 12, 31), "weekly"
-    assert_equal [ Date.new(2026, 12, 31), Date.new(2026, 12, 31) ], dates(scheduled)
+    edit_schedule scheduled, Date.new(2027, 1, 12), "weekly"
+    assert_equal [ Date.new(2027, 1, 12), Date.new(2027, 1, 12) ], dates(scheduled)
+  end
+
+  test "changing only the frequency on the schedule's own day restarts the cadence from the date shown [reference: enter_now/opt9-opt14]" do
+    scheduled = create_schedule!(Date.new(2026, 3, 23), Date.new(2026, 12, 23))
+    edit_schedule scheduled, Date.new(2026, 12, 23), "every3Months"
+    assert_equal [ Date.new(2026, 12, 23), Date.new(2026, 12, 23) ], dates(scheduled)
+  end
+
+  test "Undo and Redo of a frequency-only edit restore the frequency with both dates [engineering, #61 D-1]" do
+    scheduled = create_schedule!(Date.new(2026, 1, 31), Date.new(2026, 2, 28))
+    edit_schedule scheduled, Date.new(2026, 2, 28), "everyOtherMonth"
+    assert_equal [ "everyOtherMonth", Date.new(2026, 1, 31), Date.new(2026, 2, 28) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    undo
+    assert_equal [ "monthly", Date.new(2026, 1, 31), Date.new(2026, 2, 28) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    redo_step
+    assert_equal [ "everyOtherMonth", Date.new(2026, 1, 31), Date.new(2026, 2, 28) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    assert_empty rows
+  end
+
+  test "Undo and Redo of a frequency-only edit on the schedule's own day restore date_first too" do
+    scheduled = create_schedule!(Date.new(2026, 3, 23), Date.new(2026, 12, 23))
+    edit_schedule scheduled, Date.new(2026, 12, 23), "weekly"
+    undo
+    assert_equal [ "monthly", Date.new(2026, 3, 23), Date.new(2026, 12, 23) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    redo_step
+    assert_equal [ "weekly", Date.new(2026, 12, 23), Date.new(2026, 12, 23) ], [ scheduled.reload.frequency, *dates(scheduled) ]
+  end
+
+  test "a frequency-only edit of an overdue schedule posts nothing and keeps both dates; the job posts it once [engineering, #61 D-1]" do
+    scheduled = create_schedule!(Date.new(2026, 10, 31), TODAY - 15)
+    edit_schedule scheduled, TODAY - 15, "weekly"
+    assert_redirected_to register_path
+    assert_empty rows
+    assert_equal [ "weekly", Date.new(2026, 10, 31), TODAY - 15 ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    2.times { ScheduledPosting.run! }
+    assert_equal [ TODAY - 15 ], rows.pluck(:date)
+  end
+
+  test "the same frequency-only edit sent twice changes and posts nothing more [engineering, #61 D-1]" do
+    scheduled = create_schedule!(Date.new(2026, 10, 31), TODAY - 15)
+    2.times { edit_schedule scheduled, TODAY - 15, "weekly", expected: TODAY - 15 }
+    assert_equal [ "weekly", Date.new(2026, 10, 31), TODAY - 15 ], [ scheduled.reload.frequency, *dates(scheduled) ]
+    assert_empty rows
+  end
+
+  test "a frequency-only edit from a form loaded before the schedule moved on is refused [engineering, #61 D-1]" do
+    scheduled = create_schedule!(TODAY + 5)
+    scheduled.update!(date_next: Date.new(2027, 1, 20))
+    edit_schedule scheduled, TODAY + 5, "weekly", expected: TODAY + 5
+    assert_match(/already entered or has changed/, flash[:alert])
+    assert_equal [ "monthly", TODAY + 5, Date.new(2027, 1, 20) ], [ scheduled.reload.frequency, *dates(scheduled) ]
   end
 
   test "Undo and Redo of a memo-only edit and of a date edit restore both dates" do

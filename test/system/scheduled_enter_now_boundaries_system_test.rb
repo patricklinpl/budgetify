@@ -145,6 +145,80 @@ class ScheduledEnterNowBoundariesSystemTest < ApplicationSystemTestCase
     end
   end
 
+  # #61 D-1 [engineering]: editing only the frequency while the date shown is a
+  # clamped occurrence keeps the schedule's own day (date_first), so month ends
+  # survive; a date the user changes re-anchors. A full page load starts a new
+  # Undo history, so the reload and the Undo/Redo chain are separate tests.
+  FREQUENCY_ANCHOR_VECTORS = [
+    [ "Monthly", "monthly", "Every other month", "everyOtherMonth", "2027-01-31", "2027-02-28", "2027-03-31" ],
+    [ "Twice a month", "twiceAMonth", "Monthly", "monthly", "2027-01-31", "2027-02-16", "2027-02-28" ]
+  ].freeze
+
+  FREQUENCY_ANCHOR_VECTORS.each do |start_label, start_frequency, label, frequency, first, shown, following|
+    test "edit only the repeat from #{start_label} to #{label} on #{shown}, reload, and enter: next is #{following}" do
+      travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
+        setup_register
+        create_schedule(Date.iso8601(first), start_label)
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        assert_register(shown, 1)
+        proof("freq-anchor-#{frequency}-before")
+
+        within(SCHEDULED) { settled_click_link "Edit" }
+        assert_equal shown, find_field("Date").value
+        select label, from: "Repeats"
+        settled_click_button "Save", exact: true
+        assert_text "Scheduled transaction saved."
+        assert_register(shown, 1)
+        assert_equal [ Date.iso8601(first), frequency ], @schedule.reload.values_at(:date_first, :frequency)
+        visit @register
+        assert_register(shown, 1)
+        proof("freq-anchor-#{frequency}-saved")
+
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        assert_register(following, 2)
+        proof("freq-anchor-#{frequency}-after")
+        visit @register
+        assert_register(following, 2)
+        assert_equal 2, @account.transactions.not_deleted.count
+        assert_equal [ Date.iso8601(first), frequency ], @schedule.reload.values_at(:date_first, :frequency)
+      end
+    end
+
+    test "Undo and Redo of the #{start_label} to #{label} repeat edit restore the anchor with no extra posting" do
+      travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
+        setup_register
+        create_schedule(Date.iso8601(first), start_label)
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        within(SCHEDULED) { settled_click_link "Edit" }
+        select label, from: "Repeats"
+        settled_click_button "Save", exact: true
+        assert_text "Scheduled transaction saved."
+        within(SCHEDULED) { settled_click_button "Enter Now" }
+        assert_text "Entered the scheduled transaction."
+        assert_register(following, 2)
+
+        settled_click_button "Undo", exact: true
+        assert_text "Undid entering the scheduled transaction."
+        assert_register(shown, 1)
+        settled_click_button "Undo", exact: true
+        assert_text "Undid the scheduled transaction edit."
+        assert_register(shown, 1)
+        assert_equal [ Date.iso8601(first), start_frequency ], @schedule.reload.values_at(:date_first, :frequency)
+        settled_click_button "Redo", exact: true
+        assert_text "Redid the scheduled transaction edit."
+        assert_register(shown, 1)
+        assert_equal [ Date.iso8601(first), frequency ], @schedule.reload.values_at(:date_first, :frequency)
+        settled_click_button "Redo", exact: true
+        assert_text "Redid entering the scheduled transaction."
+        assert_register(following, 2)
+        assert_equal 2, @account.transactions.not_deleted.count
+      end
+    end
+  end
+
   private
     def replay_boundary(repeats, frequency, dates, proof_name)
       travel_to(Time.zone.local(CAPTURE_DAY.year, CAPTURE_DAY.month, CAPTURE_DAY.day, 12)) do
