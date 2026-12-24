@@ -24,10 +24,12 @@ class RecentMovesSystemTest < ApplicationSystemTestCase
     assert_selector "tbody tr", count: 2
     select guest.email_address, from: "Actor"
     click_button "Apply"
-    assert_selector "tbody tr", count: 1, text: "Assigned: Dining out"
+    # Dining out already appears in the two-row list before Turbo applies the actor.
+    assert_guest_assignment(guest)
     refresh
     assert_select "Actor", selected: guest.email_address
     assert_selector "a[aria-current=page]", text: "Assigned"
+    assert_guest_assignment(guest)
     click_link "Moved"
     assert_text "No moves match these filters."
     assert_select "Actor", selected: guest.email_address
@@ -35,5 +37,13 @@ class RecentMovesSystemTest < ApplicationSystemTestCase
     assert_select "Actor", selected: "Everyone"
     assert_selector "a[aria-current=page]", text: "All"
     assert_selector "tbody tr", count: 3
+  end
+
+  private
+
+  def assert_guest_assignment(guest)
+    assert_selector "tbody tr", count: 1
+    assert_selector "tbody tr", count: 1, text: "Assigned: Dining out"
+    assert_selector "tbody tr td[data-label=By]", text: guest.email_address
   end
 end
