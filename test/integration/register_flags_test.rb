@@ -93,12 +93,85 @@ class RegisterFlagsTest < ActionDispatch::IntegrationTest
     assert_equal [ nil, nil ], [ @a, @b ].map { |t| t.reload.flag_color }
   end
 
-  test "[engineering] a transfer row is refused with nothing changed" do
-    savings = Account.open!(budget: @plan, attributes: { "name" => "Savings", "type" => "savings", "balance" => 10_000 })
-    transfer = @writer.persist_new!(@writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601, "amount" => -1_000, "transfer_account_id" => savings.public_id))
-    bulk("flag:red", [ @a, transfer ])
-    assert_match(/transfer, payment or loan row.*Nothing was changed/, flash[:alert])
+  def transfer_to(destination)
+    @writer.persist_new!(@writer.build("account_id" => @account.public_id, "date" => Date.current.iso8601,
+      "amount" => -1_000, "transfer_account_id" => destination.public_id, "memo" => "Internal move"))
+  end
+
+  test "[engineering] cash transfers and ordinary rows flag together, with one Undo and no mirror edit" do
+    savings = @plan.accounts.create!(name: "Savings", type: "savings")
+    transfer = transfer_to(savings)
+    pair = transfer.reload.transfer_transaction
+    pair.update!(flag_color: "purple", flag_name: "Keep", approved: false)
+    mirror = pair.attributes
+    @a.update!(flag_color: "green")
+    assert_difference("UndoStep.count", 1) { bulk("flag:orange", [ @a, transfer ]) }
+    assert_equal [ "orange", "orange" ], [ @a.reload.flag_color, transfer.reload.flag_color ]
+    assert_equal mirror, pair.reload.attributes
+    post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "undo" }
+    assert_equal [ "green", nil ], [ @a.reload.flag_color, transfer.reload.flag_color ]
+    post users_budget_redo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "redo" }
+    assert_equal [ "orange", "orange" ], [ @a.reload.flag_color, transfer.reload.flag_color ]
+    post bulk_users_budget_account_transactions_path(@plan.public_id, savings.public_id),
+      params: { operation: "flag:none", transaction_ids: [ pair.public_id ] }
+    assert_nil pair.reload.flag_color
+    assert_nil pair.flag_name
+    assert_equal "orange", transfer.reload.flag_color
+  end
+
+  test "[engineering] a special or stale transfer refuses the whole batch and other bulk operations stay blocked" do
+    transfer = transfer_to(@plan.accounts.create!(name: "Savings", type: "savings"))
+    payment = transfer_to(@plan.accounts.create!(name: "Card", type: "creditCard"))
+    tracking = transfer_to(@plan.accounts.create!(name: "Asset", type: "otherAsset", on_budget: false))
+    pair = transfer.reload.transfer_transaction
+    assert_no_difference("UndoStep.count") do
+      %w[memo clear categorize duplicate delete move].each do |operation|
+        bulk(operation, [ @a, transfer ])
+        assert_match(/transfer, payment or loan row.*Nothing was changed/, flash[:alert])
+      end
+      [ payment, tracking ].each do |invalid|
+        bulk("flag:red", [ @a, transfer, invalid ])
+        assert_match(/Nothing was changed/, flash[:alert])
+        assert_nil invalid.reload.flag_color
+      end
+      pair.update!(transfer_transaction: nil)
+      bulk("flag:red", [ @a, transfer ])
+      assert_match(/Nothing was changed/, flash[:alert])
+      pair.update!(transfer_transaction: transfer, deleted: true)
+      bulk("flag:red", [ @a, transfer ])
+      assert_match(/Nothing was changed/, flash[:alert])
+    end
     assert_nil @a.reload.flag_color
+    assert_nil transfer.reload.flag_color
+  end
+
+  test "[engineering] a changed mirror prevents Undo from overwriting either leg or the rest of the group" do
+    transfer = transfer_to(@plan.accounts.create!(name: "Savings", type: "savings"))
+    bulk("flag:blue", [ @a, transfer ])
+    pair = transfer.reload.transfer_transaction
+    pair.update!(flag_color: "green")
+    post users_budget_undo_path(@plan.public_id), headers: { "X-Turbo-Request-Id" => "undo" }
+    assert_equal UndoHistory::STALE, flash[:undo_status]
+    assert_equal [ "blue", "blue", "green" ], [ @a.reload.flag_color, transfer.reload.flag_color, pair.reload.flag_color ]
+  end
+
+  test "[engineering] another register or user's id cannot be mixed into a transfer flag" do
+    transfer = transfer_to(@plan.accounts.create!(name: "Cash", type: "cash"))
+    other = User.create!(email_address: "foreign@example.com", password: "password123")
+    plan = PlanLifecycle.create_plan(other, name: "Other")
+    account = plan.accounts.create!(name: "Foreign", type: "cash")
+    foreign = account.transactions.create!(budget: plan, date: Date.current, amount: 0, cleared: "uncleared")
+    [ transfer.reload.transfer_transaction, foreign ].each do |invalid|
+      bulk("flag:red", [ transfer, @a, invalid ])
+      assert_match(/could not be found/, flash[:alert])
+      assert_nil invalid.reload.flag_color
+      assert_nil transfer.reload.flag_color
+      assert_nil @a.reload.flag_color
+    end
+    post bulk_users_budget_account_transactions_path(plan.public_id, account.public_id),
+      params: { operation: "flag:red", transaction_ids: [ foreign.public_id ] }
+    assert_response :not_found
+    assert_nil foreign.reload.flag_color
   end
 
   test "[reference] Edit Flags renames a flag for the plan: the menu, the row label and search use the new name" do

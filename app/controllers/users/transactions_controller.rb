@@ -109,8 +109,8 @@ module Users
     BULK_LIMIT = 25
     # #65 FLAG-01: "flag:<color>" sets a flag on every selected row and "flag:none" is
     # the menu's Clear [reference]. A flag changes no amount, date or category, so it
-    # is allowed on a reconciled row like Memo; transfer, loan and adjustment rows
-    # stay refused for now [unverified: the reference flagged a transfer row].
+    # is allowed on a reconciled row like Memo and on a posted cash transfer.
+    # [engineering] Only the selected leg changes. The reference did not inspect its pair.
     FLAG_OPERATIONS = (Transaction::FLAG_COLORS + [ "none" ]).map { |c| "flag:#{c}" }.freeze
     MOVE_ACCOUNT_TYPES = %w[checking savings cash].freeze
     # #415 review actions on imported rows. They have their own rules (bulk_review).
@@ -374,7 +374,11 @@ module Users
       # The first reason the selection cannot take this action, or nil.
       def bulk_problem(rows, operation)
         count = ->(list) { "#{list.size} selected #{"transaction".pluralize(list.size)}" }
-        special = rows.select { |r| r.transfer_account_id.present? || r.loan_kind.present? || r.balance_adjustment? || payment_loan(r) }
+        eligible = FLAG_OPERATIONS.include?(operation) ? flaggable_transfers(rows) : []
+        special = rows.select do |row|
+          row.loan_kind.present? || row.balance_adjustment? ||
+            ((row.transfer_account_id || row.transfer_transaction_id) && !eligible.include?(row))
+        end
         return "#{count.(special)} #{special.size == 1 ? "is" : "are"} a transfer, payment or loan row, which these actions don't cover yet." if special.any?
 
         if operation == "move" && rows.any? { |row| row.opening_balance? || row.import_id.present? || row.matched_transaction_id.present? || row.sub_transactions.any? { |sub| !sub.deleted? } }
@@ -386,6 +390,30 @@ module Users
           return "#{count.(reconciled)} #{reconciled.size == 1 ? "is" : "are"} reconciled." if reconciled.any?
         end
         nil
+      end
+
+      # Require a live reciprocal pair in this plan. Split mirrors, tracking
+      # transfers and payments are outside the cash transfer flag workflow.
+      # Read both sides uncached on the in-transaction recheck as well.
+      def flaggable_transfers(rows)
+        transfers = rows.select(&:transfer_account_id)
+        return [] if transfers.empty?
+
+        Transaction.uncached do
+          accounts = @budget.accounts.not_deleted.where(on_budget: true, type: MOVE_ACCOUNT_TYPES)
+            .where(id: [ @account.id ] + transfers.map(&:transfer_account_id)).ids
+          return [] unless accounts.include?(@account.id)
+
+          pairs = @budget.transactions.not_deleted.where(id: transfers.map(&:transfer_transaction_id))
+            .includes(:payee, :sub_transactions).index_by(&:id)
+          transfers.select do |row|
+            pair = pairs[row.transfer_transaction_id]
+            pair && pair.transfer_transaction_id == row.id && pair.transfer_account_id == row.account_id &&
+              pair.account_id == row.transfer_account_id && pair.account_id != row.account_id && accounts.include?(pair.account_id) &&
+              pair.amount == -row.amount && pair.date == row.date && pair.loan_kind.nil? && !pair.balance_adjustment? &&
+              row.sub_transactions.empty? && pair.sub_transactions.empty?
+          end
+        end
       end
 
       # #415 Approve, Reject, Match and Unmatch on imported rows. [reference]
@@ -545,7 +573,12 @@ module Users
           writer.update!(row, bulk_attributes(row), rebuild_subs: false, move_to_account: destination)
         when /\Aflag:(\w+)\z/
           color = $1 == "none" ? nil : $1
-          writer.update!(row, bulk_attributes(row).except("flag_color", "flag_name").merge("flag_color" => color), rebuild_subs: false)
+          if row.transfer_account_id
+            # A full edit would synchronize the mirror. group! already records Undo.
+            row.update!(flag_color: color, flag_name: nil)
+          else
+            writer.update!(row, bulk_attributes(row).except("flag_color", "flag_name").merge("flag_color" => color), rebuild_subs: false)
+          end
         end
       end
 
@@ -669,12 +702,6 @@ module Users
         return true if @transaction.transfer_account_id.nil? && @form[:category_id] != stored[:category_id]
 
         @amounts[:inflow].to_i - @amounts[:outflow].to_i != @transaction.amount.to_i
-      end
-
-      # The loan a payment row transfers into, when the row is a loan payment.
-      def payment_loan(transaction)
-        loan = transaction.transfer_account
-        loan if loan&.loan? && transaction.account_id != loan.id
       end
 
       # The other side of a reconciled transfer when it is reconciled too: the
