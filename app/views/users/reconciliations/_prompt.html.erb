@@ -9,7 +9,7 @@
   <%= link_to "Reconcile", path, class: "shell-button shell-button--primary", aria: { haspopup: "dialog", expanded: "false" }, data: { popover_target: "trigger", action: "popover#toggle keydown->popover#triggerKey" } %>
   <div id="reconcile-popover" class="popover__panel reconcile-prompt" role="dialog" aria-labelledby="reconcile-prompt-title" data-popover-name="Reconcile" data-popover-target="panel" hidden>
     <div data-reconcile-prompt-target="ask">
-      <p class="reconcile-prompt__question" id="reconcile-prompt-title">Is your current balance <strong class="reconcile-prompt__amount"><%= shell_money(account.cleared_balance) %>?</strong></p>
+      <p class="reconcile-prompt__question" id="reconcile-prompt-title">Is your current balance <strong class="reconcile-prompt__amount"><%= budget.currency_format.format_milliunits(account.cleared_balance) %>?</strong></p>
       <details class="reconcile-prompt__help">
         <summary>How do I find my account balance?</summary>
         <p>Look at the current balance on your bank or card website, app or latest statement. Compare it with your cleared balance here. Pending bank items are usually not in that balance yet; leave them uncleared.</p>
@@ -19,6 +19,7 @@
         <%= form_with url: path, method: :post, data: { turbo: false } do %>
           <input type="hidden" name="answer" value="yes">
           <input type="hidden" name="reconciled_stamp" value="<%= account.reconciled_stamp %>">
+          <input type="hidden" name="expected_cleared" value="<%= account.cleared_balance %>">
           <button type="submit" class="btn btn--primary">Yes</button>
         <% end %>
       </div>

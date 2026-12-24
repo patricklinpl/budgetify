@@ -14,22 +14,23 @@
   <% end %>
   <%= render "users/reconciliations/status", account: @account %>
   <p class="reconcile-page__summary" aria-label="Balance summary">
-    Cleared balance <strong><%= milliunits_text(@account.cleared_balance) %></strong>
-    (uncleared <%= milliunits_text(@account.uncleared_balance) %>, working <%= milliunits_text(@account.balance) %>)
+    Cleared balance <strong><%= money_text(@account.cleared_balance) %></strong>
+    (uncleared <%= money_text(@account.uncleared_balance) %>, working <%= money_text(@account.balance) %>)
   </p>
   <% if @review %>
     <% review_only = !@review[:difference].zero? && !@confirm_adjustment %>
     <h2><%= @confirm_adjustment && !@review[:difference].zero? ? "Confirm adjustment" : "Difference" %></h2>
     <dl class="reconcile-page__difference">
-      <dt>Your balance</dt><dd><%= milliunits_text(@review[:entered]) %></dd>
-      <dt>Cleared balance</dt><dd><%= milliunits_text(@account.cleared_balance) %></dd>
-      <dt>Difference</dt><dd><%= milliunits_text(@review[:difference]) %></dd>
+      <dt>Your balance</dt><dd><%= money_text(@review[:entered]) %></dd>
+      <dt>Cleared balance</dt><dd><%= money_text(@account.cleared_balance) %></dd>
+      <dt>Difference</dt><dd><%= money_text(@review[:difference]) %></dd>
     </dl>
     <%= form_with url: users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form", data: { turbo: false } do %>
       <input type="hidden" name="answer" value="no">
       <input type="hidden" name="step" value="<%= review_only ? "confirm_adjustment" : "finish" %>">
       <input type="hidden" name="balance" value="<%= @entered %>">
       <input type="hidden" name="reconciled_stamp" value="<%= @stamp %>">
+      <input type="hidden" name="expected_cleared" value="<%= @account.cleared_balance %>">
       <% if @review[:difference].zero? %>
         <p>The balances match. No adjustment is needed.</p>
         <button class="btn btn--primary" type="submit">Finish reconciling</button>
@@ -40,13 +41,15 @@
         <p>One adjustment for the difference is recorded as reconciled<%= @account.reconciliation_moves_ready_to_assign? ? " in Ready to Assign" : " with no category" %>.</p>
         <button class="btn btn--primary" type="submit">Create Adjustment &amp; Finish</button>
       <% end %>
-      <%= link_to "Cancel", users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), class: "budget-back-link" %>
     <% end %>
+    <%# Outside the Turbo-off form so Cancel is a Turbo visit and keeps the Undo history (#609). %>
+    <%= link_to "Cancel", users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), class: "budget-back-link" %>
   <% else %>
-    <h2>Is your account balance <%= milliunits_text(@account.cleared_balance) %>?</h2>
+    <h2>Is your account balance <%= money_text(@account.cleared_balance) %>?</h2>
     <%= form_with url: users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form", data: { turbo: false } do %>
       <input type="hidden" name="answer" value="yes">
       <input type="hidden" name="reconciled_stamp" value="<%= @stamp %>">
+      <input type="hidden" name="expected_cleared" value="<%= @account.cleared_balance %>">
       <button class="btn btn--primary" type="submit">Yes, reconcile</button>
     <% end %>
     <%= form_with url: users_budget_account_reconciliation_path(@budget.public_id, @account.public_id), method: :post, class: "plan-settings__form", data: { turbo: false, controller: "form", action: "input->form#update field:commit->form#update field:invalid->form#update field:cancel->form#update field:restored->form#update" } do %>

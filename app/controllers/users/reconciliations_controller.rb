@@ -27,7 +27,7 @@ module Users
       return refuse("This account is closed. Reopen it before reconciling.") if @account.closed?
 
       if params[:answer] == "yes"
-        return finish { @account.reconcile!(history: undo_history, expected_stamp: expected_stamp) }
+        return finish { @account.reconcile!(history: undo_history, expected_stamp: expected_stamp, expected_cleared: expected_cleared) }
       end
 
       @entered = params[:balance].to_s.strip
@@ -35,7 +35,7 @@ module Users
       return fail_with([ parsed.error ]) if parsed.error
 
       @review = { entered: parsed.milliunits, difference: parsed.milliunits - @account.cleared_balance }
-      return finish { @account.reconcile!(entered: parsed.milliunits, history: undo_history, expected_stamp: expected_stamp) } if params[:step] == "finish"
+      return finish { @account.reconcile!(entered: parsed.milliunits, history: undo_history, expected_stamp: expected_stamp, expected_cleared: expected_cleared) } if params[:step] == "finish"
 
       @confirm_adjustment = params[:step] == "confirm_adjustment"
       @errors = []
@@ -57,10 +57,19 @@ module Users
         params.key?(:reconciled_stamp) ? params[:reconciled_stamp].to_s : nil
       end
 
+      # The cleared balance (milliunits) the form displayed. A form without one
+      # is not guarded; a malformed one can never match, so it is stale.
+      def expected_cleared
+        return nil unless params.key?(:expected_cleared)
+
+        raw = params[:expected_cleared].to_s
+        raw.match?(/\A-?\d{1,15}\z/) ? raw.to_i : :malformed
+      end
+
       def finish
         result = yield
         notice = if result.adjustment
-          "Reconciled. One adjustment of #{milliunits_text(result.difference)} was recorded."
+          "Reconciled. One adjustment of #{money_text(result.difference)} was recorded."
         else
           "Reconciled."
         end
@@ -69,6 +78,18 @@ module Users
         redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: notice
       rescue Account::Blocked => e
         refuse(e.message)
+      rescue Account::ClearedBalanceChanged => e
+        # #63 REC-06: the cleared balance moved after it was shown. Nothing is
+        # written; show the new balance and ask again.
+        @account.reload
+        @stamp = @account.reconciled_stamp
+        @errors = [ "Your cleared balance changed to #{money_text(e.cleared)} since this page was shown." ]
+        if @review
+          @review = { entered: @review[:entered], difference: @review[:entered] - e.cleared }
+          @confirm_adjustment = false
+        end
+        @entered ||= ""
+        render :show, status: :conflict
       rescue Account::AlreadyReconciled
         # [engineering] #63 REC-06: a repeated or stale finish (double click,
         # retried request, second tab) is answered with the register and
@@ -90,10 +111,9 @@ module Users
         render :show, status: :unprocessable_entity
       end
 
-      def milliunits_text(value)
-        amount = value.to_i
-        format("%s$%.2f", amount.negative? ? "-" : "", amount.abs / 1000.0)
+      def money_text(value)
+        @budget.currency_format.format_milliunits(value.to_i)
       end
-      helper_method :milliunits_text
+      helper_method :money_text
   end
 end
