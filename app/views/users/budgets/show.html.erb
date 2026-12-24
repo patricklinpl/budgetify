@@ -30,13 +30,16 @@
   <%# #59 VIEW-01: saved views narrow the grid to a set of categories. Presentation only. [engineering] The control placement is this app's own. %>
   <section class="budget-views" data-controller="dialog" aria-label="Views"<%= raw ' data-dialog-open-on-load="dlg-manage-views"' if params[:manage_views] == "1" %>>
     <% if @saved_views.any? || @active_view %>
+      <% all_views_path = users_budget_path(@budget.public_id, hidden: (1 if @show_hidden)) %>
       <nav aria-label="Saved views">
         <ul class="budget-views__list">
           <% @saved_views.each do |saved_view| %>
-            <li><%= link_to saved_view.name, users_budget_path(@budget.public_id, { view: saved_view.public_id, hidden: (1 if @show_hidden) }.compact), class: "shell-chip#{' shell-chip--active' if @active_view == saved_view}", "aria-current": (@active_view == saved_view ? "true" : nil) %></li>
+            <% active = @active_view == saved_view %>
+            <% destination = active ? all_views_path : users_budget_path(@budget.public_id, view: saved_view.public_id, hidden: (1 if @show_hidden)) %>
+            <li><%= link_to saved_view.name, destination, class: "shell-chip#{' shell-chip--active' if active}", "aria-current": (active ? "true" : nil) %></li>
           <% end %>
           <% if @active_view %>
-            <li><%= link_to "View All", users_budget_path(@budget.public_id, { hidden: (1 if @show_hidden) }.compact), class: "budget-back-link" %></li>
+            <li><%= link_to "View All", all_views_path, class: "budget-back-link" %></li>
           <% end %>
         </ul>
       </nav>
@@ -145,7 +148,7 @@
   <% end %>
   <% if @active_view && @view_hidden.to_i.positive? %>
     <%# #59 VIEW-02 [reference] YNAB: "Some categories are hidden by your current view." with a View All link; no count, no view name. %>
-    <p class="plan-settings__notice" role="status" data-view-notice>Some categories are hidden by your current view. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {})), class: "budget-back-link" %></p>
+    <p class="plan-settings__notice" role="status" data-view-notice>Some categories are hidden by your current view. <%= link_to "View All", all_views_path, class: "budget-back-link" %></p>
   <% end %>
   <% if @filtered_out.to_i.positive? %>
     <p class="plan-settings__notice" role="status"><%= @filtered_out %> <%= "category".pluralize(@filtered_out) %> hidden by the <%= PlanGrid::FILTER_LABELS.fetch(@filter) %> filter. <%= link_to "View All", users_budget_path(@budget.public_id, (@show_hidden ? { hidden: 1 } : {}).merge(@active_view ? { view: @active_view.public_id } : {})), class: "budget-back-link" %></p>

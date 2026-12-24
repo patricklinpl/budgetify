@@ -69,6 +69,33 @@ class SavedViewsSystemTest < ApplicationSystemTestCase
     assert_rows %w[Groceries]
   end
 
+  # fixtures/undocumented/views/saved_view/activate_view.json
+  test "clicking the active saved view returns to All without changing the month, amounts or membership" do
+    groceries = @plan.categories.find_by!(name: "Groceries", deleted: false)
+    rent = @plan.categories.find_by!(name: "Rent", deleted: false)
+    month = Date.current.beginning_of_month
+    MonthAssignment.set!(budget: @plan, category: rent, month: month, amount: 12_340, user: @user)
+    view = @plan.saved_views.create!(name: "Food", categories: [ groceries ])
+    balances = -> { MonthCategory.where(category: [ groceries, rent ]).order(:id).pluck(:category_id, :month, :budgeted, :activity) }
+    amounts = balances.call
+    visit users_budget_path(@plan.public_id)
+    assert_rows %w[Groceries Rent]
+
+    click_link "Food"
+    assert_rows %w[Groceries]
+    assert_selector "nav[aria-label='Saved views'] a[aria-current=true]", text: "Food"
+    click_link "Food"
+    assert_current_path users_budget_path(@plan.public_id)
+    assert_rows %w[Groceries Rent]
+    page.refresh
+    assert_rows %w[Groceries Rent]
+    assert_no_selector "nav[aria-label='Saved views'] a[aria-current=true], [data-view-notice]"
+    assert_selector ".budget-grid[aria-label='Budget for #{month.strftime("%B %Y")}']"
+    assert_selector "tr.data-table__row", text: /Rent.*\$12\.34/m
+    assert_equal [ groceries.id ], view.reload.category_ids
+    assert_equal amounts, balances.call
+  end
+
   test "Manage Views: rename and reselect, an inline Cancel keeps the view, Delete removes it and leaves the categories, Done closes" do
     view = @plan.saved_views.create!(name: "Food")
     view.saved_view_categories.create!(category: @plan.categories.find_by!(name: "Groceries"))
