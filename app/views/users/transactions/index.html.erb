@@ -250,9 +250,14 @@
           <button type="submit" class="btn btn--primary" form="register-selection-form" data-turbo="false">Export</button>
         </div>
       </dialog>
-      <dialog id="dlg-edit-flags" class="dialog" aria-labelledby="dlg-edit-flags-t" data-dialog-name="Edit Flags" data-dialog-backdrop="block" data-action="keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
+      <dialog id="dlg-edit-flags" class="dialog" aria-labelledby="dlg-edit-flags-t" data-dialog-name="Edit Flags" data-dialog-backdrop="block" data-action="dialog:dismiss->dialog#resetForm keydown->dialog#trap cancel->dialog#cancelEvent click->dialog#backdrop">
         <%= form_with url: users_budget_account_flag_names_path(@budget.public_id, @account.public_id), method: :patch, id: "edit-flags-form" do |form| %>
-          <div class="dialog__header"><h2 class="dialog__title" id="dlg-edit-flags-t">Edit Flags</h2></div>
+          <div class="dialog__header register-flag-edit__header">
+            <h2 class="dialog__title" id="dlg-edit-flags-t">Edit Flags</h2>
+            <button type="button" class="shell-icon-button" aria-label="Close Edit Flags" data-dialog-close data-action="dialog#dismiss">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
           <div class="dialog__body register-flag-edit">
             <% Transaction::FLAG_COLORS.each do |color| %>
               <div class="register-flag-edit__row">

@@ -82,6 +82,11 @@ export default class extends Controller {
     this.closeDialog(dialog, "confirm")
   }
 
+  // Opt in on dialog:dismiss so a later Done cannot save a discarded draft.
+  resetForm(event) {
+    event.currentTarget.querySelector("form")?.reset()
+  }
+
   // Native Escape: the browser closes the dialog; we only report and restore focus.
   cancelEvent(event) {
     event.preventDefault()
