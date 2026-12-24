@@ -1,0 +1,7 @@
+balance=-9750000 last_reconciled_at=2026-12-24 15:07:03.552422000 UTC +00:00 cash=-300000
+  nil          -10000000 reconciled 
+  "interest"      -50000 reconciled m-interest
+  "fee"           -20000 reconciled m-fee
+  "credit"         10000 reconciled m-credit
+  nil             300000 reconciled pay
+  nil              10000 reconciled Entered automatically by Budgetify
