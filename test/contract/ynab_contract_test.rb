@@ -513,6 +513,15 @@ class YnabContractTest < ActionDispatch::IntegrationTest
       params: { scheduled_transaction: { account_id: account.public_id, date: (future + 1).iso8601, frequency: "monthly" } }, headers: headers, as: :json
     assert_response :ok
     assert_json_conforms_to_schema response.parsed_body, "ScheduledTransactionResponse"
+    # An early advance can leave two distinct future dates in the response.
+    next_date = (future + 1).next_month
+    scheduled.reload.update!(date_next: next_date)
+    put "/v1/plans/#{plan.public_id}/scheduled_transactions/#{scheduled.public_id}",
+      params: { scheduled_transaction: { account_id: account.public_id, date: next_date.iso8601, amount: -2500 } }, headers: headers, as: :json
+    assert_response :ok
+    assert_json_conforms_to_schema response.parsed_body, "ScheduledTransactionResponse"
+    assert_equal (future + 1).iso8601, response.parsed_body.dig("data", "scheduled_transaction", "date_first")
+
     delete "/v1/plans/#{plan.public_id}/scheduled_transactions/#{scheduled.public_id}", headers: headers
     assert_response :ok
     assert_json_conforms_to_schema response.parsed_body, "ScheduledTransactionResponse"
