@@ -1,0 +1,8 @@
+plan_knowledge=106 loan balance=-9760000 cleared=-9760000 closed=false rate=6.0 last_reconciled_at=nil balance_checked_at=nil knowledge=26
+cash balance=-300000 cash rows=[[0, "cleared"], [-300000, "cleared"]]
+  row 16 -10000000 cleared deleted=false memo=nil payee=Starting Balance kind= k=13
+  row 17 -50000 cleared deleted=false memo=nil payee= kind=interest k=15
+  row 18 -20000 cleared deleted=false memo=nil payee= kind=fee k=17
+  row 19 10000 cleared deleted=false memo=nil payee= kind=credit k=19
+  row 21 300000 cleared deleted=false memo=nil payee=Transfer : Cash kind= k=23
+undo_steps=4

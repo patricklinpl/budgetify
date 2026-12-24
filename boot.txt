@@ -1,0 +1,13 @@
+5916880619e2f8cfac090bd9f17d6b0e1ce7d2ef
+=> Booting Puma
+=> Rails 8.1.4.1 application starting in development 
+=> Run `bin/rails server --help` for more startup options
+Puma starting in single mode...
+* Puma version: 8.2.0 ("Windows 96")
+* Ruby version: ruby 3.4.11 (2026-09-23 revision 592f1ffdb3) +PRISM [x86_64-linux]
+*  Min threads: 3
+*  Max threads: 3
+*  Environment: development
+*          PID: 2842871
+* Listening on http://127.0.0.1:39631
+Use Ctrl-C to stop

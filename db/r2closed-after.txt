@@ -1,0 +1,10 @@
+plan_knowledge=236 loan balance=-500000 cleared=-500000 closed=true rate=6.0 last_reconciled_at=nil balance_checked_at=2026-12-24 15:24:30.096454000 UTC +00:00 knowledge=35
+cash balance=-300000 cash rows=[[0, "cleared"], [-300000, "cleared"]]
+  row 23 -10000000 cleared deleted=false memo=nil payee=Starting Balance kind= k=13
+  row 24 -50000 cleared deleted=false memo=nil payee= kind=interest k=15
+  row 25 -20000 cleared deleted=false memo=nil payee= kind=fee k=17
+  row 26 10000 cleared deleted=false memo=nil payee= kind=credit k=19
+  row 28 300000 cleared deleted=false memo=nil payee=Transfer : Cash kind= k=23
+  row 58 9760000 cleared deleted=false memo="Closed Account" payee=Manual Balance Adjustment kind= k=28
+  row 59 -500000 cleared deleted=false memo="Entered automatically by Budgetify" payee=Manual Balance Adjustment kind= k=33
+undo_steps=4
