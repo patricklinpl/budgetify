@@ -1,0 +1,8 @@
+balance=-500000 last_reconciled_at=nil cash=-300000
+  nil          -10000000 cleared 
+  "interest"      -50000 cleared m-interest
+  "fee"           -20000 cleared m-fee
+  "credit"         10000 cleared m-credit
+  nil             300000 cleared pay
+  nil            9760000 cleared Closed Account
+  nil            -500000 cleared Entered automatically by Budgetify

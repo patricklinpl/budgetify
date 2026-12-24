@@ -1,0 +1,13 @@
+final: Your balance has been updated! Time for the reconciliation dance.
+Not Yet Reconciled
+Show Reconciled
+Cleared -$500.00
+Uncleared $0.00
+Updated today
+Cleared Manual Balance Adjustment Entered automatically by Budgetify $500.00 Edit
+Cleared Manual Balance Adjustment Closed Account $9,760.00 Edit
+Cleared Transfer : Cash pay $300.00 Edit
+Cleared m-credit $10.00 Edit
+Cleared m-fee $20.00 Edit
+Cleared m-interest $50.00 Edit
+Cleared Starting Balance $10,000.00 Edit
