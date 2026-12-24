@@ -208,7 +208,17 @@ export default class extends Controller {
     this.resetTarget.hidden = !changed
   }
 
+  // Close and Reset discard the preview. Keep focus on the edited field
+  // until click so blur cannot move the action between press and release.
+  holdFocus(event) {
+    if (event.button === 0 && this.element.contains(document.activeElement)) {
+      event.preventDefault()
+    }
+  }
+
   reset() {
+    this.pendingMonth = false
+    this.typingMonth = false
     this.paymentTarget.value = this.money(this.defaultPaymentValue)
     this.extraTarget.value = ""
     this.recalculate()

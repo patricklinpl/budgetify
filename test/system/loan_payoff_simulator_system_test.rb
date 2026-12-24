@@ -25,6 +25,44 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
+  test "one pointer click closes or resets a pending month without shifting the action" do
+    @loan.adjust_balance!(-9_750_000)
+    MonthlyTarget.set_debt!(@cat, 400_000, month: Date.current.beginning_of_month)
+    path = edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    # Use exactly one WebDriver pointer sequence. No Capybara click retry.
+    click_once = ->(element) { page.driver.browser.action.move_to(element.native).click.perform }
+
+    cases = [
+      [ nil, [ "d" ], "2029-12" ],
+      [ nil, [ :right, "203" ], "0203-02" ],
+      [ nil, [ :right, "2025" ], "2025-02" ],
+      [ "9749.99", [ :right, "2029" ], "2029-12" ]
+    ]
+    cases.each do |extra, keys, pending_month|
+      visit path
+      find("#simulator_extra").set(extra).send_keys(:tab) if extra
+      find_field("Payoff month").send_keys(*keys)
+      assert_field "Payoff month", with: pending_month
+      assert_field "Monthly Payment", with: "$400.00"
+      click_once.call(find("#loan-simulator a", text: "Close"))
+      assert_current_path users_budget_account_transactions_path(@plan.public_id, @loan.public_id)
+    end
+
+    visit path
+    find("#simulator_extra").set("1").send_keys(:tab)
+    find_field("Payoff month").send_keys("d")
+    click_once.call(find_button("Reset all changes"))
+    assert_field "simulator_extra", with: ""
+    assert_field "Payoff month", with: "2029-02"
+    assert_no_button "Reset all changes"
+    find_field("Payoff month").send_keys("d")
+    click_once.call(find("#simulator_payment"))
+    assert_selector "#simulator_payment:focus"
+    assert_field "Monthly Payment", with: "289.30"
+    assert_equal 400_000, @cat.reload.goal_target
+    assert_equal(-9_750_000, @loan.reload.balance)
+  end
+
   test "segmented payoff month edits keep the typed year until Enter or blur" do
     visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
     within "#loan-simulator" do
