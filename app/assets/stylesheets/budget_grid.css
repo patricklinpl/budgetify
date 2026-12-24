@@ -48,6 +48,8 @@
    text and the Overspent chip beside the name, so rows compact. Amounts, the
    Available pills and their accessible names are untouched. [engineering] */
 .budget-grid__bars-toggle { display: inline-flex; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.budget-grid__collapse { display: inline-flex; gap: 0.5rem; margin: 0 0 0.5rem 1rem; }
+.budget-grid__collapse[hidden], .budget-grid__collapse [hidden] { display: none; }
 html[data-table-bars="off"] .budget-grid__need { display: none; }
 html[data-table-bars="off"] .budget-grid__label--overspent::after { content: none; }
 .budget-grid__actions { display: inline-flex; flex: 0 0 auto; gap: 0.5rem; margin-left: auto; font-size: var(--font-size-sm); }
