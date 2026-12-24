@@ -81,11 +81,16 @@ module Users
       rescue Account::ClearedBalanceChanged => e
         # #63 REC-06: the cleared balance moved after it was shown. Nothing is
         # written; show the new balance and ask again.
+        # One reloaded balance feeds the notice, the difference and the form's
+        # expected value (the view reads it from @account), so a further change
+        # between the refusal and this reload cannot make them disagree.
         @account.reload
         @stamp = @account.reconciled_stamp
-        @errors = [ "Your cleared balance changed to #{money_text(e.cleared)} since this page was shown." ]
+        reloaded = @account.cleared_balance
+        @stale = true
+        @errors = [ "Your cleared balance changed to #{money_text(reloaded)} since this page was shown." ]
         if @review
-          @review = { entered: @review[:entered], difference: @review[:entered] - e.cleared }
+          @review = { entered: @review[:entered], difference: @review[:entered] - reloaded }
           @confirm_adjustment = false
         end
         @entered ||= ""

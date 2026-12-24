@@ -68,21 +68,48 @@ class ReconcileStaleBalanceSystemTest < ApplicationSystemTestCase
   test "Cancel on the review and confirmation pages keeps Undo and Redo" do
     visit register
     assert_selector "[data-controller~=popover][data-popover-ready=true]"
-    # An undoable step in-app: reconcile with Yes, then Cancel a review, then Undo and Redo.
     settled_click(:link, "Reconcile")
     within("#reconcile-popover") { settled_click_button "Yes" }
     assert_text "Reconciled."
     assert_equal 2, reconciled
+
+    # Review page: Cancel keeps Undo.
     settled_click(:link, "Reconcile")
-    within("#reconcile-popover") { click_button "No" ; fill_in "What is your current account balance?", with: "65" ; click_button "Review difference" }
+    within("#reconcile-popover") { click_button "No"; fill_in "What is your current account balance?", with: "65"; click_button "Review difference" }
     assert_selector "dd", text: "-$5.00"
     click_link "Cancel"
     assert_text "Is your account balance $70.00?"
     visit_in_app_back_to_register
     assert_button "Undo", disabled: false
+
+    # Confirmation page: Cancel keeps Undo.
+    settled_click(:link, "Reconcile")
+    within("#reconcile-popover") { click_button "No"; fill_in "What is your current account balance?", with: "65"; click_button "Review difference" }
+    click_button "Next"
+    assert_text "Confirm adjustment"
+    click_link "Cancel"
+    assert_text "Is your account balance $70.00?"
+    visit_in_app_back_to_register
+    assert_equal 0, adjustments
+    assert_button "Undo", disabled: false
+
     settled_click_button "Undo"
     assert_text "Undid reconciling the account."
     assert_equal 0, reconciled
+    assert_button "Redo", disabled: false
+
+    # Cancel from review and from confirmation keeps Redo.
+    settled_click(:link, "Reconcile")
+    within("#reconcile-popover") { click_button "No"; fill_in "What is your current account balance?", with: "65"; click_button "Review difference" }
+    click_link "Cancel"
+    visit_in_app_back_to_register
+    assert_button "Redo", disabled: false
+    settled_click(:link, "Reconcile")
+    within("#reconcile-popover") { click_button "No"; fill_in "What is your current account balance?", with: "65"; click_button "Review difference" }
+    click_button "Next"
+    click_link "Cancel"
+    visit_in_app_back_to_register
+    assert_button "Redo", disabled: false
     settled_click_button "Redo"
     assert_equal 2, reconciled
   end

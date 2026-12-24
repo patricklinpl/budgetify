@@ -6,6 +6,7 @@
   </div></div></div>
 <% end %>
 <section class="plan-settings reconcile-page">
+  <% field_invalid = @errors.any? && !@stale %>
   <% if @errors.any? %>
     <div class="plan-settings__errors" role="alert" tabindex="-1" data-controller="focus">
       <% @errors.each do |message| %><p><%= message %></p><% end %>
@@ -56,10 +57,10 @@
       <input type="hidden" name="answer" value="no">
       <input type="hidden" name="step" value="review">
       <input type="hidden" name="reconciled_stamp" value="<%= @stamp %>">
-      <div class="field<%= ' field--invalid' if @errors.any? %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
+      <div class="field<%= ' field--invalid' if field_invalid %>" data-controller="field" data-field-kind-value="currency" data-field-defer-value="true">
         <label class="field__label" for="reconcile_balance">No, my balance is</label>
-        <input class="field__input field__input--money" id="reconcile_balance" name="balance" value="<%= @entered %>" inputmode="decimal" autocomplete="off" aria-describedby="reconcile_balance-err"<%= raw(' aria-invalid="true"') if @errors.any? %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
-        <span class="field__error" id="reconcile_balance-err" data-field-target="error" role="alert"<%= ' hidden' unless @errors.any? %>><%= @errors.first %></span>
+        <input class="field__input field__input--money" id="reconcile_balance" name="balance" value="<%= @entered %>" inputmode="decimal" autocomplete="off" aria-describedby="reconcile_balance-err"<%= raw(' aria-invalid="true"') if field_invalid %> data-field-target="input" data-action="keydown->field#keydown blur->field#blur input->field#typing">
+        <span class="field__error" id="reconcile_balance-err" data-field-target="error" role="alert"<%= ' hidden' unless field_invalid %>><%= @errors.first %></span>
         <span class="field__status data-table__sr" data-field-target="status" aria-live="polite"></span>
       </div>
       <button class="btn btn--primary" type="submit" data-form-target="submit">Review difference</button>

@@ -51,7 +51,44 @@ class ReconciliationClearedBalanceChangedTest < ActionDispatch::IntegrationTest
     assert_select ".plan-settings__errors", text: /cleared balance changed to \$100\.00 since this page was shown/
     assert_select "h2", text: /Is your account balance \$100\.00\?/
     assert_select "input[name=expected_cleared][value=?]", @account.cleared_balance.to_s
+    assert_select ".field--invalid", count: 0
+    assert_select "input[aria-invalid]", count: 0
     assert_equal before, snapshot
+  end
+
+  # A second change lands between the refusal and the reload. The notice, the
+  # difference and the form's expected value must all use the reloaded balance.
+  test "a second clear before the reload keeps notice, difference and expected value in agreement" do
+    opened = { answer: "no", balance: "130", reconciled_stamp: stamp, expected_cleared: "70000" }
+    add(30_000, "cleared") # first change: 100
+    spec = self
+    hook = Module.new do
+      define_method(:reload) do |*args|
+        if Thread.current[:second_clear]
+          Thread.current[:second_clear] = false
+          spec.add(30_000, "cleared") # second change: 130
+        end
+        super(*args)
+      end
+    end
+    Account.prepend(hook)
+    Thread.current[:second_clear] = true
+    before_rows = @account.transactions.where(cleared: "reconciled").count
+    post path, params: opened.merge(step: "finish")
+    assert_response :conflict
+    assert_select ".plan-settings__errors", text: /changed to \$130\.00/
+    assert_select "dd", text: "$0.00" # difference 130 - 130
+    assert_select "input[name=expected_cleared][value=?]", "130000"
+    assert_equal before_rows, @account.transactions.where(cleared: "reconciled").count
+    assert_equal 0, adjustments
+    # Add a third change after the page was shown: the displayed zero difference cannot write an unseen adjustment.
+    add(5_000, "cleared")
+    post path, params: opened.merge(step: "finish", expected_cleared: "130000")
+    assert_response :conflict
+    assert_equal 0, adjustments
+    assert_equal 0, @account.transactions.where(cleared: "reconciled").count
+  ensure
+    Thread.current[:second_clear] = false
   end
 
   test "a fresh confirmation after a stale Yes reconciles what was shown" do
