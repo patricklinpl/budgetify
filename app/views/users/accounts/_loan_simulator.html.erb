@@ -70,7 +70,8 @@
              min="<%= sim[:first_payment_month].strftime("%Y-%m") %>" max="9999-12"
              value="<%= plan.payoff_month(sim[:first_payment_month]).strftime("%Y-%m") if paying %>"
              aria-describedby="simulator_month_error" data-loan-simulator-target="month"
-             data-action="change->loan-simulator#chooseMonth">
+             data-action="keydown->loan-simulator#monthKey pointerdown->loan-simulator#monthPointer
+                          change->loan-simulator#monthChanged blur->loan-simulator#commitMonth">
       <p class="field__error" id="simulator_month_error" data-loan-simulator-target="monthError" role="alert" hidden>Choose a payoff month on or after <%= sim[:first_payment_month].strftime("%b %Y") %>. The estimate still uses the last valid month.</p>
     </div>
     <p class="plan-settings__warning" role="alert" data-loan-simulator-target="minimumWarning"<%= " hidden" if sim[:payment] >= sim[:minimum] %>>This payment is below your required minimum of <%= shell_money(sim[:minimum]) %>.</p>

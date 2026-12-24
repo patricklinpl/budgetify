@@ -38,7 +38,31 @@ export default class extends Controller {
     if (event.key === "Enter") { event.preventDefault(); this.recalculate() }
   }
 
-  chooseMonth() {
+  // Chrome emits change for each segment and even each year digit. Defer
+  // keyboard edits until commit so projecting a rounded payment cannot
+  // overwrite the year in progress. A picker change is already complete.
+  monthKey(event) {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      this.commitMonth()
+    } else if (/^[a-z0-9]$/i.test(event.key) || ["Backspace", "Delete", "ArrowUp", "ArrowDown"].includes(event.key)) {
+      this.typingMonth = true
+    }
+  }
+
+  monthPointer() {
+    this.typingMonth = false
+  }
+
+  monthChanged() {
+    this.pendingMonth = true
+    if (!this.typingMonth) this.commitMonth()
+  }
+
+  commitMonth() {
+    this.typingMonth = false
+    if (!this.pendingMonth) return
+    this.pendingMonth = false
     const input = this.monthTarget
     if (!input.value || !input.validity.valid) {
       this.setInputError(input, this.monthErrorTarget, true)

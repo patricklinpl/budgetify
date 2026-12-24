@@ -25,6 +25,32 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
 
   teardown { travel_back }
 
+  test "segmented payoff month edits keep the typed year until Enter or blur" do
+    visit edit_users_budget_account_path(@plan.public_id, @loan.public_id)
+    within "#loan-simulator" do
+      month = find_field("Payoff month")
+      month.send_keys("s", :right, "203")
+      assert_field "Payoff month", with: "0203-09"
+      assert_selector "#simulator_month_error[hidden]", visible: :all
+      assert_selector "[data-loan-simulator-target=reset][hidden]", visible: :all
+      month.send_keys("0")
+      assert_field "Payoff month", with: "2030-09"
+      assert_field "Monthly Payment", with: "$300.00"
+      month.send_keys(:enter)
+      assert_text "Payoff Date Sep 2030"
+      click_button "Reset all changes"
+
+      find("#simulator_extra").set("9999.99").send_keys(:tab)
+      month.send_keys(:right, "2029")
+      assert_field "Payoff month", with: "2029-12"
+      assert_field "Monthly Payment", with: "$300.00"
+      find("h2").click
+      assert_field "Monthly Payment", with: "0.01"
+      assert_field "Payoff month", with: "2026-12"
+      assert_text "Remaining to Pay $10,000.00"
+    end
+  end
+
   test "first render and reset use actual principal and interest around the final installment" do
     # [engineering] The final amount due is $100.50 at 6%, excluding escrow.
     [ [ 6, 100_490, 0, "$100.50", "$100.45" ],
@@ -57,7 +83,7 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
         assert_text "Payoff Date Nov 2026"
         assert_field "Payoff month", with: ""
         assert_no_selector "#simulator_month:invalid"
-        find_field("Payoff month").send_keys("d", :right, "2029", :tab)
+        find_field("Payoff month").send_keys("d", :right, "2029", :enter)
         assert_text "The one-time extra covers the entire balance."
         assert_field "Monthly Payment", with: "$300.00"
         assert_field "Payoff month", with: ""
@@ -85,7 +111,7 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
     home.update!(interest_rate: 0, minimum_payment: 120_000, escrow: 20_000)
     visit edit_users_budget_account_path(@plan.public_id, home.public_id)
     within "#loan-simulator" do
-      find_field("Payoff month").send_keys("d", :tab)
+      find_field("Payoff month").send_keys("d", :enter)
       assert_field "Monthly Payment", with: "96.93"
       find("#simulator_extra").set("1000").send_keys(:tab)
       assert_text "0 payments remaining"
@@ -106,7 +132,7 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
     within "#loan-simulator" do
       assert_field "Payoff month", with: "2029-02"
       assert_field "Monthly Payment", with: "$400.00"
-      find_field("Payoff month").send_keys("d", :tab)
+      find_field("Payoff month").send_keys("d", :enter)
       assert_field "Monthly Payment", with: "289.30"
       assert_text "Payoff Date Dec 2029"
       assert_text "below your required minimum of $300.00"
@@ -119,7 +145,7 @@ class LoanPayoffSimulatorSystemTest < ApplicationSystemTestCase
       assert_field "Monthly Payment", with: "$400.00"
       assert_field "Payoff month", with: "2029-02"
       assert_no_text "below your required minimum"
-      find_field("Payoff month").send_keys("d", :tab)
+      find_field("Payoff month").send_keys("d", :enter)
       assert_text "$37.32 Additional Interest"
       click_link "Close"
     end
