@@ -266,11 +266,19 @@ class Account < ApplicationRecord
   # at all. The balance is read again inside the write lock, so a replay or a
   # stale tab finds the target reached, writes no second adjustment and
   # reconciles nothing; it only advances the Updated timestamp, like Yes.
-  # Uncleared and deleted rows are left alone. Returns the adjustment or nil.
+  # Uncleared and deleted rows are left alone. A closed loan keeps the earlier
+  # behavior: the adjustment posts and the loan stays closed, but nothing is
+  # reconciled or stamped (reconcile! refuses closed accounts). adjust_balance!
+  # reloads this record inside the lock, so closed? is the current state, also
+  # when the loan was closed after the wizard opened. Returns the adjustment or nil.
+  #
+  # Separate and unchanged [pre-existing, unverified]: the adjustment is
+  # target-based with no expected-balance guard, so a stale step 4 replayed
+  # after an intervening charge posts a second adjustment for the new difference.
   def update_loan_balance!(target, memo:)
     transaction do
       entry = adjust_balance!(target, memo: memo)
-      if entry
+      if entry && !closed?
         budget.transactions.not_deleted.where(account_id: id, cleared: "cleared").find_each do |row|
           row.update!(cleared: "reconciled")
         end

@@ -180,6 +180,43 @@ class LoanUpdateBalanceWizardTest < ActionDispatch::IntegrationTest
     assert_nil @loan.last_reconciled_at
   end
 
+  test "a loan closed before the wizard keeps main's behavior: adjustment posts, nothing reconciled or stamped [LOAN-05]" do
+    seed_loan_activity
+    post "#{@base}/accounts/#{@loan.public_id}/close"
+    assert @loan.reload.closed?
+    statuses = @loan.transactions.not_deleted.order(:id).pluck(:id, :cleared)
+    assert_nil @loan.last_reconciled_at
+
+    post @wizard, params: { step: 4, balance: "-500", rate: "6", keep: "1" }
+    assert_includes response.body, "Your balance has been updated!"
+    @loan.reload
+    assert @loan.closed?
+    assert_equal(-500_000, @loan.balance)
+    assert_nil @loan.last_reconciled_at
+    assert @loan.balance_checked_at.present?
+    assert_equal statuses, @loan.transactions.not_deleted.order(:id).pluck(:id, :cleared).first(statuses.size)
+    assert_equal "cleared", @loan.transactions.not_deleted.order(:id).last.cleared
+  end
+
+  test "a loan closed after the wizard opened is read as closed inside the transaction [LOAN-05]" do
+    seed_loan_activity
+    get @wizard
+    post @wizard, params: { step: 2, balance: "-9740" }
+    post @wizard, params: { step: 3, balance: "-9740", rate: "6", keep: "1" }
+    post "#{@base}/accounts/#{@loan.public_id}/close"
+    assert @loan.reload.closed?
+    statuses = @loan.transactions.not_deleted.order(:id).pluck(:id, :cleared)
+
+    post @wizard, params: { step: 4, balance: "-9740", rate: "6", keep: "1" }
+    assert_includes response.body, "Your balance has been updated!"
+    @loan.reload
+    assert @loan.closed?
+    assert_equal(-9_740_000, @loan.balance)
+    assert_nil @loan.last_reconciled_at
+    assert_equal statuses, @loan.transactions.not_deleted.order(:id).pluck(:id, :cleared).first(statuses.size)
+    assert_equal [ "cleared" ], @loan.transactions.not_deleted.pluck(:cleared).uniq
+  end
+
   test "an unchecked keep leaves the rate unchanged [unverified]" do
     post @wizard, params: { step: 4, balance: "-9749", rate: "5.5", keep: "0" }
     assert_equal(-9_749_000, @loan.reload.balance)
