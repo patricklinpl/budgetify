@@ -95,14 +95,9 @@ module Users
         end
         entered_milli = (BigDecimal(@entered) * 1000).to_i
         rate = BigDecimal(@rate)
-        if entered_milli - @account.balance == 0
-          # [engineering] unverified: an equal balance was not captured;
-          # treated like the Yes path (no adjustment).
-          @account.mark_balance_checked!
-        else
-          @account.adjust_balance!(entered_milli, memo: Account::WIZARD_ADJUSTMENT_MEMO)
-          @account.mark_balance_checked!
-        end
+        # [reference] the adjustment, the reconciled rows and the Updated stamp
+        # commit together; an equal balance (unverified) is treated like Yes.
+        @account.update_loan_balance!(entered_milli, memo: Account::WIZARD_ADJUSTMENT_MEMO)
         @account.update!(interest_rate: rate) if keep && rate != @account.interest_rate
         @step = 5
         render :show, status: :unprocessable_entity
