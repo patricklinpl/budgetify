@@ -353,7 +353,9 @@ module Users
         raise CategoryRemoval::Blocked, "Choose a replacement from the list." if replacement.nil?
       end
       result = CategoryRemoval.delete_category!(@category, replacement: replacement, return_assigned: params[:return_assigned] == "1",
-        user: Current.user, digest: params[:impact_digest].to_s)
+        user: Current.user, digest: params[:impact_digest].to_s, history: undo_history)
+      announce_undo_notice
+      keep_undo_history_for(users_budget_path(@budget.public_id))
       notice = if replacement then "Category deleted. Everything moved to #{replacement.name}."
       elsif result[:assigned_months].positive? then "Category deleted. Assigned money returned to Ready to Assign."
       else "Category deleted."

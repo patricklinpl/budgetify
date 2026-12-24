@@ -124,8 +124,8 @@ class CategoryRemoval
   end
 
   # digest: nil skips the check (the API has no digest); a string must match.
-  def self.delete_category!(category, replacement: nil, return_assigned: false, user: nil, digest: nil)
-    new(nil, category, replacement, return_assigned, user).call(digest: digest)
+  def self.delete_category!(category, replacement: nil, return_assigned: false, user: nil, digest: nil, history: nil)
+    new(nil, category, replacement, return_assigned, user).call(digest: digest, history: history)
   end
 
   def self.delete_group!(group, replacement: nil, return_assigned: false, user: nil, digest: nil)
@@ -140,7 +140,7 @@ class CategoryRemoval
     @user = user
   end
 
-  def call(digest: nil)
+  def call(digest: nil, history: nil)
     result = nil
     @removed_views = []
     Category.transaction do
@@ -153,15 +153,28 @@ class CategoryRemoval
         impact = self.class.impact(@categories)
         guard!(impact, digest)
 
+        change = CategoryRemovalHistory.capture(budget, @category, @replacement, history) if history
         return_money!(budget) if !@replacement && self.class.assigned?(impact)
         migrate!(budget) if @replacement
         remove!(budget)
+        change&.record!(history)
         result = impact.merge(migrated_to: @replacement&.public_id, removed_views: @removed_views)
       end
     end
     result
   rescue TransactionWriter::OutOfRange => error
     raise Blocked, error.message
+  end
+
+  # Undo reuses the forward bulk writer with the endpoints reversed. Never
+  # take unrelated rows that already belonged to the replacement.
+  def reverse_migration!(budget, rows, moves)
+    if @replacement
+      scopes = ledger_scopes(@replacement.id).map { |scope| scope.where(id: rows.fetch(scope.table_name)) }
+      move_ledger!(budget, scopes, @category.id)
+      @replacement.update_column(:knowledge, budget.next_knowledge!)
+    end
+    record_movements!(budget, moves)
   end
 
   private
@@ -372,12 +385,20 @@ class CategoryRemoval
     # same order: ordinary rows by ID, then one stamp per affected schedule
     # in the order the old indexed scan reached its first affected line.
     def migrate_ledger_rows!(budget, ids)
-      lines = ScheduledSubTransaction.where(category_id: ids)
-      scopes = [
+      move_ledger!(budget, ledger_scopes(ids), @replacement.id)
+    end
+
+    def ledger_scopes(ids)
+      [
         Transaction.not_deleted.where(category_id: ids),
         SubTransaction.not_deleted.where(category_id: ids),
-        ScheduledTransaction.not_deleted.where(category_id: ids)
+        ScheduledTransaction.not_deleted.where(category_id: ids),
+        ScheduledSubTransaction.where(category_id: ids)
       ]
+    end
+
+    def move_ledger!(budget, scopes, destination_id)
+      lines = scopes.pop
       parents = ScheduledTransaction.where(id: lines.select(:scheduled_transaction_id))
       counts = scopes.map(&:count)
       parent_count = parents.count
@@ -391,7 +412,7 @@ class CategoryRemoval
           next if size.zero?
 
           selection = "SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS position FROM (#{scope.select(:id).to_sql})"
-          stamp_rows!(scope.klass, selection, prior, size, category_id: @replacement.id, updated_at: now)
+          stamp_rows!(scope.klass, selection, prior, size, category_id: destination_id, updated_at: now)
           prior += size
         end
         if parent_count.positive?
@@ -399,7 +420,7 @@ class CategoryRemoval
           # the lines. Keep the old extra stamp when a parent also changed category.
           stamp_rows!(ScheduledTransaction, numbered_schedule_parents(lines), prior, parent_count, updated_at: now)
         end
-        lines.update_all(category_id: @replacement.id, updated_at: now)
+        lines.update_all(category_id: destination_id, updated_at: now)
       end
     end
 
