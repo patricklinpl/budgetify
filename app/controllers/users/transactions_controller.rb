@@ -270,6 +270,8 @@ module Users
 
     def update
       @form = form_from_params
+      return stale_edit_response if stale_edit?
+
       @errors = validate(@form)
       return render_form(:edit) if @errors.any? || @field_errors.any?
 
@@ -288,9 +290,15 @@ module Users
 
       begin
         Transaction.transaction do
+          # Checked again inside the write transaction (SQLite takes the write
+          # lock first), so no other save can land between the check and the write.
+          raise StaleEdit if stale_edit?(reload: true)
+
           writer.update!(@transaction, attributes_for(@form).merge(unexposed_attributes), rebuild_subs: false,
             confirmed_reconciled_transfer: confirmed_reconciled_transfer)
         end
+      rescue StaleEdit
+        return stale_edit_response
       rescue TransactionWriter::Invalid => e
         @errors = [ e.message ]
         @field_errors = {}
@@ -299,6 +307,15 @@ module Users
       announce_undo_notice
       redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction saved."
     end
+
+    # [engineering, #60 audit] The editor saves the whole form, so a tab opened
+    # before another tab changed the amount, the other account or the memo would
+    # silently put the old values back on both legs. The form carries a
+    # fingerprint of what it was opened on (this row and, for a transfer, the
+    # other leg). A save whose fingerprint no longer matches writes nothing and
+    # shows what the transaction reads now. A form without the field (an older
+    # page) is not checked.
+    class StaleEdit < StandardError; end
 
     def destroy
       if @transaction.cleared == "reconciled" && params[:confirm_reconciled] != "1"
@@ -636,6 +653,50 @@ module Users
         return unless @transaction.sub_transactions.exists? && action_name != "destroy"
 
         redirect_to edit_users_budget_account_transaction_split_path(@budget.public_id, @account.public_id, @transaction.public_id)
+      end
+
+      def edit_version(transaction)
+        other = transaction.transfer_transaction_id && Transaction.uncached { Transaction.find_by(id: transaction.transfer_transaction_id) }
+        parts = [ transaction.id, transaction.account_id, transaction.date, transaction.amount, transaction.payee_id, transaction.category_id,
+                  transaction.memo.to_s, transaction.transfer_account_id, transaction.transfer_transaction_id, transaction.deleted? ]
+        parts += [ other.id, other.account_id, other.date, other.amount, other.memo.to_s, other.transfer_transaction_id, other.deleted? ] if other
+        Digest::SHA256.hexdigest(parts.join("|"))[0, 20]
+      end
+
+      # The fingerprint the editor form carries: the one it was opened on, kept
+      # across a re-render for a validation error, or the current one.
+      def form_version
+        @form_version ||= params[:transaction_version].presence || edit_version(@transaction)
+      end
+      helper_method :form_version
+
+      def stale_edit?(reload: false)
+        submitted = params[:transaction_version].presence
+        return false unless submitted
+
+        Transaction.uncached { @transaction.reload } if reload
+        edit_version(@transaction) != submitted
+      end
+
+      # Nothing was written. Saving the same values again (a retry or a double
+      # click) is reported as saved; otherwise the editor comes back with the
+      # typed values and the current ones named.
+      def stale_edit_response
+        Transaction.uncached { @transaction.reload }
+        @form_version = edit_version(@transaction)
+        current = stored_form
+        @errors = validate(@form)
+        if @errors.empty? && @field_errors.empty? && @form.slice(:date, :payee, :memo) == current.slice(:date, :payee, :memo) &&
+           @amounts[:inflow].to_i - @amounts[:outflow].to_i == @transaction.amount.to_i &&
+           (@transaction.transfer_account_id || @form[:category_id] == current[:category_id])
+          return redirect_to users_budget_account_transactions_path(@budget.public_id, @account.public_id), notice: "Transaction saved."
+        end
+
+        amount = current[:outflow].present? ? "Outflow #{current[:outflow]}" : "Inflow #{current[:inflow].presence || "0.00"}"
+        @stale_edit = true
+        @errors = [ "This transaction was changed in another tab or window after you opened it. It now reads #{amount}, #{current[:payee].presence || "no payee"}, dated #{current[:date]}. Nothing was changed. Your entries are still in the form: Save to replace the newer version with them, or open the current version." ]
+        @field_errors = {}
+        render_form(:edit)
       end
 
       def writer
